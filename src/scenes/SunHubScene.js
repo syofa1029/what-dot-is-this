@@ -6,6 +6,7 @@ import { Player } from '../objects/Player.js';
 import { redrawNoise } from '../systems/Textures.js';
 import { drawOrb } from '../systems/Orbs.js';
 import { MEASURE_SUN } from '../config/clues.js';
+import { SteleRiddle } from '../objects/SteleRiddle.js';
 
 // 太陽の部屋（ハブ）。枠のない真っ赤な空間。左右に見えない壁があり、約1.5画面分しか動けない。
 const WORLD_W = 1440;
@@ -118,11 +119,14 @@ export class SunHubScene extends Phaser.Scene {
     });
     // はめ込み済みの玉
     this.orbGfx = this.add.graphics().setDepth(1);
+    // 謎解き（8個そろったときの公転・「ここは何点？」・遮光フィルター）
+    this.riddle = new SteleRiddle(this, { x: STELE_X, top, w, h, holes: this.holes });
     this.drawPlacedOrbs();
   }
 
   drawPlacedOrbs() {
     this.orbGfx.clear();
+    if (this.riddle.orbiting) return; // 8個そろって浮かび上がった後は、玉は穴を出て石碑のまわりを回っている
     const orbs = GameState.data.orbs;
     for (const id of PLANET_ORDER) {
       if (orbs[id] !== 'placed') continue;
@@ -234,18 +238,51 @@ export class SunHubScene extends Phaser.Scene {
     this.player.unlock();
   }
 
+  async say(text) {
+    await this.dialog.message(text);
+  }
+
+  steleDescription() {
+    if (SteleRiddle.allPlaced()) return '8つの穴に、玉がすべてはまっている。石碑はかすかに光っている。\n表面に、文字が浮かんでいる。「ここは何点？」';
+    const placed = PLANET_ORDER.filter((id) => GameState.data.orbs[id] === 'placed').length;
+    return placed === 0 ? '黒い石板に、大きさの違う8つの穴が横一列に並んでいる。' : `大きさの違う8つの穴。玉がはまっているのは ${placed} つ。`;
+  }
+
+  // 「ここは何点？」に答える。正解したら止める（ボス戦はまだない）。3回間違えたらバッドエンドのあと、もう一度入力
+  async answerRiddle() {
+    for (;;) {
+      const text = await this.riddle.prompt();
+      if (text === null) return 'cancel';
+      const result = await this.riddle.answer(text, (m) => this.say(m));
+      if (result === 'correct') {
+        // 正解：はまっていた玉が浮かび上がって石碑のまわりを公転し始め、そのあとボス戦へ（まだないので止める）
+        await this.riddle.alignAnimation(() => this.orbGfx.clear());
+        await this.say('穴にはまっていた玉が浮かび上がり、石碑のまわりを回りはじめた。');
+        this.riddle.stopForBoss();
+        return 'correct';
+      }
+      if (result !== 'badEnd') return result;
+      await this.riddle.badEnd(this.player, (m) => this.say(m));
+    }
+  }
+
   async readStele() {
     this.busy = true;
     this.player.lock();
     const orbs = GameState.data.orbs;
     const carried = PLANET_ORDER.filter((id) => orbs[id] === 'carried');
     if (carried.length === 0) {
-      const placed = PLANET_ORDER.filter((id) => orbs[id] === 'placed').length;
-      await this.dialog.message(
-        placed === 0
-          ? '黒い石板に、大きさの違う8つの穴が横一列に並んでいる。'
-          : `大きさの違う8つの穴。玉がはまっているのは ${placed} つ。`,
-      );
+      // 調べる・答える（8個そろってから）・遮光フィルター越しに見る（持っていたら）
+      const options = [{ label: '調べる', run: () => this.say(this.steleDescription()) }];
+      if (SteleRiddle.allPlaced()) options.push({ label: '答える', run: () => this.answerRiddle() });
+      if (GameState.data.items.includes('solarFilter')) options.push({ label: '遮光フィルター越しに見る', run: () => this.riddle.filterView((m) => this.say(m)) });
+      if (options.length === 1) {
+        await options[0].run();
+      } else {
+        options.push({ label: 'やめる', run: () => null });
+        const i = await this.dialog.choose('石碑', options);
+        if (i >= 0 && (await options[i].run()) === 'correct') return; // 正解：ここで止める（busy のまま）
+      }
     } else {
       // 持っている玉が、対応する穴に吸い込まれる
       for (const id of carried) {
@@ -264,8 +301,11 @@ export class SunHubScene extends Phaser.Scene {
       const names = carried.map((id) => displayOrbName(id, GameState.data.phase)).join('・');
       await this.dialog.message(`${names}が、穴に吸い込まれた。（${placed} / 8）`);
       if (placed === 8) {
-        // 8個そろった後の「ここは何点？」は次の段階で実装する
-        await this.dialog.message('8つの穴がすべて埋まった。……石碑が、かすかに震えている。');
+        // 8個そろった：玉は穴にはまったまま。石碑がかすかに光り、「ここは何点？」が浮かぶ
+        await this.dialog.message('8つの穴がすべて埋まった。');
+        await this.riddle.awaken();
+        await this.dialog.message('石碑が、かすかに光った。\n表面に、文字が浮かび上がる。「ここは何点？」');
+        if ((await this.answerRiddle()) === 'correct') return;
       }
     }
     this.busy = false;
@@ -273,9 +313,10 @@ export class SunHubScene extends Phaser.Scene {
   }
 
   // ---------- 毎フレーム ----------
-  update(time) {
+  update(time, delta) {
     const p = this.player;
     p.update(time);
+    this.riddle.update(time, delta);
 
     // 見えない壁：端では押し戻される
     if (p.x < EDGE) p.x += (EDGE - p.x) * 0.15;
