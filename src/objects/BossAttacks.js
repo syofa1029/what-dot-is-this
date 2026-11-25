@@ -348,10 +348,16 @@ export function eyeShot(scene, { x, y, dir, blink = 0.45, fire = 0.3 }) {
 // ---------- フレアの雨（フェーズ3） ----------
 // 上から小さなフレア弾が横一列に降る。すき間は1マス分だけ。予告：降る直前に、天井側に点が並ぶ（すき間のところだけ点がない）
 export function flareRain(scene, gapC, { preview = 0.8, speed = 420 } = {}) {
-  gapC = Phaser.Math.Clamp(Math.round((gapC - 8) / TILE) * TILE + 8, 24, W - 24);
+  // すき間：プレイヤーの中心がすき間の中心から左右 SAFE_HALF 以内なら当たらない。
+  // 当たり判定の四角は幅8（中心から左右4）なので、当たらない幅の半分は SAFE_HALF + 4。
+  // いちばん内側の玉（半径6）はそのすぐ外に置くので、見た目のすき間（玉のふちの間・予告の点のない部分）と、よけられる範囲が一致する
+  const SAFE_HALF = 24;
+  const GAP_HALF = SAFE_HALF + 4; // 当たらない幅の半分（= いちばん内側の玉のふちまで）
+  const R = 6;
+  gapC = Phaser.Math.Clamp(gapC, 40, W - 40);
   const xs = [];
-  for (let x = 8; x < W; x += TILE) if (Math.abs(x - gapC) >= TILE) xs.push(x);
-  const GAP_HALF = 10; // すき間（当たらない幅）の半分。玉は gapC ± 16 にあり、半径6
+  for (let x = gapC + GAP_HALF + R; x < W + R; x += TILE) xs.push(x);
+  for (let x = gapC - GAP_HALF - R; x > -R; x -= TILE) xs.push(x);
   let t = 0;
   let y = -8;
   const g = scene.add.graphics().setDepth(FX_DEPTH + 3);
@@ -363,8 +369,12 @@ export function flareRain(scene, gapC, { preview = 0.8, speed = 420 } = {}) {
       if (t < preview) {
         const k = t / preview;
         const a = (0.4 + 0.6 * k) * (0.75 + 0.25 * Math.sin(t * 40));
-        for (const x of xs) g.fillStyle(0xffc060, a).fillCircle(x, 5, 2.5);
-        // すき間の両側に目印
+        // 降ってくる玉と同じ大きさの点（点のない部分が、そのまま当たらない幅）
+        for (const x of xs) {
+          g.fillStyle(0xffc060, a * 0.35).fillCircle(x, 6, R);
+          g.fillStyle(0xffc060, a).fillCircle(x, 6, 2.5);
+        }
+        // すき間の両側に目印（いちばん内側の玉のふち）
         g.fillStyle(0xffffff, a).fillRect(gapC - GAP_HALF - 1, 0, 2, 12).fillRect(gapC + GAP_HALF - 1, 0, 2, 12);
         return true;
       }
@@ -372,12 +382,12 @@ export function flareRain(scene, gapC, { preview = 0.8, speed = 420 } = {}) {
       y += speed * dt;
       if (y > FLOOR_Y - 4) return false;
       for (const x of xs) {
-        g.fillStyle(0xff7020, 0.9).fillCircle(x, y, 6);
+        g.fillStyle(0xff7020, 0.9).fillCircle(x, y, R);
         g.fillStyle(0xfff0c0).fillCircle(x, y, 3);
       }
       return true;
     },
-    hit: (r) => t >= preview && r.top < y + 6 && r.bottom > y - 6 && !(r.left >= gapC - GAP_HALF && r.right <= gapC + GAP_HALF),
+    hit: (r) => t >= preview && r.top < y + R && r.bottom > y - R && !(r.left >= gapC - GAP_HALF && r.right <= gapC + GAP_HALF),
     destroy: () => g.destroy(),
   });
 }
