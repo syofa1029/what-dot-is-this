@@ -8,7 +8,8 @@
 //   1〜8   外周をその部屋（1=居間 … 8=深海の部屋）につないだ状態でエレベーターの中へ
 //   F5     セーブを消して最初から（タイトルへ）
 //   F6     正解した直後からボス戦前のムービーを流す（玉を8個はめた状態にして、赤い部屋で）
-//   F7     ボス戦の第1段階から
+//   F7〜F9 ボス戦のフェーズ1〜3から
+//   F10    ボス戦の無敵の切り替え（攻撃の見た目を確認するため）
 import { PLANET_ORDER, RING, offsetOf, displayRoomName } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 
@@ -80,11 +81,19 @@ export function installDebug(game) {
     lines.push(`  ${[5, 6, 7, 8].map(ringLabel).join(' ')}`);
     lines.push('F5 セーブを消して最初から');
     lines.push('F6 正解した直後からムービー');
-    lines.push('F7 ボス戦の第1段階から');
+    lines.push('F7/F8/F9 ボス戦のフェーズ1/2/3から');
+    lines.push(`F10 ボス戦の無敵：${game.registry.get('bossInvincible') ? 'ON' : 'OFF'}`);
     hud.textContent = lines.join('\n');
   };
   renderHud();
   setInterval(renderHud, 400);
+
+  const startBoss = (n) => {
+    GameState.set({ orbs: Object.fromEntries(PLANET_ORDER.map((id) => [id, 'placed'])), phase: 'boss', bossPhase: n });
+    const s = active();
+    (s ?? game.scene.getScene('Boot')).scene.start('Boss', { from: 'debug', phase: n });
+    say(`ボス戦のフェーズ${n}から`);
+  };
 
   const actions = {
     F1: () => {
@@ -115,11 +124,13 @@ export function installDebug(game) {
       (s ?? game.scene.getScene('Boot')).scene.start('SunHub', { from: 'title', debugIntro: true });
       say('正解した直後からムービー');
     },
-    F7: () => {
-      GameState.set({ orbs: Object.fromEntries(PLANET_ORDER.map((id) => [id, 'placed'])), phase: 'boss' });
-      const s = active();
-      (s ?? game.scene.getScene('Boot')).scene.start('Boss', { from: 'debug' });
-      say('ボス戦の第1段階から');
+    F7: () => startBoss(1),
+    F8: () => startBoss(2),
+    F9: () => startBoss(3),
+    F10: () => {
+      const on = !game.registry.get('bossInvincible');
+      game.registry.set('bossInvincible', on);
+      say(`ボス戦の無敵：${on ? 'ON' : 'OFF'}`);
     },
     F5: () => {
       GameState.clear();
@@ -142,7 +153,7 @@ export function installDebug(game) {
   window.addEventListener(
     'keydown',
     (e) => {
-      const key = /^F[1-7]$/.test(e.key) ? e.key : e.code;
+      const key = /^F([1-9]|10)$/.test(e.key) ? e.key : e.code;
       const act = actions[key];
       if (!act) return;
       if (document.activeElement?.tagName === 'INPUT') return; // 答えの入力中は数字をそのまま打てるように

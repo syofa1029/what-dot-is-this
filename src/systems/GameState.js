@@ -25,6 +25,9 @@ const defaults = () => ({
   //   A：正解 → 静寂 → 引きの暗転 → 太陽の全景 → 圧縮（闇の部屋まで）、B：手を伸ばす → 目が開く → 画面が割れる
   seenIntroA: false,
   seenIntroB: false,
+  // ボス戦：今いるフェーズ（1 / 2 / 3 / 'pinch'）。「つづきから」はそのフェーズの最初から
+  bossPhase: 1,
+  bossTalkSeen: [], // 一度見たフェーズのあいだのセリフ（2回目からは自動で飛ばす）
 });
 
 function storage() {
