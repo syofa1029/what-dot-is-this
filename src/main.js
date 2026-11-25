@@ -4,8 +4,10 @@ import { TitleScene } from './scenes/TitleScene.js';
 import { SunHubScene } from './scenes/SunHubScene.js';
 import { PlanetStageScene } from './scenes/PlanetStageScene.js';
 
-// ?debug をURLに付けると当たり判定を表示
-const debug = new URLSearchParams(location.search).has('debug');
+// デバッグ機能（DESIGN.md「デバッグ機能」）：npm run dev で URL に ?debug を付けたときだけ有効。
+// import.meta.env.DEV は公開用のビルドでは false に置き換わり、下の分岐ごと消えるので、
+// デバッグ用のコード（src/debug/）は公開用のビルドに入らない。
+const debug = import.meta.env.DEV && new URLSearchParams(location.search).has('debug');
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
@@ -20,9 +22,12 @@ const game = new Phaser.Game({
   },
   physics: {
     default: 'arcade',
-    arcade: { gravity: { x: 0, y: 0 }, debug }, // 重力はプレイヤーの body に惑星ごとの倍率で掛ける
+    arcade: { gravity: { x: 0, y: 0 }, debug }, // ?debug のときは当たり判定も表示。重力はプレイヤーの body に惑星ごとの倍率で掛ける
   },
   scene: [BootScene, TitleScene, SunHubScene, PlanetStageScene],
 });
 
-if (import.meta.env.DEV) window.game = game;
+if (import.meta.env.DEV) {
+  window.game = game;
+  if (debug) import('./debug/Debug.js').then((m) => m.installDebug(game));
+}

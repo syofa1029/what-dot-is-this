@@ -139,6 +139,7 @@ export class PlanetStageScene extends Phaser.Scene {
       bounds: { x: 0, y: mapY, right: mapX + cm.cols * TILE, bottom: mapY + cm.rows * TILE },
       enterX: mapX + (PAD + 2) * TILE,
       orb,
+      pedestalWorld: { x: mapX + cm.pedestal.col * TILE, y: mapY + cm.pedestal.row * TILE }, // 台座の左上（デバッグのワープ用）
     };
     if (vertical) {
       const holeX = mapX + ((cm.topDoor.col0 + cm.topDoor.col1 + 1) / 2) * TILE;
@@ -280,6 +281,48 @@ export class PlanetStageScene extends Phaser.Scene {
     }
     this.busy = false;
     this.player.unlock();
+  }
+
+  // ---------- デバッグ（src/debug/Debug.js から。npm run dev で ?debug のときだけ使われる） ----------
+  // 'pedestal'：玉の台座の前（左）へ。'elevator'：エレベーターの中の操作盤の前へ
+  debugWarp(target) {
+    const p = this.player;
+    const room = this.room;
+    if (target === 'pedestal' && room) {
+      if (room.vertical && !this.inVertical) {
+        this.inVertical = true; // 天王星：傾く演出を飛ばして、縦の部屋へ
+        this.cameras.main.setRotation(0);
+      }
+      if (!room.entered) {
+        room.entered = true;
+        GameState.set({ lastRoom: room.planet.id });
+      }
+      // 台座の左（台座の上面から6行下まで）に地面があればそこへ（坂の途中の台座は、左の地面が少し低い）。
+      // 浮いた台座（水星など）で下に地面がなければ、台座の左端の上へ（玉にすぐ届く）
+      const { x, y } = room.pedestalWorld;
+      let groundY = null;
+      for (let r = 0; r <= 6 && groundY === null; r++) {
+        const t = room.layer.getTileAtWorldXY(x - 24, y + 4 + r * TILE);
+        if (t?.collides) groundY = room.layer.y + t.pixelY;
+      }
+      if (groundY !== null) p.body.reset(x - 24, groundY);
+      else p.body.reset(x + 1, y);
+    } else {
+      if (room?.vertical) this.inVertical = false;
+      p.body.reset(ELEV.PANEL_X, 0);
+    }
+    p.setVelocity(0, 0);
+    this.updateBounds();
+  }
+
+  // F1 で玉を持った：台座の上の玉を消す
+  debugRefresh() {
+    const room = this.room;
+    if (room?.orb && GameState.data.orbs[room.planet.id]) {
+      room.orb.destroy();
+      room.orb = null;
+      room.features.onOrbTaken();
+    }
   }
 
   // 天王星：右の扉をくぐった瞬間「ガン」と画面ごと時計回りに90°傾き、縦向きに組んだ部屋の穴から落ちて入る

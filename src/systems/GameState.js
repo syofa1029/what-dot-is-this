@@ -67,6 +67,17 @@ export const GameState = {
     this.save();
   },
 
+  // セーブそのものを消す（デバッグ用。タイトルの「つづきから」も出なくなる）
+  clear() {
+    try {
+      storage()?.removeItem(KEY);
+    } catch {
+      // 消せない環境では何もしない
+    }
+    this.data = defaults();
+    syncDocumentTitle(this.data.phase);
+  },
+
   set(patch) {
     Object.assign(this.data, patch);
     this.save();

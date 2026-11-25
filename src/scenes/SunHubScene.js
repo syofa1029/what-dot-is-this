@@ -312,6 +312,19 @@ export class SunHubScene extends Phaser.Scene {
     this.player.unlock();
   }
 
+  // ---------- デバッグ（src/debug/Debug.js から。npm run dev で ?debug のときだけ使われる） ----------
+  // 'pedestal'：石碑の前へ。'elevator'：エレベーターの前へ
+  debugWarp(target) {
+    this.player.body.reset(target === 'pedestal' ? STELE_X - 60 : ELEV_X, FLOOR_Y);
+    this.player.setVelocity(0, 0);
+  }
+
+  // F1・F2 のあと：石碑の見た目をセーブに合わせる
+  debugRefresh() {
+    this.drawPlacedOrbs();
+    this.riddle.refresh();
+  }
+
   // ---------- 毎フレーム ----------
   update(time, delta) {
     const p = this.player;
