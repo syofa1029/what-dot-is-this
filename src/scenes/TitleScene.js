@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { FONT } from '../config/planets.js';
+import { FONT, displayGameTitle } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 
 export class TitleScene extends Phaser.Scene {
@@ -17,7 +17,7 @@ export class TitleScene extends Phaser.Scene {
     this.tweens.add({ targets: sun, scale: 1.04, duration: 1800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
     this.add
-      .text(cx, 340, '黒点の部屋', { fontFamily: FONT, fontSize: '48px', color: '#f2e6e0' })
+      .text(cx, 340, displayGameTitle(GameState.data.phase), { fontFamily: FONT, fontSize: '48px', color: '#f2e6e0' })
       .setOrigin(0.5);
 
     const hasSave = GameState.hasSave();

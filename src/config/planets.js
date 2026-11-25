@@ -50,6 +50,17 @@ export function displayHubName(phase) {
   return isNameRevealed(phase) ? '太陽の部屋' : '赤い部屋';
 }
 
+// ゲームの題名（タイトル画面とブラウザのタブ）。「黒点の部屋」は石碑の謎の答えそのものなので、
+// 明かされるまでは「赤い部屋」。明かされた後・クリア後のタイトル画面で「黒点の部屋」になる。
+export function displayGameTitle(phase) {
+  return isNameRevealed(phase) ? '黒点の部屋' : '赤い部屋';
+}
+
+// エレベーターのカウンターの名前。「公転」も答えにつながるので、明かされるまでは「回転数」。
+export function displayCounterLabel(phase) {
+  return isNameRevealed(phase) ? '公転数' : '回転数';
+}
+
 // 太陽からの順（石碑の穴の並び）
 export const PLANET_ORDER = ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'];
 

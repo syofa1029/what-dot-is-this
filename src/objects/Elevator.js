@@ -1,4 +1,5 @@
-import { FONT } from '../config/planets.js';
+import { FONT, displayCounterLabel } from '../config/planets.js';
+import { GameState } from '../systems/GameState.js';
 
 // PlanetStageScene の左端につながったエレベーター内部（別シーンにしない）。
 // ワールド座標で固定：床の上面が y = 0、右の壁（扉）の外側が x = MAP_X。
@@ -75,7 +76,7 @@ export class Elevator {
   }
 
   setCount(n) {
-    this.counter.setText('公転数  ' + String(n).padStart(4, '0'));
+    this.counter.setText(`${displayCounterLabel(GameState.data.phase)}  ${String(n).padStart(4, '0')}`);
   }
 
   isAtPanel(player) {
