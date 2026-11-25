@@ -8,6 +8,7 @@ import { Player } from '../objects/Player.js';
 import { Elevator, ELEV } from '../objects/Elevator.js';
 import { STAGES } from '../stages/index.js';
 import { drawOrb } from '../systems/Orbs.js';
+import { RoomFeatures } from '../objects/RoomFeatures.js';
 
 const SHAKE_MS = 2000;
 
@@ -50,6 +51,12 @@ export class PlanetStageScene extends Phaser.Scene {
       .setDepth(900)
       .setVisible(false);
 
+    this.hint = this.add
+      .text(0, 0, '↑', { fontFamily: FONT, fontSize: '16px', color: '#ffffff' })
+      .setOrigin(0.5)
+      .setDepth(20)
+      .setVisible(false);
+
     if (this.entry === 'resume') {
       // 途中の部屋に戻る：最後にいた部屋につないで扉を開ける
       this.buildRoom(roomAt(GameState.data.ringOffset));
@@ -68,6 +75,7 @@ export class PlanetStageScene extends Phaser.Scene {
     this.room.map.destroy();
     this.room.bg.destroy();
     this.room.orb?.destroy();
+    this.room.features.destroy();
     this.player.stepProbe = null;
     this.room = null;
   }
@@ -101,8 +109,20 @@ export class PlanetStageScene extends Phaser.Scene {
       this.tweens.add({ targets: orb, y: oy - 4, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     }
 
+    // 月・アイテム・調べられる物
+    const features = new RoomFeatures(this, {
+      planet,
+      stage: STAGES[planetId] ?? null,
+      cm,
+      mapX,
+      mapY,
+      layer,
+      player: this.player,
+    });
+
     this.player.setGravityMultiplier(planet.gravity);
     this.room = {
+      features,
       planet,
       map,
       layer,
@@ -218,6 +238,15 @@ export class PlanetStageScene extends Phaser.Scene {
     this.player.unlock();
   }
 
+  // メッセージを1つ出して、閉じたら操作に戻る
+  async say(text) {
+    this.busy = true;
+    this.player.lock();
+    await this.dialog.message(text);
+    this.busy = false;
+    this.player.unlock();
+  }
+
   showBanner(text) {
     this.banner.setText(text);
     this.tweens.killTweensOf(this.banner);
@@ -225,15 +254,26 @@ export class PlanetStageScene extends Phaser.Scene {
   }
 
   // ---------- 毎フレーム ----------
-  update(time) {
+  update(time, delta) {
     const p = this.player;
     p.update(time);
-
-    const atPanel = this.elevator.isAtPanel(p) && p.onGround;
-    this.elevator.hint.setVisible(atPanel && !this.busy);
-    if (!this.busy && atPanel && p.interactPressed()) this.usePanel();
-
     const room = this.room;
+    room?.features.update(time, delta, p);
+
+    // ↑：操作盤 → 部屋の中の調べられる物・巻尺の順
+    const atPanel = this.elevator.isAtPanel(p) && p.onGround;
+    const action = !atPanel && room && !this.busy ? room.features.nearbyAction(p) : null;
+    this.elevator.hint.setVisible(atPanel && !this.busy);
+    this.hint.setVisible(!!action && !this.busy).setPosition(p.x, p.y - 40);
+    if (!this.busy && p.interactPressed()) {
+      if (atPanel) this.usePanel();
+      else if (action) this.say(action());
+    }
+
+    // アイテムに触れたら拾う
+    const item = room && !this.busy ? room.features.touchingItem(p) : null;
+    if (item) this.say(room.features.takeItem(item));
+
     if (room && !room.entered && p.x > room.enterX) {
       // 惑星の部屋に入った
       room.entered = true;

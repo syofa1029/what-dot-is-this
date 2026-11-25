@@ -21,5 +21,22 @@ export default {
     { col: 30, row: 58, w: 7, toFloor: true, tile: 'fabric' }, // ソファの座面
     { col: 41, row: 56, w: 4, h: 3, tile: 'tv' }, // テレビ
     { col: 41, row: 59, w: 4, toFloor: true, tile: 'wood' }, // テレビ台
+    { col: 31, row: 50, w: 4, h: 1, tile: 'wood' }, // 月の乗り場の棚（テーブルと同じ高さ。月のいちばん低い所の真下）
+    { col: 44, row: 16, w: 4, h: 1, tile: 'wood' }, // 高い棚（月に乗らないと届かない）
+  ],
+
+  // 月：部屋の中心のまわりを反時計回りに回る。半径15タイルなら家具に当たらない（いちばん近い乗り場の棚でも1.75タイルあく）。
+  // いちばん低い所で乗り場の棚の真上（68px上）を通るので、そこから跳び乗る。右側を上がる途中で高い棚へ跳び移れる。
+  moon: { radius: 15, period: 16 },
+
+  // 拾えるアイテム（中心の位置）
+  items: [
+    { id: 'tape', col: 46, row: 15.6 }, // 巻尺（取得必須）。高い棚の上
+  ],
+
+  // ↑で調べられる物（中心の位置）。clue は config/clues.js の文面
+  notes: [
+    { kind: 'calendar', clue: 'calendar', col: 34, row: 55.5 }, // ソファの上の壁
+    { kind: 'tv', col: 43, row: 57.5, rangeX: 40, rangeY: 48 }, // テレビ（玉5個以降は声が聞こえる）。上に乗っても横に立っても調べられる
   ],
 };

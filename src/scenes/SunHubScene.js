@@ -5,6 +5,7 @@ import { Dialog } from '../systems/Dialog.js';
 import { Player } from '../objects/Player.js';
 import { redrawNoise } from '../systems/Textures.js';
 import { drawOrb } from '../systems/Orbs.js';
+import { MEASURE_SUN } from '../config/clues.js';
 
 // 太陽の部屋（ハブ）。枠のない真っ赤な空間。左右に見えない壁があり、約1.5画面分しか動けない。
 const WORLD_W = 1440;
@@ -223,6 +224,15 @@ export class SunHubScene extends Phaser.Scene {
     this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('PlanetStage', { entry }));
   }
 
+  async measureSun() {
+    this.busy = true;
+    this.player.lock();
+    if (!GameState.data.clues.includes('measure-sun')) GameState.set({ clues: [...GameState.data.clues, 'measure-sun'] });
+    await this.dialog.message(MEASURE_SUN);
+    this.busy = false;
+    this.player.unlock();
+  }
+
   async readStele() {
     this.busy = true;
     this.player.lock();
@@ -276,12 +286,15 @@ export class SunHubScene extends Phaser.Scene {
 
     const atElevator = Math.abs(p.x - ELEV_X) < 40;
     const atStele = Math.abs(p.x - STELE_X) < 120;
-    const canAct = !this.busy && p.onGround && (atElevator || atStele);
+    // 巻尺を持って見えない壁の近くで ↑：端が見えない
+    const atEdge = GameState.data.items.includes('tape') && (p.x < EDGE + 50 || p.x > WORLD_W - EDGE - 50);
+    const canAct = !this.busy && p.onGround && (atElevator || atStele || atEdge);
     this.hint.setVisible(canAct).setPosition(p.x, p.y - 40);
 
     if (!this.busy && p.interactPressed() && p.onGround) {
       if (atElevator) this.useElevator();
       else if (atStele) this.readStele();
+      else if (atEdge) this.measureSun();
     }
   }
 }

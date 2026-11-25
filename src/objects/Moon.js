@@ -1,0 +1,55 @@
+// 天井付近を回る白い球（月）。上に乗ると運ばれる。
+// 当たり判定は球の上の部分だけ（下をくぐる・横を通るときに押し出さない）。
+// 中身のない円軌道なので、ステージ側で家具と重ならない半径を選ぶ（stages/earth.js）。
+export class Moon {
+  constructor(scene, { cx, cy, radius, period, startAngle = Math.PI / 2 }) {
+    this.scene = scene;
+    this.cx = cx;
+    this.cy = cy;
+    this.radius = radius;
+    this.omega = (Math.PI * 2) / period; // 反時計回り（画面上で 下 → 右 → 上 → 左）
+    this.angle = startAngle;
+    const [x, y] = this.pointAt(this.angle);
+    this.sprite = scene.physics.add.sprite(x, y, 'moon').setDepth(8).setImmovable(true);
+    this.sprite.body.setAllowGravity(false);
+    this.sprite.body.setSize(30, 10).setOffset(5, 1);
+    this.lastRide = -9999;
+  }
+
+  pointAt(a) {
+    return [this.cx + this.radius * Math.cos(a), this.cy + this.radius * Math.sin(a)];
+  }
+
+  // 乗っているプレイヤーを、物理の衝突で運ぶ（横は Arcade の friction、縦は下の update で吸い付かせる）
+  // 下からはすり抜けて、上から降りたときだけ乗れる（一方通行の足場）
+  addRider(player) {
+    const s = this.sprite;
+    return this.scene.physics.add.collider(
+      player,
+      s,
+      () => {
+        if (player.body.touching.down && s.body.touching.up) this.lastRide = this.scene.time.now;
+      },
+      () => player.body.velocity.y >= s.body.velocity.y - 1 && player.body.prev.y + player.body.height <= s.body.prev.y + 6,
+    );
+  }
+
+  update(time, delta, player) {
+    this.angle -= this.omega * (delta / 1000);
+    const a = this.angle;
+    const [tx, ty] = this.pointAt(a);
+    const s = this.sprite;
+    // 軌道の接線方向の速度 ＋ ずれの補正
+    const v = this.radius * this.omega;
+    s.body.setVelocity(v * Math.sin(a) + (tx - s.x) * 4, -v * Math.cos(a) + (ty - s.y) * 4);
+
+    // 下っているときも足が離れないように（ジャンプ中は除く）
+    if (player && time - this.lastRide < 120 && player.body.velocity.y >= 0 && s.body.velocity.y > 0) {
+      player.body.setVelocityY(s.body.velocity.y + 20);
+    }
+  }
+
+  destroy() {
+    this.sprite.destroy();
+  }
+}

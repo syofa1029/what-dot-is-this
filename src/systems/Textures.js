@@ -23,6 +23,14 @@ export function makeBaseTextures(scene) {
   g.generateTexture('player', 14, 28);
   g.destroy();
 
+  // 月（白い球）40×40
+  const m = scene.make.graphics({ x: 0, y: 0 }, false);
+  m.fillStyle(0xe8e6dc).fillCircle(20, 20, 20);
+  m.fillStyle(0xf8f6ee).fillCircle(16, 15, 13);
+  m.fillStyle(0xcfccc0).fillCircle(26, 24, 5).fillCircle(13, 27, 3).fillCircle(24, 11, 3);
+  m.generateTexture('moon', 40, 40);
+  m.destroy();
+
   // 低解像度ノイズ（太陽の部屋の夢っぽさ）
   const noise = scene.textures.createCanvas('noise', 120, 68);
   redrawNoise(noise);

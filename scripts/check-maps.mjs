@@ -5,7 +5,7 @@
 //
 // ジャンプ・歩行・重力はゲームと同じ値。空中で向きを変える操作もいくつか試す。
 // 自動で1マス登る処理（Player.tryStepUp）は使わないので、実際のゲームより少し厳しめの判定になる。
-import { buildCircleMap } from '../src/systems/CircleMap.js';
+import { buildCircleMap, PAD } from '../src/systems/CircleMap.js';
 import { PLANETS, BASE_GRAVITY, WALK_SPEED, JUMP_VELOCITY, TILE } from '../src/config/planets.js';
 import { STAGES } from '../src/stages/index.js';
 
@@ -61,9 +61,13 @@ function checkPlanet(id) {
 
   const keyOf = (x, y) => Math.round(x / 4) + ',' + Math.round(y);
   const start = [2 * TILE + TILE / 2, floorRow * TILE];
-  const nodes = new Map([[keyOf(...start), start]]);
+  // 月などで運ばれて行く場所（アイテムの位置）からも出発させて、そこから戻れるかも調べる
+  const itemSpots = (STAGES[id]?.items ?? [])
+    .map((it) => sim((PAD + it.col) * TILE, (PAD + it.row) * TILE + 6, false, 0, 0, 0))
+    .filter(Boolean);
+  const nodes = new Map([start, ...itemSpots].map((p) => [keyOf(...p), p]));
   const edges = new Map();
-  const queue = [start];
+  const queue = [start, ...itemSpots];
   while (queue.length && nodes.size < 20000) {
     const [x, y] = queue.shift();
     const out = new Set();
