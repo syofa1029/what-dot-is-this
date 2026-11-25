@@ -13,6 +13,8 @@ import { Sound } from '../systems/Sound.js';
 import { Music } from '../systems/Music.js';
 import { hitStop, sparkle } from '../systems/Feel.js';
 
+const BANNER_Y = 60; // 部屋の名前の表示の高さ（画面に固定）
+
 const SHAKE_MS = 2000;
 
 // 全惑星共通のステージ。左端にエレベーター内部を含む。
@@ -42,7 +44,7 @@ export class PlanetStageScene extends Phaser.Scene {
 
     this.dialog = new Dialog(this);
     this.banner = this.add
-      .text(480, 60, '', { fontFamily: FONT, fontSize: '28px', color: '#ffffff', stroke: '#000000', strokeThickness: 4 })
+      .text(480, BANNER_Y, '', { fontFamily: FONT, fontSize: '28px', color: '#ffffff', stroke: '#000000', strokeThickness: 4 })
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setDepth(900)
@@ -216,6 +218,7 @@ export class PlanetStageScene extends Phaser.Scene {
     cam.shake(SHAKE_MS, 0.006);
     Sound.play('quake', { dur: (skippable ? 0.8 : 1) * SHAKE_MS / 1000 });
     this.rumble.setVisible(true);
+    const dustEvent = this.time.addEvent({ delay: 45, loop: true, callback: () => this.ceilingDust() });
     this.tweens.add({ targets: this.rumble, alpha: { from: 0.3, to: 1 }, duration: 160, yoyo: true, repeat: -1 });
     this.tweens.addCounter({
       from: prev,
@@ -232,6 +235,7 @@ export class PlanetStageScene extends Phaser.Scene {
     cam.shakeEffect.reset();
     this.tweens.killTweensOf(this.rumble);
     this.rumble.setVisible(false).setAlpha(1);
+    dustEvent.remove();
     this.elevator.setCount(GameState.data.revolutions);
     await this.openDoor();
   }
@@ -454,10 +458,34 @@ export class PlanetStageScene extends Phaser.Scene {
     p.unlock();
   }
 
+  // 部屋の名前：ゆっくり浮かび上がって、しばらくして上へ薄れて消える
   showBanner(text) {
-    this.banner.setText(text);
-    this.tweens.killTweensOf(this.banner);
-    this.tweens.add({ targets: this.banner, alpha: { from: 0, to: 1 }, duration: 400, hold: 1400, yoyo: true });
+    const b = this.banner;
+    b.setText(text);
+    this.tweens.killTweensOf(b);
+    b.setAlpha(0).setY(BANNER_Y + 14);
+    this.tweens.chain({
+      targets: b,
+      tweens: [
+        { alpha: 1, y: BANNER_Y, duration: 1000, ease: 'Sine.easeOut' },
+        { alpha: 0, y: BANNER_Y - 10, duration: 1100, delay: 1600, ease: 'Sine.easeIn' },
+      ],
+    });
+  }
+
+  // エレベーターが回っているあいだ、天井から落ちる細かいほこり（見た目だけ）
+  ceilingDust() {
+    const x = Phaser.Math.Between(ELEV.WALL + 8, ELEV.WIDTH - ELEV.WALL - 8);
+    const d = this.add.rectangle(x, -ELEV.HEIGHT + 2, Math.random() < 0.3 ? 2 : 1, Math.random() < 0.3 ? 2 : 1, 0xcfc6bc, 0.85).setDepth(8);
+    this.tweens.add({
+      targets: d,
+      y: -2,
+      x: x + Phaser.Math.Between(-8, 8),
+      alpha: { from: 0.85, to: 0.2 },
+      duration: Phaser.Math.Between(700, 1200),
+      ease: 'Quad.easeIn',
+      onComplete: () => d.destroy(),
+    });
   }
 
   // ---------- 毎フレーム ----------

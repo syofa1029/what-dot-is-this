@@ -74,6 +74,7 @@ export class SunHubScene extends Phaser.Scene {
 
     this.busy = false;
     cam.fadeIn(500, 0, 0, 0);
+    if (data?.from === 'elevator') this.redBloom();
 
     if (data?.from === 'elevator') {
       // エレベーターから降りてきた：扉を閉める
@@ -84,6 +85,14 @@ export class SunHubScene extends Phaser.Scene {
 
     // デバッグ（F6）：正解した直後からムービーを流す
     if (data?.debugIntro) this.time.delayedCall(400, () => this.debugPlayIntro());
+  }
+
+  // エレベーターから戻ったとき：エレベーターのあたりから、赤がふわっと広がるように明るくなる（見た目だけ）
+  redBloom() {
+    const glow = this.add.circle(ELEV_X, FLOOR_Y - 70, 60, 0xff4a2a, 0.28).setDepth(26).setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({ targets: glow, scale: 14, alpha: 0, duration: 1600, ease: 'Sine.easeOut', onComplete: () => glow.destroy() });
+    const wash = this.add.rectangle(0, 0, 960, 540, 0xff3a20, 0).setOrigin(0).setScrollFactor(0).setDepth(26).setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({ targets: wash, fillAlpha: { from: 0, to: 0.1 }, duration: 600, yoyo: true, hold: 200, ease: 'Sine.easeInOut', onComplete: () => wash.destroy() });
   }
 
   // ---------- 見た目 ----------
