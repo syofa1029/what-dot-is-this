@@ -21,8 +21,9 @@ export const T = {
   PEDESTAL: 9,
   CRACKED: 10, // ひびの入った岩（探索中はふさがっている。逃走パートで崩れる上ルートの伏線）
   MIRROR: 11, // 鏡の床（金星の鏡ゾーン。操作が反転する範囲を見て分かるように）
+  REDSPOT: 12, // 大赤斑（木星）：触れると回転しながら弾き飛ばされる床
 };
-export const TILE_NAMES = { wood: T.WOOD, fabric: T.FABRIC, shelf: T.SHELF, tv: T.TV, stone: T.STONE, metal: T.METAL, cracked: T.CRACKED, mirror: T.MIRROR };
+export const TILE_NAMES = { wood: T.WOOD, fabric: T.FABRIC, shelf: T.SHELF, tv: T.TV, stone: T.STONE, metal: T.METAL, cracked: T.CRACKED, mirror: T.MIRROR, redspot: T.REDSPOT };
 
 export const PAD = 3; // 枠の外の暗黒の厚み（エレベーターまでの通路の長さにもなる）
 const FRAME_THICKNESS = 1.5;
@@ -94,6 +95,34 @@ export function buildCircleMap(planet, stage = null) {
   // --- 足場 ---
   let ledgeEnd; // 扉の前の床（円の座標で何列目まで）
   const darkCells = []; // 暗くなると見えなくなる足場のマス（グリッド座標）
+  // --- 地面（木星・土星のような巨大な部屋用）：stage.terrain の折れ線に沿って、厚みのある地面を作る ---
+  // 地面より下は実体を作らない（届かない空洞。見た目は RoomFeatures が塗る）。
+  // 各列は、両隣の地面のうち深いほうまで埋めて、段差の下にすき間ができないようにする。
+  const terrainSurface = new Int16Array(cols).fill(-1); // 列ごとの地面の上面の行（グリッド座標）
+  const tr = stage?.terrain;
+  if (tr) {
+    const pts = tr.points;
+    for (let k = 0; k < pts.length - 1; k++) {
+      const [c0, r0] = pts[k];
+      const [c1, r1] = pts[k + 1];
+      for (let c = c0; c <= c1; c++) terrainSurface[PAD + c] = PAD + Math.round(r0 + ((r1 - r0) * (c - c0)) / Math.max(1, c1 - c0));
+    }
+    const [lastC, lastR] = pts[pts.length - 1];
+    for (let c = PAD + lastC + 1; c < cols; c++) terrainSurface[c] = PAD + lastR; // 右の内壁まで伸ばす
+    const thick = tr.thickness ?? 4;
+    const tile = TILE_NAMES[tr.tile] ?? T.STONE;
+    for (let c = 0; c < cols; c++) {
+      const top = terrainSurface[c];
+      if (top < 0) continue;
+      const deep = Math.max(top, terrainSurface[c - 1] ?? -1, terrainSurface[c + 1] ?? -1) + thick;
+      for (let r = top; r < deep && r < rows; r++) if (interior[idx(c, r)] && isEmpty(c, r)) set(c, r, tile);
+    }
+    // 大赤斑：その範囲の地面のいちばん上を赤い渦の床にする
+    if (stage.redSpot) {
+      for (let c = PAD + stage.redSpot.from; c <= PAD + stage.redSpot.to; c++) set(c, terrainSurface[c], T.REDSPOT);
+    }
+  }
+
   if (stage) {
     ledgeEnd = PAD + stage.ledgeLength - 1;
     for (const p of stage.platforms) {
@@ -167,5 +196,5 @@ export function buildCircleMap(planet, stage = null) {
   const data = new Array(rows);
   for (let r = 0; r < rows; r++) data[r] = Array.from(grid.subarray(r * cols, (r + 1) * cols));
 
-  return { data, cols, rows, cx, cy, R, floorRow, ledgeEnd, pedestal, darkCells };
+  return { data, cols, rows, cx, cy, R, floorRow, ledgeEnd, pedestal, darkCells, terrainSurface };
 }

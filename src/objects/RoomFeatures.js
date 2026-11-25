@@ -38,6 +38,54 @@ export class RoomFeatures {
       this.colliders.push(this.moon.addRider(player));
     }
 
+    // 4つの衛星（木星）：同じ軌道に等間隔で並び、観覧車のように回る足場
+    this.moons = [];
+    if (stage?.moons) {
+      const m = stage.moons;
+      const [mcx, mcy] = this.toWorld(m.center.col, m.center.row);
+      this.moons = m.list.map((mm, i) => {
+        const moon = new Moon(scene, {
+          cx: mcx,
+          cy: mcy,
+          radius: m.radius * TILE,
+          period: m.period,
+          clockwise: m.clockwise,
+          tint: mm.tint,
+          scale: m.scale ?? 1,
+          startAngle: (i / m.list.length) * Math.PI * 2,
+        });
+        this.colliders.push(moon.addRider(player));
+        return moon;
+      });
+    }
+
+    // 地面より下（届かない空洞）を雲の色で塗る。巨大な部屋で、地面が宙に浮いて見えないように
+    if (stage?.terrain) this.objects.push(drawTerrainUnderside(scene, cm, mapX, mapY, stage.terrain.thickness ?? 4));
+
+    // 上半分の嵐（木星）：ゆっくり流れる帯と、ときどき稲光
+    if (stage?.storm) {
+      this.objects.push(...drawStormBands(scene, rcx, rcy, cm.R * TILE));
+      this.nextLightning = scene.time.now + 4000;
+    }
+
+    // 横風ゾーン（木星）
+    this.windZones = (stage?.windZones ?? []).map((w) => ({ ...w, x0: this.toWorld(w.from, 0)[0], x1: this.toWorld(w.to + 1, 0)[0] }));
+    if (this.windZones.length && !this.sandStreaks) {
+      this.windStreaks = Array.from({ length: 30 }, () =>
+        scene.add
+          .rectangle(Math.random() * 960, Math.random() * 540, 12 + Math.random() * 30, 2, 0xf4d8a8)
+          .setScrollFactor(0)
+          .setDepth(51)
+          .setAlpha(0),
+      );
+      this.objects.push(...this.windStreaks);
+    }
+
+    // 大赤斑（木星）
+    this.redSpot = stage?.redSpot
+      ? { ...stage.redSpot, centerX: (this.toWorld(stage.redSpot.from, 0)[0] + this.toWorld(stage.redSpot.to + 1, 0)[0]) / 2 }
+      : null;
+
     // 拾えるアイテム（まだ持っていないものだけ）
     this.items = (stage?.items ?? [])
       .filter((it) => !GameState.data.items.includes(it.id))
@@ -56,6 +104,7 @@ export class RoomFeatures {
       if (n.kind === 'envelope') this.objects.push(drawEnvelope(scene, x, y));
       if (n.kind === 'memo') this.objects.push(drawMemo(scene, x, y));
       if (n.kind === 'mirrorNote') this.objects.push(drawMirrorWriting(scene, x, y));
+      if (n.kind === 'sealedDoor') this.objects.push(drawSealedDoor(scene, x, y));
       return { ...n, x, y };
     });
 
@@ -237,7 +286,14 @@ export class RoomFeatures {
 
   update(time, delta, player) {
     this.moon?.update(time, delta, player);
+    for (const m of this.moons) m.update(time, delta, player);
     const inRoom = this.inRoom(player);
+    if (this.windZones.length) this.updateWindZones(time, delta, player, inRoom);
+    if (this.redSpot) this.updateRedSpot(player);
+    if (this.nextLightning && inRoom && time > this.nextLightning) {
+      this.scene.cameras.main.flash(140, 255, 236, 200);
+      this.nextLightning = time + 6000 + Math.random() * 6000;
+    }
     const paused = this.isPaused();
     for (const e of this.enemies) if (!e.gone) e.update(player, inRoom && !paused);
     if (this.darkTiles) this.updateDark(time, inRoom);
@@ -308,6 +364,35 @@ export class RoomFeatures {
     if (this.mz) this.mz.inside = null;
   }
 
+  // 横風ゾーン：中にいる間だけ横風（強弱がゆっくり変わる突風）。画面に風の筋を流す
+  updateWindZones(time, delta, player, inRoom) {
+    const zone = inRoom ? this.windZones.find((w) => player.x >= w.x0 && player.x < w.x1) : null;
+    const gust = 0.65 + 0.35 * Math.sin(time / 700) * Math.sin(time / 1900);
+    player.windX = zone ? zone.wind * gust : 0;
+    this.windStrength = zone ? gust : 0;
+    const dir = zone ? Math.sign(zone.wind) : -1;
+    const speed = (500 + 600 * this.windStrength) * (delta / 1000);
+    for (const s of this.windStreaks ?? []) {
+      s.x += dir * speed * (0.6 + (s.width / 42) * 0.8);
+      if (dir > 0 && s.x > 980) s.x = -40;
+      if (dir < 0 && s.x < -40) s.x = 980;
+      s.setAlpha(this.windStrength * 0.6);
+    }
+  }
+
+  // 大赤斑：赤い渦の床に触れたら、来た側（渦の中心より左なら左）へ回転しながら弾き飛ばす
+  updateRedSpot(player) {
+    if (this.isPaused() || player.locked || this.scene.time.now < player.launchedUntil) return;
+    const b = player.body;
+    const t = this.layer.getTileAtWorldXY(b.center.x, b.bottom + 4);
+    if (!t || t.index !== T.REDSPOT || !b.blocked.down) return;
+    const { vx, vy } = this.redSpot.launch;
+    const dir = player.x < this.redSpot.centerX ? -1 : 1;
+    player.launch(dir * vx, vy);
+    this.scene.cameras.main.shake(250, 0.006);
+    this.scene.cameras.main.flash(150, 200, 60, 40);
+  }
+
   // 玉を取った：影は消えて、帰り道には出ない
   onOrbTaken() {
     this.enemies.forEach((e) => e.vanish());
@@ -372,6 +457,7 @@ export class RoomFeatures {
     }
     this.colliders.forEach((c) => c.destroy());
     this.moon?.destroy();
+    this.moons.forEach((m) => m.destroy());
     this.enemies.forEach((e) => e.destroy());
     this.objects.forEach((o) => o.destroy());
   }
@@ -483,6 +569,55 @@ function drawMirrorWriting(scene, x, y) {
 }
 
 // 床に落ちている紙切れ（火星）
+// 地面より下の空洞を、雲の色で地面の形に沿って塗る（4列ずつの縦長の四角）
+function drawTerrainUnderside(scene, cm, mapX, mapY, thick) {
+  const g = scene.add.graphics().setDepth(-4.5);
+  const s = cm.terrainSurface;
+  const innerR = (cm.R - 1.5) * TILE;
+  const cx = mapX + cm.cx * TILE;
+  const cy = mapY + cm.cy * TILE;
+  // 1列ずつ塗る（まとめて塗ると、段差や窪地の壁のそばに暗いすき間ができる）
+  for (let c = 0; c < s.length; c++) {
+    if (s[c] < 0) continue;
+    const x = mapX + c * TILE;
+    const dx = x + TILE / 2 - cx;
+    if (Math.abs(dx) >= innerR) continue;
+    const bottom = cy + Math.sqrt(innerR * innerR - dx * dx);
+    const top = mapY + (s[c] + thick) * TILE - TILE; // タイルの下に少し重ねる
+    if (bottom <= top) continue;
+    g.fillStyle(0x5a3418, 1).fillRect(x, top, TILE, Math.min(80, bottom - top));
+    g.fillStyle(0x3a2010, 1).fillRect(x, top + 80, TILE, Math.max(0, bottom - top - 80));
+  }
+  return g;
+}
+
+// 上半分の嵐の帯（木星）：大きな楕円がゆっくり横に流れる。いちばん下の帯は地面のすぐ上の空に見える
+function drawStormBands(scene, cx, cy, R) {
+  const colors = [0xd9893b, 0x8a5a2b, 0xe8b070, 0xb86a30];
+  const out = [];
+  for (let i = 0; i < 9; i++) {
+    // 細めの帯を間をあけて重ねる（太すぎると低い天井に見える）
+    const y = cy - 230 - i * 200;
+    const w = R * (1.1 + Math.random() * 0.5);
+    const h = 40 + (i % 3) * 22;
+    const e = scene.add.ellipse(cx + (Math.random() - 0.5) * R * 0.6, y, w, h, colors[i % colors.length], 0.16).setDepth(-4.8);
+    scene.tweens.add({ targets: e, x: e.x + (i % 2 ? 1 : -1) * R * 0.15, duration: 9000 + i * 1300, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    out.push(e);
+  }
+  return out;
+}
+
+// 閉ざされた扉（木星：逃走時だけ開く近道の伏線）。y は扉の中ほど
+function drawSealedDoor(scene, x, y) {
+  const g = scene.add.graphics({ x, y }).setDepth(-1);
+  g.fillStyle(0x3a2a1a).fillRect(-14, -24, 28, 40);
+  g.fillStyle(0x7a6a58).fillRect(-11, -21, 22, 37);
+  g.fillStyle(0x5a4a3a).fillRect(-1, -21, 2, 37);
+  g.fillStyle(0x2a1a10).fillRect(-8, -2, 16, 3); // 閂
+  g.fillStyle(0xc8a050).fillCircle(5, 1, 1.5);
+  return g;
+}
+
 function drawMemo(scene, x, y) {
   const g = scene.add.graphics({ x, y }).setDepth(1);
   g.fillStyle(0xd8c8a8).fillTriangle(-7, 6, 7, 4, 5, -1).fillTriangle(-7, 6, 5, -1, -6, 0);

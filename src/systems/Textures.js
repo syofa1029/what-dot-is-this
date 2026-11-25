@@ -75,7 +75,7 @@ export function redrawNoise(tex) {
 }
 
 // 惑星ごとのタイルセット。margin 1 / spacing 2 で、にじみ防止に1px外側まで塗る。
-export const TILESET = { size: 16, margin: 1, spacing: 2, count: 12 };
+export const TILESET = { size: 16, margin: 1, spacing: 2, count: 13 };
 
 export function ensureTileset(scene, planet) {
   const key = 'tiles-' + planet.id;
@@ -160,6 +160,14 @@ export function ensureTileset(scene, planet) {
     p(0xa8a0d0, 2, 6, 12, 5); // 映り込み
     p(0xf4f4ff, 3, 7, 3, 1);
     p(0x8a8eaa, 0, 14, 16, 2);
+  });
+  // 大赤斑（赤い渦の床）
+  draw(T.REDSPOT, 0xb8402a, (x, y, p) => {
+    p(0xd86040, 0, 0, 16, 2);
+    p(0x8a2a1c, 2, 4, 9, 2);
+    p(0xe07a50, 5, 7, 9, 2);
+    p(0x8a2a1c, 1, 10, 8, 2);
+    p(0x6a1a12, 0, 14, 16, 2);
   });
 
   tex.refresh();

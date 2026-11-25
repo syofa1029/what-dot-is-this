@@ -26,6 +26,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.jumpCut = false;
     this.windX = 0;
     this.mirrored = false;
+    this.launchedAt = -9999;
+    this.launchedUntil = 0;
+    this.launchVX = 0;
 
     // 押した瞬間は keydown イベントで拾う。
     // （Phaser の JustDown は、1フレーム内に押して離すと消えてしまうため）
@@ -84,6 +87,27 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
   }
 
+  // 回転しながら弾き飛ばす（vx, vy の速度で。着地するか ms 経つまで操作できない）
+  launch(vx, vy, ms = 1200) {
+    const now = this.scene.time.now;
+    this.launchedAt = now;
+    this.launchedUntil = now + ms;
+    this.launchVX = vx;
+    // 落下の上限速度（MAX_FALL）は上向きにも効くので、弾き飛ばしの間だけ上げる（そのままだと vy が削られて窪地から出られない）
+    this.body.setMaxVelocityY(Math.max(MAX_FALL, Math.abs(vy)));
+    this.body.setVelocity(vx, vy);
+    this.lastGrounded = -9999;
+    this.scene.tweens.killTweensOf(this, 'angle');
+    this.angle = 0;
+    this.scene.tweens.add({ targets: this, angle: vx < 0 ? -720 : 720, duration: 800, ease: 'Cubic.easeOut', onComplete: () => (this.angle = 0) });
+  }
+
+  endLaunch() {
+    this.launchedUntil = 0;
+    this.launchVX = 0;
+    this.body.setMaxVelocityY(MAX_FALL);
+  }
+
   get onGround() {
     return this.body.blocked.down || this.body.touching.down;
   }
@@ -100,6 +124,18 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (this.locked) {
       this.setVelocityX(0);
       return;
+    }
+
+    // 弾き飛ばされている間（木星の大赤斑）は、操作を受けつけずに飛んでいく。
+    // 壁に当たって横の速さが消えても、上に抜けたら台地へ乗れるよう、横の速さを毎フレームかけ直す
+    if (time < this.launchedUntil) {
+      if (this.onGround && time > this.launchedAt + 150) this.endLaunch(); // 着地したら終わり
+      else {
+        this.body.setVelocityX(this.launchVX);
+        return;
+      }
+    } else if (this.launchVX) {
+      this.endLaunch();
     }
 
     let dir = (k.right.isDown ? 1 : 0) - (k.left.isDown ? 1 : 0);

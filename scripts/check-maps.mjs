@@ -65,10 +65,17 @@ function checkPlanet(id) {
   const itemSpots = (STAGES[id]?.items ?? [])
     .map((it) => sim((PAD + it.col) * TILE, (PAD + it.row) * TILE + 6, false, 0, 0, 0))
     .filter(Boolean);
+  const links = (STAGES[id]?.checkLinks ?? []).map((l) => ({
+    fy: (PAD + l.from.row) * TILE,
+    x0: (PAD + l.from.col0) * TILE,
+    x1: (PAD + l.from.col1 + 1) * TILE,
+    tx: (PAD + l.to.col + 0.5) * TILE,
+    ty: (PAD + l.to.row) * TILE,
+  }));
   const nodes = new Map([start, ...itemSpots].map((p) => [keyOf(...p), p]));
   const edges = new Map();
   const queue = [start, ...itemSpots];
-  while (queue.length && nodes.size < 20000) {
+  while (queue.length && nodes.size < 40000) {
     const [x, y] = queue.shift();
     const out = new Set();
     const add = (p) => {
@@ -85,6 +92,8 @@ function checkPlanet(id) {
       if (!hit(nx, y)) add(hit(nx, y + 1) ? [nx, y] : sim(nx, y, false, 0, 0, 0));
     }
     for (const p of plans) add(sim(x, y, true, ...p));
+    // 動く足場・弾き飛ばしでつながる場所（stage.checkLinks）：from の範囲に立てたら to へ行ける
+    for (const l of links) if (y === l.fy && x >= l.x0 && x < l.x1) add([l.tx, l.ty]);
     edges.set(keyOf(x, y), out);
   }
 
