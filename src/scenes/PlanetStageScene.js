@@ -177,11 +177,12 @@ export class PlanetStageScene extends Phaser.Scene {
   async rotate() {
     const st = GameState.data;
     const prev = st.revolutions;
-    const skippable = prev >= 1; // 2回目以降はスキップ可
+    // 揺れの演出は、ゲーム全体で2回目以降ならスキップ可（カウンターは出発のたびに0に戻るので別のフラグで覚える）
+    const skippable = st.hasRotated;
     await this.closeDoor();
 
     const offset = (st.ringOffset + 1) % 8;
-    GameState.set({ ringOffset: offset, revolutions: prev + 1 });
+    GameState.set({ ringOffset: offset, revolutions: prev + 1, hasRotated: true });
 
     const cam = this.cameras.main;
     cam.shake(SHAKE_MS, 0.006);

@@ -200,7 +200,8 @@ export class SunHubScene extends Phaser.Scene {
       { label: 'やめる' },
     ]);
     if (choice === 0) {
-      GameState.set({ ringOffset: 0 });
+      // 出発し直すので、外周もカウンターも最初から（カウンターは「出発してから何回回したか」）
+      GameState.set({ ringOffset: 0, revolutions: 0 });
       await this.board('first');
     } else if (choice === 1) {
       GameState.set({ ringOffset: offsetOf(last) });
