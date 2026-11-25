@@ -29,6 +29,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.launchedAt = -9999;
     this.launchedUntil = 0;
     this.launchVX = 0;
+    this.conveyX = 0; // 土星の輪（動く歩道）に運ばれる速さ。シーン側が毎フレーム決める
+    this.water = null; // 土星の水 { top }。シーン側が毎フレーム決める
+    this.wasInWater = false;
+    this.waterIgnoreUntil = 0;
 
     // 押した瞬間は keydown イベントで拾う。
     // （Phaser の JustDown は、1フレーム内に押して離すと消えてしまうため）
@@ -138,9 +142,15 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.endLaunch();
     }
 
+    // 水（土星）：water = { top } はシーン側が毎フレーム決める。足が水面より下なら水の中
+    const w = this.water;
+    const inWater = !!w && time > this.waterIgnoreUntil && this.body.bottom > w.top - 1;
+
     let dir = (k.right.isDown ? 1 : 0) - (k.left.isDown ? 1 : 0);
     if (this.mirrored) dir = -dir; // 金星の鏡ゾーン：左右が反転
-    this.setVelocityX(dir * WALK_SPEED + this.windX); // windX：火星の砂嵐などの横風
+    const speed = inWater ? WALK_SPEED * 0.65 : WALK_SPEED; // 水の中はゆっくり
+    // windX：火星の砂嵐などの横風、conveyX：土星の輪（動く歩道）
+    this.setVelocityX(dir * speed + this.windX + this.conveyX);
     if (dir !== 0) this.setFlipX(dir < 0);
     this.tryStepUp(dir);
 
@@ -149,6 +159,29 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.pending.jump = false;
     }
     const jumpHeld = k.z.isDown || k.space.isDown;
+
+    if (inWater) {
+      // 土星は水より軽いので、足がほぼ水面に出たまま浮かぶ（重力を切って、水面の高さへ戻す）
+      this.body.setAllowGravity(false);
+      this.wasInWater = true;
+      const target = w.top + 4;
+      const vy = this.body.velocity.y;
+      this.body.setVelocityY(vy + ((target - this.body.bottom) * 6 - vy) * 0.15);
+      // 水面からのジャンプは弱い（約3行）。跳んだ直後は水の判定を少し止めて、浮力で押し戻さない
+      if (time - this.lastJumpPress < JUMP_BUFFER_MS && Math.abs(this.body.bottom - target) < 10) {
+        this.body.setAllowGravity(true);
+        this.setVelocityY(JUMP_VELOCITY * 0.75);
+        this.lastJumpPress = -9999;
+        this.jumpCut = true; // 水からのジャンプは高さ固定
+        this.waterIgnoreUntil = time + 300;
+      }
+      this.setScale(1, 1);
+      return;
+    }
+    if (this.wasInWater) {
+      this.body.setAllowGravity(true);
+      this.wasInWater = false;
+    }
 
     if (time - this.lastJumpPress < JUMP_BUFFER_MS && time - this.lastGrounded < COYOTE_MS) {
       this.setVelocityY(JUMP_VELOCITY);

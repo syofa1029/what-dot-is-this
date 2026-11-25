@@ -4,5 +4,6 @@ import mercury from './mercury.js';
 import mars from './mars.js';
 import venus from './venus.js';
 import jupiter from './jupiter.js';
+import saturn from './saturn.js';
 
-export const STAGES = { earth, mercury, mars, venus, jupiter };
+export const STAGES = { earth, mercury, mars, venus, jupiter, saturn };

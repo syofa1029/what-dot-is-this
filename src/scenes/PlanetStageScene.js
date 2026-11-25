@@ -248,13 +248,48 @@ export class PlanetStageScene extends Phaser.Scene {
   async say(text) {
     this.busy = true;
     this.player.lock();
-    // ページは文字列か { text, mirror }（鏡文字）
+    // ページは文字列か { text, mirror }（鏡文字）か { diagram }（図）
     for (const page of Array.isArray(text) ? text : [text]) {
       if (typeof page === 'string') await this.dialog.message(page);
+      else if (page.diagram) await this.showDiagram(page.diagram);
       else await this.dialog.message(page.text, { mirror: page.mirror });
     }
     this.busy = false;
     this.player.unlock();
+  }
+
+  // 図を画面の真ん中に出して、キーを押すまで待つ。
+  // 'orbit'：土星の砂時計の台座の中の図。真ん中の空白の円を「水 金 地 火 木 土 天 海」が囲む
+  // （DESIGN.md「謎解き」の配置のルートの手がかり。惑星の名前そのものではなく1文字ずつ）
+  showDiagram(kind) {
+    const c = this.add.container(480, 260).setScrollFactor(0).setDepth(1001);
+    const g = this.add.graphics();
+    g.fillStyle(0x1a140c, 0.94).fillRect(-200, -200, 400, 400);
+    g.lineStyle(2, 0xc8b574).strokeRect(-200, -200, 400, 400);
+    c.add(g);
+    if (kind === 'orbit') {
+      const labels = ['水', '金', '地', '火', '木', '土', '天', '海'];
+      g.lineStyle(1, 0x8a7a58, 0.8);
+      labels.forEach((_, i) => g.strokeCircle(0, 0, 40 + i * 19)); // 円い道
+      g.lineStyle(2, 0xe8d9a0).strokeCircle(0, 0, 26); // 真ん中の空白の円
+      labels.forEach((t, i) => {
+        const a = -Math.PI / 2 + i * 0.78;
+        const r = 40 + i * 19;
+        c.add(this.add.text(Math.cos(a) * r, Math.sin(a) * r, t, { fontFamily: FONT, fontSize: '16px', color: '#f4ecc8' }).setOrigin(0.5));
+      });
+    }
+    c.add(this.add.text(0, 182, '▼', { fontFamily: FONT, fontSize: '14px', color: '#c8b574' }).setOrigin(0.5));
+    return new Promise((resolve) => {
+      const kb = this.input.keyboard;
+      const onKey = (e) => {
+        if (['KeyZ', 'Space', 'Enter', 'KeyX', 'Escape'].includes(e.code)) {
+          kb.off('keydown', onKey);
+          c.destroy();
+          resolve();
+        }
+      };
+      kb.on('keydown', onKey);
+    });
   }
 
   // ミス：1ヒットでステージの最初（エレベーターの前）から。残機はなし

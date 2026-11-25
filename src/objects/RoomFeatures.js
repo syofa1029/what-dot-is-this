@@ -81,6 +81,45 @@ export class RoomFeatures {
       this.objects.push(...this.windStreaks);
     }
 
+    // 水（土星）：水面より下は水。プレイヤーより手前に半透明で描く（沈んで見えるように）
+    this.waters = (stage?.water ?? []).map((w) => {
+      const [x0, top] = this.toWorld(w.from, w.top);
+      const [x1] = this.toWorld(w.to + 1, 0);
+      const bottom = Math.max(...Array.from({ length: w.to - w.from + 1 }, (_, i) => cm.terrainSurface[PAD + w.from + i])) * TILE + mapY;
+      const body = scene.add.rectangle(x0, top, x1 - x0, bottom - top, 0x3a78c8, 0.45).setOrigin(0).setDepth(10.5);
+      const surface = scene.add.rectangle(x0, top, x1 - x0, 2, 0xc8e4ff, 0.8).setOrigin(0).setDepth(10.6);
+      this.objects.push(body, surface);
+      return { x0, x1, top };
+    });
+
+    // 浮く鉄球（土星）：水面で上下に揺れる。上からだけ乗れる（月と同じ一方通行）
+    this.balls = (stage?.floatBalls ?? []).map((b, i) => {
+      const w = this.waters[b.water];
+      const [x] = this.toWorld(b.col, 0);
+      const s = scene.physics.add.sprite(x, w.top - 4, 'ironball').setDepth(10.2).setImmovable(true);
+      s.body.setAllowGravity(false);
+      s.body.setSize(22, 8).setOffset(3, 1);
+      this.colliders.push(
+        scene.physics.add.collider(player, s, null, () => player.body.velocity.y >= s.body.velocity.y - 1 && player.body.prev.y + player.body.height <= s.body.prev.y + 6),
+      );
+      this.objects.push(s);
+      return { sprite: s, baseY: w.top - 4, phase: i * 1.7 };
+    });
+
+    // 土星の輪（動く歩道）：輪のタイルの上に立つと運ばれる。上に流れる縞を重ねて、動いて見せる
+    this.ringSpeed = stage?.ringSpeed ?? 0;
+    this.belts = (stage?.platforms ?? [])
+      .filter((p) => p.tile === 'ring')
+      .map((p) => {
+        const [x, y] = this.toWorld(p.col, p.row);
+        const belt = scene.add.tileSprite(x, y + 1, p.w * TILE, 4, 'ring-belt').setOrigin(0).setDepth(1);
+        this.objects.push(belt);
+        return belt;
+      });
+
+    // 上の空洞に見える巨大な輪（土星）
+    if (stage?.skyRings) this.objects.push(...drawSkyRings(scene, rcx, rcy));
+
     // 大赤斑（木星）
     this.redSpot = stage?.redSpot
       ? { ...stage.redSpot, centerX: (this.toWorld(stage.redSpot.from, 0)[0] + this.toWorld(stage.redSpot.to + 1, 0)[0]) / 2 }
@@ -105,6 +144,7 @@ export class RoomFeatures {
       if (n.kind === 'memo') this.objects.push(drawMemo(scene, x, y));
       if (n.kind === 'mirrorNote') this.objects.push(drawMirrorWriting(scene, x, y));
       if (n.kind === 'sealedDoor') this.objects.push(drawSealedDoor(scene, x, y));
+      if (n.kind === 'hourglass') this.objects.push(drawHourglass(scene, x, y));
       return { ...n, x, y };
     });
 
@@ -289,6 +329,20 @@ export class RoomFeatures {
     for (const m of this.moons) m.update(time, delta, player);
     const inRoom = this.inRoom(player);
     if (this.windZones.length) this.updateWindZones(time, delta, player, inRoom);
+    if (this.waters.length) {
+      const w = this.waters.find((ww) => player.x >= ww.x0 && player.x < ww.x1);
+      player.water = w ? { top: w.top } : null;
+    }
+    for (const b of this.balls) {
+      // 上下に揺れる（速度で動かして、乗っている人も一緒に動くように）
+      const ty = b.baseY + Math.sin(time / 600 + b.phase) * 3;
+      b.sprite.body.setVelocityY((ty - b.sprite.y) * 10);
+    }
+    if (this.ringSpeed) {
+      const t = this.layer.getTileAtWorldXY(player.body.center.x, player.body.bottom + 4);
+      player.conveyX = t && t.index === T.RING && player.body.blocked.down ? this.ringSpeed : 0;
+      for (const belt of this.belts) belt.tilePositionX -= this.ringSpeed * (delta / 1000);
+    }
     if (this.redSpot) this.updateRedSpot(player);
     if (this.nextLightning && inRoom && time > this.nextLightning) {
       this.scene.cameras.main.flash(140, 255, 236, 200);
@@ -426,8 +480,25 @@ export class RoomFeatures {
       const orbs = Object.keys(GameState.data.orbs).filter((k) => PLANET_ORDER.includes(k)).length;
       id = orbs >= 5 ? 'tvNews' : 'tvStatic'; // 玉を5個集めた後だけ、砂嵐の向こうから声がする
     }
+    if (note.kind === 'hourglass') return this.readHourglass();
     remember(id);
     return CLUES[id];
+  }
+
+  // 土星の砂時計の台座：文字はいつでも読める。台座は火星の錆びた鍵で開き、中の図が見られる（鍵がなくても先へ進める）
+  readHourglass() {
+    remember('saturnHourglass');
+    const pages = [...CLUES.saturnHourglass];
+    const opened = GameState.data.clues.includes('saturnDiagram');
+    if (opened) {
+      pages.push(CLUES.saturnOpened, { diagram: 'orbit' });
+    } else if (GameState.data.items.includes('rustyKey')) {
+      remember('saturnDiagram');
+      pages.push(CLUES.saturnUnlock, { diagram: 'orbit' });
+    } else {
+      pages.push(CLUES.saturnLocked);
+    }
+    return pages;
   }
 
   measure() {
@@ -449,6 +520,9 @@ export class RoomFeatures {
     if (player) {
       player.windX = 0;
       player.mirrored = false;
+      player.conveyX = 0;
+      player.water = null;
+      player.body.setAllowGravity(true);
     }
     if (this.blur) {
       this.scene.tweens.killTweensOf(this.blur);
@@ -605,6 +679,29 @@ function drawStormBands(scene, cx, cy, R) {
     out.push(e);
   }
   return out;
+}
+
+// 上の空洞に見える巨大な輪（土星）：横に長い楕円の輪を何重にも
+function drawSkyRings(scene, cx, cy) {
+  const g = scene.add.graphics().setDepth(-4.8);
+  const ringColors = [0xe8d9a0, 0xc8b574, 0xf4ecc8, 0xb8a060];
+  for (let i = 0; i < 6; i++) {
+    g.lineStyle(10 + (i % 3) * 6, ringColors[i % ringColors.length], 0.18);
+    g.strokeEllipse(cx, cy - 560, 4200 + i * 420, 520 + i * 60); // 下の弧が地面の上の空に見える高さ
+  }
+  return [g];
+}
+
+// 中央の砂時計の台座（土星）。y は台座の中ほど
+function drawHourglass(scene, x, y) {
+  const g = scene.add.graphics({ x, y }).setDepth(-1);
+  g.fillStyle(0x6a5a40).fillRect(-16, -6, 32, 32); // 台座
+  g.fillStyle(0x8a7a58).fillRect(-16, -6, 32, 3);
+  g.fillStyle(0x2a2018).fillCircle(0, 10, 3).fillRect(-1, 10, 2, 6); // 鍵穴
+  g.fillStyle(0x8a6a3a).fillRect(-11, -36, 22, 3).fillRect(-11, -9, 22, 3); // 砂時計の枠
+  g.fillStyle(0xc8e0f0, 0.7).fillTriangle(-9, -33, 9, -33, 0, -22).fillTriangle(-9, -9, 9, -9, 0, -20);
+  g.fillStyle(0xe8d090).fillTriangle(-5, -29, 5, -29, 0, -23).fillTriangle(-8, -9, 8, -9, 0, -15); // 砂
+  return g;
 }
 
 // 閉ざされた扉（木星：逃走時だけ開く近道の伏線）。y は扉の中ほど

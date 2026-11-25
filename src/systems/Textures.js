@@ -45,6 +45,21 @@ export function makeBaseTextures(scene) {
   dm.generateTexture('deimos', 26, 26);
   dm.destroy();
 
+  // 浮く鉄球（土星）28×28
+  const ib = scene.make.graphics({ x: 0, y: 0 }, false);
+  ib.fillStyle(0x4a4e58).fillCircle(14, 14, 14);
+  ib.fillStyle(0x6a707c).fillCircle(11, 10, 8);
+  ib.fillStyle(0xa8b0bc).fillCircle(9, 8, 3);
+  ib.generateTexture('ironball', 28, 28);
+  ib.destroy();
+
+  // 土星の輪の上を流れる縞（動く歩道に見せる）32×4
+  const rb = scene.make.graphics({ x: 0, y: 0 }, false);
+  rb.fillStyle(0xfff8e0, 0.9).fillRect(0, 0, 10, 2);
+  rb.fillStyle(0xe8d8a0, 0.6).fillRect(16, 2, 8, 2);
+  rb.generateTexture('ring-belt', 32, 4);
+  rb.destroy();
+
   // 低解像度ノイズ（太陽の部屋の夢っぽさ）
   const noise = scene.textures.createCanvas('noise', 120, 68);
   redrawNoise(noise);
@@ -75,7 +90,7 @@ export function redrawNoise(tex) {
 }
 
 // 惑星ごとのタイルセット。margin 1 / spacing 2 で、にじみ防止に1px外側まで塗る。
-export const TILESET = { size: 16, margin: 1, spacing: 2, count: 13 };
+export const TILESET = { size: 16, margin: 1, spacing: 2, count: 14 };
 
 export function ensureTileset(scene, planet) {
   const key = 'tiles-' + planet.id;
@@ -168,6 +183,12 @@ export function ensureTileset(scene, planet) {
     p(0xe07a50, 5, 7, 9, 2);
     p(0x8a2a1c, 1, 10, 8, 2);
     p(0x6a1a12, 0, 14, 16, 2);
+  });
+  // 土星の輪（横から見た帯）。動いて見える縞は RoomFeatures が上に重ねる
+  draw(T.RING, 0xd8c890, (x, y, p) => {
+    p(0xf4ecc8, 0, 0, 16, 2);
+    p(0xb8a870, 0, 6, 16, 2);
+    p(0x9a8a58, 0, 12, 16, 4);
   });
 
   tex.refresh();
