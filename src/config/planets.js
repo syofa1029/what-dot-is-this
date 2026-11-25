@@ -30,13 +30,19 @@ export const PLANETS = Object.fromEntries(
   ]),
 );
 
-// 画面に出す名前。探索パート（phase === 'explore'）は見た目の呼び名、逃走パート以降は本当の名前。
+// 画面に出す名前。逃走パート以降（'escape' 'finale' 'end'）だけ本当の名前を出し、
+// それより前（'explore' と、逃走の手前の 'boss'）は見た目の呼び名にする。
+const NAME_REVEALED_PHASES = ['escape', 'finale', 'end'];
+export function isNameRevealed(phase) {
+  return NAME_REVEALED_PHASES.includes(phase);
+}
+
 export function displayRoomName(id, phase) {
-  return phase === 'explore' ? PLANETS[id].hiddenName : `${PLANETS[id].name}の部屋`;
+  return isNameRevealed(phase) ? `${PLANETS[id].name}の部屋` : PLANETS[id].hiddenName;
 }
 
 export function displayOrbName(id, phase) {
-  return phase === 'explore' ? PLANETS[id].orbName : `${PLANETS[id].name}の玉`;
+  return isNameRevealed(phase) ? `${PLANETS[id].name}の玉` : PLANETS[id].orbName;
 }
 
 // 太陽からの順（石碑の穴の並び）
