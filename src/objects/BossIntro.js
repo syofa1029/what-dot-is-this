@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { Sound } from '../systems/Sound.js';
 import { PLANET_ORDER } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 import { drawOrb } from '../systems/Orbs.js';
@@ -140,6 +141,7 @@ export class BossMovie {
 
     // 1. 静寂
     // 効果音：ここまで鳴っていた音（ゴゴゴ…など）をすべて止める
+    Sound.stopAll(0.2);
     cam.shakeEffect.reset();
     cam.flashEffect.reset();
     freeze();
@@ -149,6 +151,7 @@ export class BossMovie {
 
     // 2. 引きの暗転
     // 効果音：低く長い風の音が、引くにつれて大きくなる
+    if (!this.skipping) Sound.play('wind', { dur: 2.5 });
     const center = { x: stele.x + R * 0.25, y: stele.y + R * 0.35 }; // 球の中心（石碑の点が表面の左上寄りに見える）
     this.center = center;
     const disk = this.keep(scene.add.image(center.x, center.y, 'intro-disk').setDisplaySize(R * 2, R * 2).setTint(ROOM_RED).setDepth(-30));
@@ -185,6 +188,7 @@ export class BossMovie {
 
     // 3. 太陽の全景（止め絵）
     // 効果音：無音に近い、かすかな低い響き
+    if (!this.skipping) Sound.play('deepHum', { dur: 3 });
     const z = Z_END;
     // 黒い点（石碑）のすぐ横に、1ピクセルの点（プレイヤー）
     const dot = this.keep(scene.add.rectangle(stele.x + 12 / z, stele.y + 3 / z, 1.2 / z, 1.2 / z, 0xe8f0ff).setDepth(-26));
@@ -216,6 +220,7 @@ export class BossMovie {
 
     // 4. 圧縮
     // 効果音：低いうなりが高くなっていき、最後に「キン」と鳴る
+    if (!this.skipping) Sound.play('compress', { dur: 2.0 });
     shimmer.stop();
     const corona = this.keep(scene.add.image(center.x, center.y, 'intro-corona').setDisplaySize(R * 2.5, R * 2.5).setDepth(-29.5).setAlpha(0.9));
     const white = this.keep(scene.add.image(center.x, center.y, 'intro-disk').setDisplaySize(R * 2, R * 2).setDepth(-27.5).setAlpha(0));
@@ -283,6 +288,7 @@ export class BossMovie {
 
     // 6. 目が開く
     // 効果音：すべての音が止まり、湿った「ぬちゃり」というまぶたの音
+    if (!this.skipping) Sound.play('squelch');
     freeze();
     const lookDir = player.x < orb.x ? -1 : 1;
     await this.counter({ from: 0, to: 1, duration: 1500, ease: 'Sine.easeInOut', onUpdate: (tw) => openEye(tw.getValue(), lookDir) });
@@ -290,6 +296,7 @@ export class BossMovie {
 
     // 7. 画面が割れる
     // 効果音：ガラスにひびが入る「ピシッ、ピシピシッ」
+    if (!this.skipping) Sound.play('crack');
     cam.shake(this.skipping ? 1 : 900, 0.016);
     const sx = orb.x - cam.worldView.x;
     const sy = orb.y - cam.worldView.y;
@@ -307,6 +314,7 @@ export class BossMovie {
 
     // 今の画面をテクスチャにして、三角形の破片に分ける
     // 効果音：ガラスが砕ける「ガシャーン」
+    Sound.play('shatter');
     const snap = await snapshot(scene.game);
     cracks.setVisible(false);
     hideWorld();

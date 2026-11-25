@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { Sound } from '../systems/Sound.js';
 import { FONT } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 import { Player } from '../objects/Player.js';
@@ -133,7 +134,10 @@ export class BossScene extends Phaser.Scene {
     this.ultSkip = false;
     this.ultObjs = [];
     this.dripEvent = null;
-    this.events.once('shutdown', () => this.stopUltSkip());
+    this.events.once('shutdown', () => {
+      this.stopUltSkip();
+      Sound.stopAll(0.2);
+    });
 
     const cam = this.cameras.main;
     cam.setBackgroundColor('#2a0302');
@@ -405,9 +409,11 @@ export class BossScene extends Phaser.Scene {
     c.y = -260;
     if (!(await this.w(gen, 700))) return false;
     // 効果音：地の底からの低いうなり。巨体が降りてくる
+    Sound.play('bossRise');
     this.cameras.main.shake(1800, 0.004);
     await this.tweenP({ targets: c, y: BOSS_Y, duration: 1800, ease: 'Cubic.easeOut' });
     // 効果音：たくさんの目が一斉に開く「ぱちっ」
+    Sound.play('eyesOpen');
     this.boss.smallOpen = this.boss.small.map(() => 1);
     if (!(await this.w(gen, 700))) return false;
     this.bossBob.resume();
@@ -423,6 +429,7 @@ export class BossScene extends Phaser.Scene {
       if (this.stomps < STOMPS && this.phase !== 3) {
         if (!(await this.w(gen, 700))) return;
         this.bodyEyes[this.stomps].state = 'open'; // 効果音：まぶたが開く湿った音
+        Sound.play('eyeOpen');
         if (!(await this.w(gen, 500))) return;
       } else if (this.stomps < STOMPS) {
         if (!(await this.w(gen, 900))) return;
@@ -603,9 +610,10 @@ export class BossScene extends Phaser.Scene {
         gfx: this.add.graphics().setDepth(LOW_EYE_DEPTH + 0.5),
       };
       this.lowEyes.push(e);
-      // 効果音：ずるずると伸びる音
       this.tweens.add({ targets: e, x: tx, y: EYE_LOW_Y, duration: 900, ease: 'Sine.easeInOut' });
     }
+    // 効果音：ずるずると伸びる音（目が何個降りてきても1回だけ）
+    Sound.play('stalk');
     if (!(await this.w(gen, 950))) return false;
     for (const e of this.lowEyes) {
       e.low = true;
@@ -634,6 +642,7 @@ export class BossScene extends Phaser.Scene {
     if (stomped) {
       // 踏まれた：目が閉じ、巨体がもだえる（セリフは戦いを止めない）
       // 効果音：低い悲鳴、ぶよっとした踏みごたえ
+      Sound.play('stomp');
       const line = STOMP_LINES[this.phase]?.[this.stomps + 1];
       if (line) this.say(line);
       this.cameras.main.shake(400, 0.01);
@@ -668,6 +677,7 @@ export class BossScene extends Phaser.Scene {
       this.say(FAKE_LINE);
     }
     // 効果音：ぶくっとふくらむ → 破裂「パン」
+    Sound.play('pop');
     this.tweens.add({
       targets: e,
       swell: 1,
@@ -698,6 +708,7 @@ export class BossScene extends Phaser.Scene {
       nx = e.x + d * 140;
     }
     // 効果音：ひゅっとよける音
+    Sound.play('dodge');
     await this.tweenP({ targets: e, x: nx, y: FLOOR_Y - 22, duration: 150, ease: 'Quad.easeOut' });
     if (gen !== this.gen) return;
     const dir = Math.sign(p.x - nx) || -d;
@@ -721,6 +732,7 @@ export class BossScene extends Phaser.Scene {
     if (!(await this.w(gen, 600))) return false;
     if (!(await this.talk(gen, 't12', LINE_T12))) return false;
     // 効果音：ボッと炎が燃え上がる
+    Sound.play('flameUp');
     this.cameras.main.flash(400, 255, 255, 255);
     this.applyLook(2);
     this.boss.squint = false;
@@ -732,6 +744,7 @@ export class BossScene extends Phaser.Scene {
   async transition23(gen) {
     const c = this.boss.c;
     // 効果音：苦しむうなり
+    Sound.play('agony');
     this.cameras.main.shake(1200, 0.006);
     this.tweens.add({ targets: c, x: { from: W / 2 - 12, to: W / 2 + 12 }, duration: 90, repeat: 6, yoyo: true, onComplete: () => (c.x = W / 2) });
     for (const e of this.bodyEyes) e.state = 'hidden';
@@ -783,16 +796,19 @@ export class BossScene extends Phaser.Scene {
       this.ultFinalState();
     }
     // 4. 溶岩
-    // 効果音：地鳴り、溶岩が押し寄せる音
+    // 効果音：地鳴り、溶岩が押し寄せる音（溶岩のうなりは、溶岩の危険物が消えるまで鳴り続ける）
+    Sound.play('quake', { dur: 1.5 });
     A.lavaWaves(this, PINCH_LAVA_SECONDS);
     this.startDrips(gen);
     this.busy = false;
     p.unlock();
     // 中央のエレベーターが光って、扉が開く
     // 効果音：「チン」
+    Sound.play('ding');
     this.lamp.setFillStyle(0xffe070);
     this.tweens.add({ targets: this.elevGlow, fillAlpha: { from: 0.1, to: 0.35 }, duration: 500, yoyo: true, repeat: -1 });
     if (!(await this.w(gen, 700))) return;
+    Sound.play('doorOpen');
     this.tweens.add({ targets: this.doorL, x: this.doorClosedL - 40, duration: 700, ease: 'Sine.easeInOut' });
     this.tweens.add({ targets: this.doorR, x: this.doorClosedR + 40, duration: 700, ease: 'Sine.easeInOut' });
     this.tweens.add({ targets: this.elevInside, fillAlpha: 0.35, duration: 700 });
@@ -817,6 +833,7 @@ export class BossScene extends Phaser.Scene {
     for (let i = 1; i <= ULT_RAGE.length; i++) {
       this.showSubtitle(ULT_RAGE.slice(0, i), { hold: true, big: true });
       cam.shake(70, 0.006);
+      if (ULT_RAGE[i - 1] !== '…') Sound.play('rageHit');
       if (!(await sw(55))) return false;
       if (this.ultSkip) return this.ultSkipped(gen);
     }
@@ -827,6 +844,7 @@ export class BossScene extends Phaser.Scene {
 
     // 2. 力をためる：部屋がさらに暗くなり、画面じゅうの火の粉が本体の中心へ吸い込まれる。体が内側から 黒→赤→白 と光る
     // 効果音：ごうごうと吸い込む音が、だんだん高くなる
+    Sound.play('inhale', { dur: 2.8 });
     this.hideSubtitle();
     this.darkRT.setVisible(true);
     this.tweens.add({ targets: this, darkAlpha: 1.05, duration: 800 });
@@ -859,6 +877,8 @@ export class BossScene extends Phaser.Scene {
     if (!(await sw(250))) return false; // 一瞬止まる（無音）
     if (this.ultSkip) return this.ultSkipped(gen);
     // 効果音：「キィン」と白く光る → 技名「ドンッ」
+    Sound.play('kiin');
+    Sound.play('titleDon');
     cam.flash(600, 255, 255, 255);
     this.darkAlpha = 0;
     this.darkRT.setVisible(false);
@@ -871,6 +891,7 @@ export class BossScene extends Phaser.Scene {
     if (!(await sw(1100))) return false;
     if (this.ultSkip) return this.ultSkipped(gen);
     // 効果音：「バリン」
+    Sound.play('shatter');
     await banner.shatter();
     this.ultCleanup();
     return gen === this.gen;
@@ -1002,6 +1023,7 @@ export class BossScene extends Phaser.Scene {
     this.showSubtitle(ULT_ESCAPE, { hold: true });
     await this.wait(1600);
     // 効果音：扉が閉まる
+    Sound.play('doorClose');
     this.tweens.add({ targets: this.doorL, x: this.doorClosedL, duration: 500, ease: 'Sine.easeInOut' });
     await this.tweenP({ targets: this.doorR, x: this.doorClosedR, duration: 500, ease: 'Sine.easeInOut' });
     this.hideSubtitle();
@@ -1110,6 +1132,7 @@ export class BossScene extends Phaser.Scene {
     if (seen.includes(key)) return gen === this.gen;
     GameState.set({ bossTalkSeen: [...seen, key] });
     // 効果音：低くひびく声
+    Sound.play('voice');
     this.showSubtitle(text, { hold: true });
     const ok = await this.w(gen, 2300);
     this.hideSubtitle();
@@ -1154,6 +1177,7 @@ export class BossScene extends Phaser.Scene {
     p.body.setAllowGravity(false);
     p.setTint(0x5a1010);
     // 効果音：やられた音
+    Sound.play('miss');
     this.cameras.main.flash(160, 170, 30, 20);
     this.cameras.main.shake(200, 0.008);
     await this.wait(260);

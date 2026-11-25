@@ -1,5 +1,6 @@
 import { FONT, displayCounterLabel } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
+import { Sound } from '../systems/Sound.js';
 
 // PlanetStageScene の左端につながったエレベーター内部（別シーンにしない）。
 // ワールド座標で固定：床の上面が y = 0、右の壁（扉）の外側が x = MAP_X。
@@ -96,6 +97,7 @@ export class Elevator {
   async open(ms = 450) {
     if (this.isOpen) return;
     this.isOpen = true;
+    Sound.play('doorOpen');
     await this._tweenDoor(0, ms);
     this.doorBody.body.enable = false;
   }
@@ -104,6 +106,7 @@ export class Elevator {
     if (!this.isOpen) return;
     this.isOpen = false;
     this.doorBody.body.enable = true;
+    Sound.play('doorClose');
     await this._tweenDoor(1, ms);
   }
 }

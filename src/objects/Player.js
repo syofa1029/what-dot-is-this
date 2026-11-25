@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { BASE_GRAVITY, WALK_SPEED, JUMP_VELOCITY } from '../config/planets.js';
+import { Sound } from '../systems/Sound.js';
 
 const MAX_FALL = 620; // 16px タイルをすり抜けない上限
 const COYOTE_MS = 90;
@@ -116,6 +117,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.body.setMaxVelocityY(MAX_FALL);
   }
 
+  // 着地（効果音。手ざわりの演出は onLand を広げて足す）
+  onLand() {
+    Sound.play('land');
+  }
+
   get onGround() {
     return this.body.blocked.down || this.body.touching.down;
   }
@@ -123,6 +129,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   // シーンの update の最初に呼ぶ
   update(time) {
     const k = this.keys;
+    // 着地した瞬間（ある程度の速さで落ちてきたとき）
+    if (this.onGround && !this.wasOnGround && this.lastFallSpeed > 200) this.onLand(this.lastFallSpeed);
+    this.wasOnGround = this.onGround;
+    this.lastFallSpeed = this.body.velocity.y;
     if (this.onGround) this.lastGrounded = time;
 
     // ↑は押したフレームだけ有効（離れた場所で押したのが後で発動しないように）
@@ -194,6 +204,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       if (time - this.lastJumpPress < JUMP_BUFFER_MS && Math.abs(this.body.bottom - target) < 10) {
         this.body.setAllowGravity(true);
         this.setVelocityY(JUMP_VELOCITY * 0.75);
+        Sound.play('jump');
         this.lastJumpPress = -9999;
         this.jumpCut = true; // 水からのジャンプは高さ固定
         this.waterIgnoreUntil = time + 300;
@@ -208,6 +219,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     if (time - this.lastJumpPress < JUMP_BUFFER_MS && time - this.lastGrounded < COYOTE_MS) {
       this.setVelocityY(JUMP_VELOCITY);
+      Sound.play('jump');
       this.lastJumpPress = -9999;
       this.lastGrounded = -9999;
       this.jumpCut = false;

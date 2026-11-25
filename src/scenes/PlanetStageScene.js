@@ -9,6 +9,7 @@ import { Elevator, ELEV } from '../objects/Elevator.js';
 import { STAGES } from '../stages/index.js';
 import { drawOrb } from '../systems/Orbs.js';
 import { RoomFeatures } from '../objects/RoomFeatures.js';
+import { Sound } from '../systems/Sound.js';
 
 const SHAKE_MS = 2000;
 
@@ -211,6 +212,7 @@ export class PlanetStageScene extends Phaser.Scene {
 
     const cam = this.cameras.main;
     cam.shake(SHAKE_MS, 0.006);
+    Sound.play('quake', { dur: (skippable ? 0.8 : 1) * SHAKE_MS / 1000 });
     this.rumble.setVisible(true);
     this.tweens.add({ targets: this.rumble, alpha: { from: 0.3, to: 1 }, duration: 160, yoyo: true, repeat: -1 });
     this.tweens.addCounter({
@@ -262,6 +264,7 @@ export class PlanetStageScene extends Phaser.Scene {
     GameState.set({ orbs: { ...GameState.data.orbs, [id]: 'carried' } });
     this.tweens.killTweensOf(orb);
     room.features.onOrbTaken();
+    Sound.play('pickup');
     this.tweens.add({ targets: orb, y: orb.y - 24, alpha: 0, scale: 1.6, duration: 500, onComplete: () => orb.destroy() });
     await this.dialog.message(`${displayOrbName(id, GameState.data.phase)}を手に入れた。\n${displayHubName(GameState.data.phase)}の石碑に、これがはまりそうな穴があった。`);
     this.busy = false;
@@ -428,6 +431,7 @@ export class PlanetStageScene extends Phaser.Scene {
     p.setTint(0x5a1010);
     this.cameras.main.flash(220, 170, 30, 20);
     this.cameras.main.shake(260, 0.008);
+    Sound.play('miss');
     await this.wait(550);
     const cam = this.cameras.main;
     cam.fadeOut(260, 0, 0, 0);

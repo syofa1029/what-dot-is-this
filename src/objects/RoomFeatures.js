@@ -4,6 +4,7 @@ import { CLUES, ITEMS, measureText } from '../config/clues.js';
 import { GameState } from '../systems/GameState.js';
 import { Moon } from './Moon.js';
 import { Shadow } from './Shadow.js';
+import { Sound } from '../systems/Sound.js';
 
 // 惑星の部屋の中身のうち、タイル以外のもの。stages/*.js の次の項目を読んで置く。
 //   moon      月の足場（地球）
@@ -364,6 +365,7 @@ export class RoomFeatures {
     this.flashRect.setAlpha(0.42);
     scene.tweens.add({ targets: this.flashRect, alpha: 0, duration: 380 });
     scene.cameras.main.shake(160, 0.006);
+    Sound.play('thunder');
   }
 
   endStrike(s) {
@@ -746,6 +748,7 @@ export class RoomFeatures {
     // forward：追い風の向き（前）へ。そうでなければ来た側（渦の中心より左なら左）へ
     const dir = this.redSpot.forward && this.windDir ? this.windDir : player.x < this.redSpot.centerX ? -1 : 1;
     player.launch(dir * vx, vy);
+    Sound.play('launch');
     this.scene.cameras.main.shake(250, 0.006);
     this.scene.cameras.main.flash(150, 200, 60, 40);
   }

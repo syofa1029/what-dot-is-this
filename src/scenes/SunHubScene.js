@@ -8,6 +8,7 @@ import { drawOrb } from '../systems/Orbs.js';
 import { MEASURE_SUN } from '../config/clues.js';
 import { SteleRiddle } from '../objects/SteleRiddle.js';
 import { BossMovie } from '../objects/BossIntro.js';
+import { Sound } from '../systems/Sound.js';
 
 // 闇の部屋の明かり：中心が透明で、ふちへ向かって黒が残る（RenderTexture の erase に使う）
 function ensureLightTextures(scene) {
@@ -218,6 +219,7 @@ export class SunHubScene extends Phaser.Scene {
 
   // ---------- 扉 ----------
   tweenDoors(open, ms) {
+    Sound.play(open ? 'doorOpen' : 'doorClose');
     return new Promise((resolve) => {
       const d = open ? 40 : 0;
       this.tweens.add({ targets: this.doorL, x: this.doorClosedL - d, duration: ms, ease: 'Sine.easeInOut' });
@@ -337,6 +339,7 @@ export class SunHubScene extends Phaser.Scene {
         GameState.set({ orbs: { ...GameState.data.orbs, [id]: 'placed' } });
         this.drawPlacedOrbs();
         this.cameras.main.shake(120, 0.003);
+        Sound.play('socket');
       }
       const placed = PLANET_ORDER.filter((id) => GameState.data.orbs[id] === 'placed').length;
       const names = carried.map((id) => displayOrbName(id, GameState.data.phase)).join('・');

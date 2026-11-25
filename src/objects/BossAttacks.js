@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { Sound } from '../systems/Sound.js';
 
 // ボス戦の攻撃（DESIGN.md「ボス戦」）。
 // どの攻撃も「危険物（hazard）」で、BossScene が毎フレーム update(dt) を呼び、プレイヤーの当たり判定を hit(rect) で聞く。
@@ -142,6 +143,7 @@ export function slam(scene, x, { preview = 0.8, stay = 0.45, style = 'shadow', b
       if (t >= preview + DROP && !impacted) {
         impacted = true;
         // 効果音：床に叩きつける「ドン」
+        Sound.play('slam');
         scene.cameras.main.shake(140, 0.006);
         if (burnLife) burn(scene, x, 56, burnLife);
       }
@@ -213,6 +215,7 @@ export function flare(scene, from, tx) {
   const vy0 = (FLOOR_Y - 6 - y0 - 0.5 * grav * T * T) / T;
   const pos = (tt) => ({ x: x0 + vx * tt, y: y0 + vy0 * tt + 0.5 * grav * tt * tt });
   // 効果音：ぼっ、と火の玉を吐く音
+  Sound.play('flareShoot');
   const g = scene.add.graphics().setDepth(FX_DEPTH);
   return add(scene, {
     kind: 'flare',
@@ -220,6 +223,7 @@ export function flare(scene, from, tx) {
       const { x, y } = pos(t);
       if (y >= FLOOR_Y - 6) {
         // 効果音：床で弾ける「じゅっ」
+        Sound.play('sizzle');
         sparks(scene, x, FLOOR_Y - 4);
         return false;
       }
@@ -247,6 +251,7 @@ export function crawler(scene, dir, speed) {
   const xAt = (tt) => startX + dir * speed * Math.max(0, tt - WARN);
   const g = scene.add.graphics().setDepth(FX_DEPTH);
   // 効果音：ずずず、と床を這う音
+  Sound.play('crawl');
   return add(scene, {
     kind: 'crawler',
     step(t) {
@@ -292,7 +297,7 @@ export function hbeam(scene, { y, side, root }) {
   const firing = (tt) => tt >= HBEAM_FIRE_AT && tt < HBEAM_FIRE_AT + T_FIRE;
   return add(scene, {
     kind: 'hbeam',
-    step(t) {
+    step(t, dt) {
       if (t >= END) return false;
       const r0 = root();
       let k;
@@ -308,12 +313,14 @@ export function hbeam(scene, { y, side, root }) {
       const ta = t - T_GO;
       if (ta >= 0 && ta < T_AIM) {
         // 効果音：光をためる「キィィ…」
+        if (ta - dt < 0) Sound.play('charge');
         g.lineStyle(1, 0xff8080, 0.55).lineBetween(x0, y, x1, y);
       } else if (ta >= T_AIM && ta < T_AIM + T_BLINK) {
         if (Math.floor(ta / 0.07) % 2 === 0) g.lineStyle(3, 0xff1a10, 0.95).lineBetween(x0, y, x1, y);
         g.fillStyle(0xff3020, 0.5).fillCircle(eyeX, eyeY, 26);
       } else if (firing(t)) {
         // 効果音：光線「ビーッ」
+        if (t - dt < HBEAM_FIRE_AT) Sound.play('beam');
         g.fillStyle(0xff5020, 0.45).fillRect(Math.min(x0, x1), y - 12, Math.abs(x1 - x0), 24);
         g.fillStyle(0xfff0e0, 1).fillRect(Math.min(x0, x1), y - 5, Math.abs(x1 - x0), 10);
       }
@@ -356,6 +363,7 @@ export function sweep(scene, { source, speed = 165, length = 360, trailLife = 3.
       const s = source();
       g.clear();
       if (t < T_AIM) {
+        if (t - dt <= 0) Sound.play('charge');
         ax += (p.x - ax) * Math.min(1, dt * 5);
         g.lineStyle(1, 0xff8080, 0.6).lineBetween(s.x, s.y, ax, FLOOR_Y);
         g.fillStyle(0xff3020, 0.35).fillCircle(s.x, s.y, 20);
@@ -374,7 +382,10 @@ export function sweep(scene, { source, speed = 165, length = 360, trailLife = 3.
         g.fillStyle(0xffd080, 0.8).fillEllipse(fx0, FLOOR_Y, 40, 10);
         return true;
       }
-      if (t - dt < T_FIRE) burn(scene, fx0, 44, trailLife);
+      if (t - dt < T_FIRE) {
+        burn(scene, fx0, 44, trailLife);
+        Sound.play('sweepBurn', { dur: span() });
+      }
       if (t >= T_FIRE + span() + 0.05) return false;
       // 効果音：光線が床を焼きながら走る「ジジジジ」
       const fx = fxAt(t);
@@ -410,7 +421,7 @@ export function eyeShot(scene, { x, y, dir, blink = 0.45, fire = 0.3 }) {
   const firing = (tt) => tt >= blink && tt < blink + fire;
   return add(scene, {
     kind: 'eyeShot',
-    step(t) {
+    step(t, dt) {
       if (t >= blink + fire) return false;
       g.clear();
       if (t < blink) {
@@ -418,6 +429,7 @@ export function eyeShot(scene, { x, y, dir, blink = 0.45, fire = 0.3 }) {
         g.fillStyle(0xff3020, 0.55).fillCircle(x - dir * 16, y - 9, 26);
       } else {
         // 効果音：光線「ビッ」
+        if (t - dt < blink) Sound.play('zap');
         g.fillStyle(0xff5020, 0.45).fillRect(Math.min(x, x1), y - 12, Math.abs(x1 - x), 24);
         g.fillStyle(0xfff0e0, 1).fillRect(Math.min(x, x1), y - 5, Math.abs(x1 - x), 10);
       }
@@ -543,6 +555,7 @@ function aimedShots(api, A, at, { chargeEye, eyePos, aimAngle }) {
       last = Math.max(last, ts);
       api.on(ts, () => {
         // 効果音：ぴゅっ
+        Sound.play('shot');
         const o = eyePos(eye);
         const a0 = aimAngle(o);
         const fan = A.fan ?? 1;
@@ -576,6 +589,7 @@ export function barrage(scene, { set, eyePos, chargeEye, aimAt }) {
       api.on(t0, () => R.eyes.forEach((e) => chargeEye(e, T)));
       api.on(t0 + T, () => {
         // 効果音：ぼわっと広がる
+        Sound.play('ringBurst');
         const toCenter = aimAt().x < W / 2 ? 1 : -1;
         R.eyes.forEach((e, j) => {
           const o = eyePos(e);
@@ -594,6 +608,7 @@ export function barrage(scene, { set, eyePos, chargeEye, aimAt }) {
     for (let tt = 0; tt < P.duration; tt += P.interval) {
       api.on(s0 + tt, () => {
         // 効果音：しゅるしゅると撒く
+        if (tt === 0) Sound.play('spiral', { dur: P.duration });
         for (const s of P.sources) {
           const o = eyePos(s.eye);
           for (let a = 0; a < s.arms; a++) api.shoot(o.x, o.y, s.dir * turnAt(tt) + (a * Math.PI * 2) / s.arms, sp(P.speed));
@@ -617,6 +632,7 @@ export function barrage(scene, { set, eyePos, chargeEye, aimAt }) {
     });
     api.on(wAt + T, () => {
       // 効果音：うねる火の列
+      Sound.play('waveRow');
       for (const from of [-1, 1]) {
         for (const row of Wv.rows) {
           for (let i = 0; i < Wv.perSide; i++) {
@@ -645,6 +661,7 @@ export function barrage(scene, { set, eyePos, chargeEye, aimAt }) {
       api.on(t0, () => F.eyes.forEach((e) => chargeEye(e, T)));
       api.on(t0 + T, () => {
         // 効果音：轟音の一斉射撃
+        Sound.play('finaleBoom');
         // 火の玉は蛇行しながら飛び、輪全体もゆっくり回る（目ごとに揺れのタイミングと回転の向きを変える）
         F.eyes.forEach((e, j) => {
           const o = eyePos(e);
@@ -684,7 +701,7 @@ export function flareRain(scene, gapC, { preview = 0.8, speed = 420 } = {}) {
   const g = scene.add.graphics().setDepth(FX_DEPTH + 3);
   return add(scene, {
     kind: 'rain',
-    step(t) {
+    step(t, dt) {
       g.clear();
       if (t < preview) {
         const k = t / preview;
@@ -699,6 +716,7 @@ export function flareRain(scene, gapC, { preview = 0.8, speed = 420 } = {}) {
         return true;
       }
       // 効果音：ざあっと降る火の雨
+      if (t - dt < preview) Sound.play('rain');
       const y = yAt(t);
       if (y > FLOOR_Y - 4) return false;
       for (const x of xs) {
@@ -757,6 +775,7 @@ function shard(scene, x0, y0, vx, vy0) {
 export function lavaWaves(scene, duration = 10) {
   const g = scene.add.graphics().setDepth(FX_DEPTH + 2);
   const frontAt = (tt) => Math.min(W / 2 + 10, (W / 2 + 10) * (tt / duration));
+  const roar = Sound.start('lava'); // 効果音：ごうごうと迫る溶岩（消えるまで鳴り続ける）
   const drawSide = (side, front, t) => {
     const pts = [];
     const steps = 24;
@@ -774,7 +793,6 @@ export function lavaWaves(scene, duration = 10) {
   return add(scene, {
     kind: 'lava',
     step(t) {
-      // 効果音：ごうごうと迫る溶岩
       const front = frontAt(t);
       g.clear();
       if (front > 1) {
@@ -787,7 +805,10 @@ export function lavaWaves(scene, duration = 10) {
       const front = frontAt(tt);
       return front > 6 && (r.left < front - 6 || r.right > W - front + 6);
     },
-    destroy: () => g.destroy(),
+    destroy: () => {
+      g.destroy();
+      roar.stop(0.5);
+    },
   });
 }
 
@@ -799,7 +820,7 @@ export function lavaDrip(scene, x, { preview = 0.6, speed = 520 } = {}) {
   const yAt = (tt) => 6 + speed * Math.max(0, tt - preview);
   return add(scene, {
     kind: 'drip',
-    step(t) {
+    step(t, dt) {
       g.clear();
       if (t < preview) {
         const k = t / preview;
@@ -810,8 +831,10 @@ export function lavaDrip(scene, x, { preview = 0.6, speed = 520 } = {}) {
         return true;
       }
       // 効果音：ぽたっ…じゅっ
+      if (t - dt < preview) Sound.play('drip');
       const y = yAt(t);
       if (y >= FLOOR_Y - 6) {
+        Sound.play('sizzle');
         sparks(scene, x, FLOOR_Y - 4);
         return false;
       }

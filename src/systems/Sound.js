@@ -1,0 +1,343 @@
+// 音（DESIGN.md「音」）。外部の音声ファイルは使わず、Web Audio API で8bit風の音をコードで作る（矩形波・三角波・正弦波・ノイズ）。
+//
+//   Sound.unlock()        最初のキー操作で呼ぶ（ブラウザは、操作があるまで音を鳴らせない）
+//   Sound.play(name, o)   効果音を1回鳴らす（名前は下の SFX の表）
+//   Sound.start(name)     鳴り続ける音（溶岩のうなり など）。戻り値の stop(秒) でフェードして止める
+//   Sound.stopAll(秒)     鳴り続けている音をすべて止める
+//   Sound.toggle()        M キー：音のオン／オフ（セーブに保存。BGM も一緒に消える）
+//   Sound.musicBus        BGM（Music.js）の出力先。効果音より小さい
+//
+// 全体の音量は控えめ（VOLUME）。音が出せない環境では、何もしないで黙って続ける。
+import { GameState } from './GameState.js';
+
+const VOLUME = { master: 0.22, sfx: 1, music: 0.4 };
+
+let ctx = null;
+let master = null;
+let sfxBus = null;
+let musicBus = null;
+let noiseBuf = null;
+const loops = new Set();
+
+function now() {
+  return ctx.currentTime;
+}
+
+function isOn() {
+  return GameState.data.soundOn !== false;
+}
+
+// ---------- 音の部品 ----------
+// 音程のある音：type（square / triangle / sine / sawtooth）、f0 → f1 へ dur 秒で変わる。vib：ビブラート { rate, depth }
+function tone({ type = 'square', f0, f1 = f0, dur, vol = 0.2, at = 0, attack = 0.005, vib = null, bus = sfxBus, slide = 'exp' }) {
+  const t = now() + at;
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(f0, t);
+  if (f1 !== f0) {
+    if (slide === 'exp') osc.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    else osc.frequency.linearRampToValueAtTime(f1, t + dur);
+  }
+  if (vib) {
+    const lfo = ctx.createOscillator();
+    const lg = ctx.createGain();
+    lfo.frequency.value = vib.rate;
+    lg.gain.value = vib.depth;
+    lfo.connect(lg).connect(osc.frequency);
+    lfo.start(t);
+    lfo.stop(t + dur + 0.05);
+  }
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(vol, t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(g).connect(bus);
+  osc.start(t);
+  osc.stop(t + dur + 0.05);
+}
+
+// ノイズ：フィルター（lowpass / highpass / bandpass）の周波数を f0 → f1 へ。swell：だんだん大きくなる
+function noise({ dur, vol = 0.2, at = 0, filter = 'lowpass', f0 = 2000, f1 = f0, q = 1, attack = 0.005, swell = false, bus = sfxBus }) {
+  const t = now() + at;
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuf;
+  src.loop = true;
+  const f = ctx.createBiquadFilter();
+  f.type = filter;
+  f.Q.value = q;
+  f.frequency.setValueAtTime(f0, t);
+  if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  if (swell) {
+    g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.9);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  } else {
+    g.gain.linearRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  }
+  src.connect(f).connect(g).connect(bus);
+  src.start(t, Math.random() * 1.5);
+  src.stop(t + dur + 0.05);
+}
+
+// ---------- 効果音の表 ----------
+const SFX = {
+  // 操作・UI
+  jump: () => tone({ f0: 280, f1: 560, dur: 0.11, vol: 0.12 }),
+  land: () => {
+    noise({ dur: 0.07, vol: 0.18, f0: 700 });
+    tone({ type: 'triangle', f0: 120, f1: 60, dur: 0.06, vol: 0.2 });
+  },
+  text: (o = {}) => (o.low ? tone({ type: 'triangle', f0: 170, dur: 0.045, vol: 0.12 }) : tone({ f0: 1250, dur: 0.02, vol: 0.035 })),
+  cursor: () => tone({ f0: 880, dur: 0.04, vol: 0.08 }),
+  select: () => {
+    tone({ f0: 660, dur: 0.05, vol: 0.09 });
+    tone({ f0: 990, dur: 0.08, vol: 0.09, at: 0.05 });
+  },
+  cancel: () => tone({ f0: 440, f1: 300, dur: 0.09, vol: 0.08 }),
+  pickup: () => [660, 880, 1320, 1760].forEach((f, i) => tone({ f0: f, dur: 0.09, vol: 0.09, at: i * 0.06 })),
+  socket: () => {
+    tone({ type: 'triangle', f0: 240, f1: 110, dur: 0.25, vol: 0.3 });
+    noise({ dur: 0.12, vol: 0.18, f0: 500 });
+    tone({ type: 'sine', f0: 1320, dur: 0.5, vol: 0.06, at: 0.08 });
+  },
+  doorOpen: () => {
+    noise({ dur: 0.45, vol: 0.08, filter: 'bandpass', f0: 400, f1: 900, q: 2 });
+    tone({ f0: 110, dur: 0.05, vol: 0.08, at: 0.42 });
+  },
+  doorClose: () => {
+    noise({ dur: 0.35, vol: 0.08, filter: 'bandpass', f0: 900, f1: 400, q: 2 });
+    tone({ type: 'triangle', f0: 100, f1: 60, dur: 0.1, vol: 0.25, at: 0.33 });
+  },
+  miss: () => {
+    tone({ f0: 520, f1: 70, dur: 0.5, vol: 0.14 });
+    noise({ dur: 0.25, vol: 0.15, f0: 1200, f1: 200 });
+  },
+  quake: (o = {}) => {
+    // エレベーターが回る地鳴り「ゴゴゴ」
+    const d = o.dur ?? 1.2;
+    noise({ dur: d, vol: 0.28, f0: 160, f1: 90 });
+    tone({ type: 'triangle', f0: 48, f1: 38, dur: d, vol: 0.22, vib: { rate: 9, depth: 4 } });
+  },
+  thunder: () => {
+    noise({ dur: 0.9, vol: 0.3, f0: 2500, f1: 120 });
+    tone({ type: 'triangle', f0: 70, f1: 35, dur: 0.8, vol: 0.25 });
+  },
+  launch: () => noise({ dur: 0.4, vol: 0.18, filter: 'bandpass', f0: 300, f1: 2400, q: 1.5 }),
+
+  // ボス戦の攻撃
+  slam: () => {
+    tone({ type: 'triangle', f0: 130, f1: 40, dur: 0.28, vol: 0.45 });
+    noise({ dur: 0.22, vol: 0.3, f0: 500, f1: 120 });
+  },
+  flareShoot: () => {
+    noise({ dur: 0.18, vol: 0.18, f0: 1400, f1: 300 });
+    tone({ type: 'triangle', f0: 220, f1: 120, dur: 0.12, vol: 0.15 });
+  },
+  sizzle: () => noise({ dur: 0.16, vol: 0.08, filter: 'highpass', f0: 3000 }),
+  crawl: () => [0, 0.2, 0.4].forEach((at) => noise({ dur: 0.18, vol: 0.12, f0: 320, at })),
+  charge: () => tone({ type: 'triangle', f0: 700, f1: 1700, dur: 0.95, vol: 0.06, attack: 0.3 }),
+  beam: () => {
+    tone({ f0: 1400, dur: 0.36, vol: 0.07, vib: { rate: 40, depth: 60 } });
+    noise({ dur: 0.36, vol: 0.06, filter: 'highpass', f0: 2500 });
+  },
+  sweepBurn: (o = {}) => {
+    const d = o.dur ?? 2.2;
+    noise({ dur: d, vol: 0.06, filter: 'bandpass', f0: 2600, q: 3 });
+    tone({ type: 'sawtooth', f0: 90, dur: d, vol: 0.04, vib: { rate: 30, depth: 20 } });
+  },
+  zap: () => tone({ f0: 1700, f1: 1500, dur: 0.22, vol: 0.08 }),
+  shot: () => tone({ f0: 1300, f1: 600, dur: 0.07, vol: 0.045 }),
+  ringBurst: () => {
+    noise({ dur: 0.35, vol: 0.15, f0: 900, f1: 200 });
+    tone({ type: 'triangle', f0: 170, f1: 80, dur: 0.3, vol: 0.15 });
+  },
+  spiral: (o = {}) => noise({ dur: o.dur ?? 1.6, vol: 0.045, filter: 'bandpass', f0: 1500, f1: 3200, q: 4 }),
+  waveRow: () => tone({ type: 'triangle', f0: 210, dur: 1.2, vol: 0.12, vib: { rate: 5, depth: 25 } }),
+  finaleBoom: () => {
+    noise({ dur: 1.1, vol: 0.32, f0: 400, f1: 80 });
+    tone({ type: 'triangle', f0: 90, f1: 30, dur: 0.9, vol: 0.35 });
+  },
+  rain: () => noise({ dur: 1.2, vol: 0.08, filter: 'highpass', f0: 1600 }),
+  drip: () => tone({ type: 'triangle', f0: 950, f1: 600, dur: 0.07, vol: 0.1 }),
+
+  // ボス戦前のムービー
+  wind: (o = {}) => noise({ dur: o.dur ?? 2.5, vol: 0.2, filter: 'bandpass', f0: 250, f1: 1300, q: 1.2, swell: true }),
+  deepHum: (o = {}) => tone({ type: 'triangle', f0: 55, dur: o.dur ?? 3, vol: 0.09, attack: 0.8 }),
+  compress: (o = {}) => {
+    const d = o.dur ?? 2;
+    tone({ f0: 110, f1: 1760, dur: d, vol: 0.06, attack: 0.4 });
+    tone({ type: 'sine', f0: 2800, dur: 0.9, vol: 0.16, at: d });
+  },
+  squelch: () => {
+    noise({ dur: 0.32, vol: 0.14, f0: 600, f1: 180 });
+    tone({ type: 'triangle', f0: 95, f1: 60, dur: 0.3, vol: 0.18, vib: { rate: 12, depth: 10 } });
+  },
+  crack: () =>
+    [0, 0.13, 0.21, 0.27].forEach((at) => {
+      noise({ dur: 0.06, vol: 0.18, filter: 'highpass', f0: 3500, at });
+      tone({ f0: 2600 + Math.random() * 1200, dur: 0.03, vol: 0.05, at });
+    }),
+  shatter: () => {
+    noise({ dur: 1.1, vol: 0.3, filter: 'highpass', f0: 1800, f1: 900 });
+    for (let i = 0; i < 9; i++) tone({ type: 'triangle', f0: 1800 + Math.random() * 2600, dur: 0.25 + Math.random() * 0.4, vol: 0.05, at: Math.random() * 0.5 });
+  },
+
+  // ボス（声・体）
+  bossRise: () => {
+    noise({ dur: 1.9, vol: 0.28, f0: 160, swell: true });
+    tone({ type: 'triangle', f0: 42, dur: 1.9, vol: 0.2, attack: 0.6, vib: { rate: 6, depth: 3 } });
+  },
+  eyesOpen: () => {
+    for (let i = 0; i < 9; i++) tone({ f0: 700 + Math.random() * 600, dur: 0.03, vol: 0.05, at: Math.random() * 0.3 });
+  },
+  eyeOpen: () => {
+    noise({ dur: 0.2, vol: 0.1, f0: 500, f1: 200 });
+    tone({ type: 'triangle', f0: 120, f1: 80, dur: 0.18, vol: 0.12 });
+  },
+  stalk: () => noise({ dur: 0.9, vol: 0.09, f0: 420, f1: 260, q: 2 }),
+  stomp: () => {
+    tone({ type: 'triangle', f0: 320, f1: 90, dur: 0.35, vol: 0.3, vib: { rate: 18, depth: 20 } });
+    noise({ dur: 0.15, vol: 0.25, f0: 260 });
+  },
+  pop: () => {
+    tone({ type: 'triangle', f0: 260, f1: 520, dur: 0.3, vol: 0.12 });
+    noise({ dur: 0.2, vol: 0.3, f0: 2200, f1: 300, at: 0.3 });
+  },
+  dodge: () => noise({ dur: 0.16, vol: 0.14, filter: 'bandpass', f0: 700, f1: 3200, q: 1.5 }),
+  flameUp: () => noise({ dur: 0.55, vol: 0.28, f0: 350, f1: 2200 }),
+  agony: () => tone({ f0: 170, f1: 85, dur: 1.2, vol: 0.1, vib: { rate: 7, depth: 12 } }),
+  ding: () => {
+    tone({ type: 'sine', f0: 1760, dur: 0.9, vol: 0.14 });
+    tone({ type: 'sine', f0: 2640, dur: 0.5, vol: 0.05 });
+  },
+  rageHit: () => {
+    tone({ type: 'triangle', f0: 95, f1: 48, dur: 0.09, vol: 0.28 });
+    noise({ dur: 0.05, vol: 0.12, f0: 400 });
+  },
+  inhale: (o = {}) => noise({ dur: o.dur ?? 2.8, vol: 0.22, filter: 'bandpass', f0: 180, f1: 2400, q: 1.5, swell: true }),
+  kiin: () => tone({ type: 'sine', f0: 2900, dur: 1.2, vol: 0.18 }),
+  titleDon: () => {
+    tone({ type: 'triangle', f0: 75, f1: 32, dur: 0.6, vol: 0.55 });
+    noise({ dur: 0.35, vol: 0.35, f0: 700, f1: 100 });
+  },
+  voice: () => tone({ type: 'triangle', f0: 68, dur: 1.4, vol: 0.12, attack: 0.15, vib: { rate: 5, depth: 4 } }),
+};
+
+// ---------- 鳴り続ける音 ----------
+const LOOPS = {
+  // 最終奥義の溶岩のうなり
+  lava: () => {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 260;
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.value = 46;
+    const og = ctx.createGain();
+    og.gain.value = 0.6;
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    src.connect(f).connect(g);
+    o.connect(og).connect(g);
+    g.connect(sfxBus);
+    src.start();
+    o.start();
+    g.gain.exponentialRampToValueAtTime(0.25, now() + 1.5);
+    return { gain: g, nodes: [src, o] };
+  },
+};
+
+export const Sound = {
+  get ready() {
+    return !!ctx;
+  },
+  get on() {
+    return isOn();
+  },
+  get musicBus() {
+    return musicBus;
+  },
+  get ctx() {
+    return ctx;
+  },
+
+  unlock() {
+    if (ctx) {
+      if (ctx.state === 'suspended') ctx.resume();
+      return;
+    }
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      ctx = new AC();
+      master = ctx.createGain();
+      master.gain.value = isOn() ? VOLUME.master : 0;
+      master.connect(ctx.destination);
+      sfxBus = ctx.createGain();
+      sfxBus.gain.value = VOLUME.sfx;
+      sfxBus.connect(master);
+      musicBus = ctx.createGain();
+      musicBus.gain.value = VOLUME.music;
+      musicBus.connect(master);
+      noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      this.onUnlock?.();
+    } catch {
+      ctx = null;
+    }
+  },
+
+  play(name, opts) {
+    if (!ctx || !isOn()) return;
+    try {
+      SFX[name]?.(opts);
+    } catch (e) {
+      // 鳴らせなくても続ける（開発中だけ知らせる）
+      if (import.meta.env.DEV) console.error('Sound', name, e);
+    }
+  },
+
+  start(name) {
+    const dummy = { stop() {} };
+    if (!ctx || !LOOPS[name]) return dummy;
+    try {
+      const h = LOOPS[name]();
+      const handle = {
+        stop(fade = 0.4) {
+          if (!loops.has(handle)) return;
+          loops.delete(handle);
+          const t = now();
+          h.gain.gain.cancelScheduledValues(t);
+          h.gain.gain.setValueAtTime(Math.max(0.0001, h.gain.gain.value), t);
+          h.gain.gain.exponentialRampToValueAtTime(0.0001, t + fade);
+          h.nodes.forEach((n) => n.stop(t + fade + 0.05));
+        },
+      };
+      loops.add(handle);
+      return handle;
+    } catch {
+      return dummy;
+    }
+  },
+
+  // 効果音の名前の一覧（確かめる用）
+  names() {
+    return Object.keys(SFX);
+  },
+
+  stopAll(fade = 0.3) {
+    for (const h of [...loops]) h.stop(fade);
+  },
+
+  toggle() {
+    GameState.set({ soundOn: !isOn() });
+    if (master) master.gain.setTargetAtTime(isOn() ? VOLUME.master : 0, now(), 0.05);
+    return isOn();
+  },
+};

@@ -27,7 +27,8 @@ const defaults = () => ({
   seenIntroB: false,
   // ボス戦：今いるフェーズ（1 / 2 / 3 / 'pinch'）。「つづきから」はそのフェーズの最初から
   bossPhase: 1,
-  bossTalkSeen: [], // 一度見たフェーズのあいだのセリフ（2回目からは自動で飛ばす）
+  bossTalkSeen: [],
+  soundOn: true, // 音のオン／オフ（M キー）。BGM も一緒に消える // 一度見たフェーズのあいだのセリフ（2回目からは自動で飛ばす）
 });
 
 function storage() {

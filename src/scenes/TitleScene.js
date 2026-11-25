@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { FONT, displayGameTitle } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
+import { Sound } from '../systems/Sound.js';
 
 export class TitleScene extends Phaser.Scene {
   constructor() {
@@ -39,7 +40,7 @@ export class TitleScene extends Phaser.Scene {
     this.updatePointer();
 
     this.add
-      .text(cx, 515, '←→ 移動　Z / Space ジャンプ　↑ 乗る・調べる　Enter 決定', {
+      .text(cx, 515, '←→ 移動　Z / Space ジャンプ　↑ 乗る・調べる　Enter 決定　M 音のオン／オフ', {
         fontFamily: FONT,
         fontSize: '14px',
         color: '#8a7f7a',
@@ -51,8 +52,10 @@ export class TitleScene extends Phaser.Scene {
         const next = (this.index + 1) % this.options.length;
         if (!this.options[next].disabled) this.index = next;
         this.updatePointer();
+        Sound.play('cursor');
       } else if (['Enter', 'KeyZ', 'Space'].includes(e.code)) {
         this.input.keyboard.removeAllListeners('keydown');
+        Sound.play('select');
         this.options[this.index].action();
         this.cameras.main.fadeOut(500, 0, 0, 0);
         // ボス戦の途中でやめた場合は、第1段階の最初から

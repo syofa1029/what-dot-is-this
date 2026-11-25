@@ -1,4 +1,5 @@
 import { FONT } from '../config/planets.js';
+import { Sound } from './Sound.js';
 
 // メッセージウィンドウと選択肢。カメラに固定して表示する。
 // message() / choose() は Promise を返す。
@@ -40,6 +41,7 @@ export class Dialog {
     this.text.setText(text);
     this.text.setFlipX(!!opts.mirror);
     this.cursor.setVisible(true);
+    Sound.play('text');
     return new Promise((resolve) => {
       const off = this._listen((e) => {
         if (['KeyZ', 'Space', 'Enter', 'KeyX', 'Escape'].includes(e.code)) {
@@ -83,15 +85,22 @@ export class Dialog {
     move(0);
     return new Promise((resolve) => {
       const off = this._listen((e) => {
-        if (e.code === 'ArrowUp') move(-1);
-        else if (e.code === 'ArrowDown') move(1);
+        if (e.code === 'ArrowUp') {
+          move(-1);
+          Sound.play('cursor');
+        } else if (e.code === 'ArrowDown') {
+          move(1);
+          Sound.play('cursor');
+        }
         else if (['KeyZ', 'Space', 'Enter'].includes(e.code)) {
           off();
           this.close();
+          Sound.play('select');
           resolve(index);
         } else if (['KeyX', 'Escape'].includes(e.code)) {
           off();
           this.close();
+          Sound.play('cancel');
           resolve(-1);
         }
       });
