@@ -1,0 +1,110 @@
+import { FONT } from '../config/planets.js';
+
+// メッセージウィンドウと選択肢。カメラに固定して表示する。
+// message() / choose() は Promise を返す。
+export class Dialog {
+  constructor(scene) {
+    this.scene = scene;
+    this.open = false;
+    const w = 900;
+    const h = 132;
+    this.box = scene.add
+      .container(30, 540 - h - 20)
+      .setScrollFactor(0)
+      .setDepth(1000)
+      .setVisible(false);
+    const bg = scene.add.rectangle(0, 0, w, h, 0x000000, 0.86).setOrigin(0).setStrokeStyle(2, 0xd8c8c0);
+    this.text = scene.add.text(24, 18, '', {
+      fontFamily: FONT,
+      fontSize: '22px',
+      color: '#f4ece6',
+      lineSpacing: 8,
+      wordWrap: { width: w - 48, useAdvancedWrap: true },
+    });
+    this.cursor = scene.add.text(w - 34, h - 32, '▼', { fontFamily: FONT, fontSize: '16px', color: '#f4ece6' });
+    this.box.add([bg, this.text, this.cursor]);
+    this.optionTexts = [];
+  }
+
+  _listen(handler) {
+    const kb = this.scene.input.keyboard;
+    kb.on('keydown', handler);
+    return () => kb.off('keydown', handler);
+  }
+
+  message(text) {
+    this.open = true;
+    this._clearOptions();
+    this.box.setVisible(true);
+    this.text.setText(text);
+    this.cursor.setVisible(true);
+    return new Promise((resolve) => {
+      const off = this._listen((e) => {
+        if (['KeyZ', 'Space', 'Enter', 'KeyX', 'Escape'].includes(e.code)) {
+          off();
+          this.close();
+          resolve();
+        }
+      });
+    });
+  }
+
+  // options: [{ label, disabled }]  戻り値: 選んだ番号。キャンセルは -1
+  choose(prompt, options) {
+    this.open = true;
+    this.box.setVisible(true);
+    this.cursor.setVisible(false);
+    this.text.setText(prompt);
+    this._clearOptions();
+    const startY = prompt ? 52 : 18;
+    this.optionTexts = options.map((o, i) =>
+      this.scene.add.text(48, startY + i * 28, o.label, {
+        fontFamily: FONT,
+        fontSize: '22px',
+        color: o.disabled ? '#6d6461' : '#f4ece6',
+      }),
+    );
+    this.pointer = this.scene.add.text(22, startY, '▶', { fontFamily: FONT, fontSize: '20px', color: '#ff6a4a' });
+    this.box.add([...this.optionTexts, this.pointer]);
+    let index = options.findIndex((o) => !o.disabled);
+    const move = (dir) => {
+      for (let k = 1; k <= options.length; k++) {
+        const j = (index + dir * k + options.length * k) % options.length;
+        if (!options[j].disabled) {
+          index = j;
+          break;
+        }
+      }
+      this.pointer.setY(startY + index * 28);
+    };
+    move(0);
+    return new Promise((resolve) => {
+      const off = this._listen((e) => {
+        if (e.code === 'ArrowUp') move(-1);
+        else if (e.code === 'ArrowDown') move(1);
+        else if (['KeyZ', 'Space', 'Enter'].includes(e.code)) {
+          off();
+          this.close();
+          resolve(index);
+        } else if (['KeyX', 'Escape'].includes(e.code)) {
+          off();
+          this.close();
+          resolve(-1);
+        }
+      });
+    });
+  }
+
+  _clearOptions() {
+    this.optionTexts.forEach((t) => t.destroy());
+    this.optionTexts = [];
+    this.pointer?.destroy();
+    this.pointer = null;
+  }
+
+  close() {
+    this._clearOptions();
+    this.box.setVisible(false);
+    this.open = false;
+  }
+}

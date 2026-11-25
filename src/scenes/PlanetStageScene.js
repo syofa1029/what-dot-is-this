@@ -1,0 +1,255 @@
+import Phaser from 'phaser';
+import { FONT, PLANETS, TILE, roomAt } from '../config/planets.js';
+import { GameState } from '../systems/GameState.js';
+import { Dialog } from '../systems/Dialog.js';
+import { buildCircleMap, PAD } from '../systems/CircleMap.js';
+import { ensureTileset, TILESET } from '../systems/Textures.js';
+import { Player } from '../objects/Player.js';
+import { Elevator, ELEV } from '../objects/Elevator.js';
+import { STAGES } from '../stages/index.js';
+import { drawOrb } from '../systems/Orbs.js';
+
+const SHAKE_MS = 2000;
+
+// 全惑星共通のステージ。左端にエレベーター内部を含む。
+// エレベーターは固定で、右側の「惑星の部屋」だけを組み替える。
+export class PlanetStageScene extends Phaser.Scene {
+  constructor() {
+    super('PlanetStage');
+  }
+
+  create(data) {
+    this.entry = data?.entry ?? 'first';
+    this.room = null;
+    this.busy = false;
+    const cam = this.cameras.main;
+    cam.setBackgroundColor('#000000');
+    cam.setRoundPixels(true);
+
+    this.elevator = new Elevator(this);
+    this.elevator.setCount(GameState.data.revolutions);
+
+    // 扉が閉じている間は、扉の右側を黒で隠す
+    this.curtain = this.add.rectangle(ELEV.MAP_X, -20000, 40000, 40000, 0x000000).setOrigin(0).setDepth(5);
+
+    this.player = new Player(this, ELEV.SPAWN_X, 0, 1);
+    this.physics.add.collider(this.player, this.elevator.solids);
+    cam.startFollow(this.player, true, 0.15, 0.15);
+
+    this.dialog = new Dialog(this);
+    this.banner = this.add
+      .text(480, 60, '', { fontFamily: FONT, fontSize: '28px', color: '#ffffff', stroke: '#000000', strokeThickness: 4 })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(900)
+      .setAlpha(0);
+    this.rumble = this.add
+      .text(480, 120, 'ゴゴゴゴ……', { fontFamily: FONT, fontSize: '30px', color: '#d8c8c0' })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(900)
+      .setVisible(false);
+
+    if (this.entry === 'resume') {
+      // 途中の部屋に戻る：最後にいた部屋につないで扉を開ける
+      this.buildRoom(roomAt(GameState.data.ringOffset));
+      this.time.delayedCall(600, () => this.openDoor());
+    } else {
+      // 最初の部屋に入る：扉は閉じたまま。「回す」と最初の部屋につながる
+      this.updateBounds();
+    }
+    cam.fadeIn(400, 0, 0, 0);
+  }
+
+  // ---------- 惑星の部屋の組み立て ----------
+  destroyRoom() {
+    if (!this.room) return;
+    this.room.collider.destroy();
+    this.room.map.destroy();
+    this.room.bg.destroy();
+    this.room.orb?.destroy();
+    this.player.stepProbe = null;
+    this.room = null;
+  }
+
+  buildRoom(planetId) {
+    this.destroyRoom();
+    const planet = PLANETS[planetId];
+    const cm = buildCircleMap(planet, STAGES[planetId] ?? null);
+    const mapX = ELEV.MAP_X;
+    const mapY = -cm.floorRow * TILE; // 扉の床（floorRow の上面）をエレベーターの床 y=0 にそろえる
+
+    const bg = this.add
+      .circle(mapX + cm.cx * TILE, mapY + cm.cy * TILE, cm.R * TILE, planet.interior)
+      .setDepth(-5);
+
+    const key = ensureTileset(this, planet);
+    const map = this.make.tilemap({ data: cm.data, tileWidth: TILE, tileHeight: TILE, insertNull: true });
+    const tileset = map.addTilesetImage(key, key, TILE, TILE, TILESET.margin, TILESET.spacing);
+    const layer = map.createLayer(0, tileset, mapX, mapY).setDepth(0);
+    layer.setCollisionByExclusion([-1]);
+    const collider = this.physics.add.collider(this.player, layer);
+    this.player.stepProbe = (x, y) => !!layer.getTileAtWorldXY(x, y)?.collides;
+
+    // 台座の上の玉（まだ取っていなければ）
+    let orb = null;
+    if (!GameState.data.orbs[planetId]) {
+      const ox = mapX + (cm.pedestal.col + 1) * TILE;
+      const oy = mapY + cm.pedestal.row * TILE - 14;
+      orb = this.add.graphics({ x: ox, y: oy }).setDepth(9);
+      drawOrb(orb, planetId, 0, 0, 9);
+      this.tweens.add({ targets: orb, y: oy - 4, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    }
+
+    this.player.setGravityMultiplier(planet.gravity);
+    this.room = {
+      planet,
+      map,
+      layer,
+      bg,
+      collider,
+      entered: false,
+      bounds: { x: 0, y: mapY, right: mapX + cm.cols * TILE, bottom: mapY + cm.rows * TILE },
+      enterX: mapX + (PAD + 2) * TILE,
+      orb,
+    };
+    this.updateBounds();
+  }
+
+  updateBounds() {
+    const cam = this.cameras.main;
+    if (this.room) {
+      const b = this.room.bounds;
+      const top = Math.min(b.y, -300);
+      const bottom = Math.max(b.bottom, 240);
+      cam.setBounds(0, top, b.right, bottom - top);
+    } else {
+      cam.setBounds(0, -330, 960, 540);
+    }
+  }
+
+  // ---------- 扉 ----------
+  async openDoor() {
+    this.tweens.add({ targets: this.curtain, alpha: 0, duration: 500 });
+    await this.elevator.open();
+  }
+
+  async closeDoor() {
+    this.tweens.add({ targets: this.curtain, alpha: 1, duration: 300 });
+    await this.elevator.close();
+  }
+
+  // ---------- 操作盤 ----------
+  async usePanel() {
+    this.busy = true;
+    this.player.lock();
+    const choice = await this.dialog.choose('操作盤', [{ label: '回す' }, { label: '太陽へ戻る' }, { label: 'やめる' }]);
+    if (choice === 0) await this.rotate();
+    else if (choice === 1) return this.returnToSun();
+    this.busy = false;
+    this.player.unlock();
+  }
+
+  // 外周の8部屋が1マス回る
+  async rotate() {
+    const st = GameState.data;
+    const prev = st.revolutions;
+    const skippable = prev >= 1; // 2回目以降はスキップ可
+    await this.closeDoor();
+
+    const offset = (st.ringOffset + 1) % 8;
+    GameState.set({ ringOffset: offset, revolutions: prev + 1 });
+
+    const cam = this.cameras.main;
+    cam.shake(SHAKE_MS, 0.006);
+    this.rumble.setVisible(true);
+    this.tweens.add({ targets: this.rumble, alpha: { from: 0.3, to: 1 }, duration: 160, yoyo: true, repeat: -1 });
+    this.tweens.addCounter({
+      from: prev,
+      to: prev + 1,
+      duration: SHAKE_MS * 0.8,
+      onUpdate: (tw) => this.elevator.setCount(Math.round(tw.getValue())),
+    });
+
+    // 揺れている間に、扉の右側を次の惑星に組み替える
+    await this.wait(80);
+    this.buildRoom(roomAt(offset));
+    await this.wait(SHAKE_MS - 80, skippable);
+
+    cam.shakeEffect.reset();
+    this.tweens.killTweensOf(this.rumble);
+    this.rumble.setVisible(false).setAlpha(1);
+    this.elevator.setCount(GameState.data.revolutions);
+    await this.openDoor();
+  }
+
+  wait(ms, skippable = false) {
+    return new Promise((resolve) => {
+      const kb = this.input.keyboard;
+      const done = () => {
+        timer.remove();
+        kb.off('keydown', onKey);
+        resolve();
+      };
+      const onKey = (e) => {
+        if (['KeyZ', 'Space', 'Enter'].includes(e.code)) done();
+      };
+      const timer = this.time.delayedCall(ms, done);
+      if (skippable) kb.on('keydown', onKey);
+    });
+  }
+
+  returnToSun() {
+    this.cameras.main.fadeOut(500, 0, 0, 0);
+    this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('SunHub', { from: 'elevator' }));
+  }
+
+  async pickUpOrb(room) {
+    const id = room.planet.id;
+    const orb = room.orb;
+    room.orb = null;
+    this.busy = true;
+    this.player.lock();
+    GameState.set({ orbs: { ...GameState.data.orbs, [id]: 'carried' } });
+    this.tweens.killTweensOf(orb);
+    this.tweens.add({ targets: orb, y: orb.y - 24, alpha: 0, scale: 1.6, duration: 500, onComplete: () => orb.destroy() });
+    await this.dialog.message(`${room.planet.name}の玉を手に入れた。\n太陽の部屋の石碑に、これがはまりそうな穴があった。`);
+    this.busy = false;
+    this.player.unlock();
+  }
+
+  showBanner(text) {
+    this.banner.setText(text);
+    this.tweens.killTweensOf(this.banner);
+    this.tweens.add({ targets: this.banner, alpha: { from: 0, to: 1 }, duration: 400, hold: 1400, yoyo: true });
+  }
+
+  // ---------- 毎フレーム ----------
+  update(time) {
+    const p = this.player;
+    p.update(time);
+
+    const atPanel = this.elevator.isAtPanel(p) && p.onGround;
+    this.elevator.hint.setVisible(atPanel && !this.busy);
+    if (!this.busy && atPanel && p.interactPressed()) this.usePanel();
+
+    const room = this.room;
+    if (room && !room.entered && p.x > room.enterX) {
+      // 惑星の部屋に入った
+      room.entered = true;
+      GameState.set({ lastRoom: room.planet.id });
+      this.showBanner(`${room.planet.name}の部屋`);
+    }
+
+    // 玉に触れたら取る
+    if (room?.orb && !this.busy && Phaser.Math.Distance.Between(p.x, p.y - 14, room.orb.x, room.orb.y) < 20) {
+      this.pickUpOrb(room);
+    }
+
+    // 念のため：ワールドの外に落ちたらエレベーターに戻す
+    const bottom = room ? room.bounds.bottom : 400;
+    if (p.y > bottom + 200) {
+      p.setPosition(ELEV.SPAWN_X, 0).setVelocity(0, 0);
+    }
+  }
+}

@@ -1,0 +1,57 @@
+// 惑星データ（DESIGN.md「惑星ステージ共通仕様」「プレイヤーと操作」の表）
+
+export const TILE = 16;
+export const BASE_GRAVITY = 900; // 地球の gravityY
+export const BASE_DIAMETER_TILES = 64; // 地球の直径（タイル）。他は実直径の比で決まる
+const EARTH_KM = 12742;
+
+// frame: [主色, 副色]  style: 'solid' | 'patches'（まだら） | 'stripes'（縞）
+const RAW = {
+  mercury: { name: '水星', km: 4879, gravity: 0.38, frame: [0x9a9a9a, 0x6f6f6f], style: 'solid', interior: 0x17171b },
+  venus: { name: '金星', km: 12104, gravity: 0.9, frame: [0xf2e7bf, 0xd8c78e], style: 'solid', interior: 0x221d10 },
+  earth: { name: '地球', km: 12742, gravity: 1.0, frame: [0x2f6fd8, 0x3fa858], style: 'patches', interior: 0x0c1830 },
+  mars: { name: '火星', km: 6779, gravity: 0.38, frame: [0xa5502c, 0x7e3a1e], style: 'solid', interior: 0x230f09 },
+  jupiter: { name: '木星', km: 139820, gravity: 1.8, frame: [0xd9893b, 0x8a5a2b], style: 'stripes', stripe: 6, interior: 0x20140a },
+  saturn: { name: '土星', km: 116460, gravity: 1.07, frame: [0xe8d9a0, 0xc8b574], style: 'solid', interior: 0x201d0e },
+  uranus: { name: '天王星', km: 50724, gravity: 0.89, frame: [0x6fd6d0, 0x4cb0aa], style: 'solid', interior: 0x0b2123 },
+  neptune: { name: '海王星', km: 49244, gravity: 1.14, frame: [0x2a4cbd, 0x1a3187], style: 'solid', interior: 0x060e28 },
+};
+
+export const PLANETS = Object.fromEntries(
+  Object.entries(RAW).map(([id, p]) => [
+    id,
+    {
+      id,
+      ...p,
+      diameterTiles: Math.round((p.km / EARTH_KM) * BASE_DIAMETER_TILES),
+      meters: (p.km / 1000).toFixed(1), // 巻尺の表示（本物の100万分の1）
+    },
+  ]),
+);
+
+// 太陽からの順（石碑の穴の並び）
+export const PLANET_ORDER = ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'];
+
+// 探索パートの外周の並び。つながる部屋 = RING[(RING_START + ringOffset) % 8]
+export const RING = ['mars', 'mercury', 'saturn', 'earth', 'jupiter', 'venus', 'neptune', 'uranus'];
+// 「最初の部屋に入る」（ringOffset = 0）で出発し、1回「回す」と地球（1-1）につながる位置。
+export const RING_START = 2;
+
+export function roomAt(offset) {
+  return RING[(((RING_START + offset) % 8) + 8) % 8];
+}
+
+export function offsetOf(planetId) {
+  const i = RING.indexOf(planetId);
+  return i < 0 ? 0 : (((i - RING_START) % 8) + 8) % 8;
+}
+
+export const WALK_SPEED = 180;
+export const JUMP_VELOCITY = -420;
+
+// この重力倍率でのジャンプの最大の高さ（px）
+export function jumpHeight(gravityMultiplier) {
+  return (JUMP_VELOCITY * JUMP_VELOCITY) / (2 * BASE_GRAVITY * gravityMultiplier);
+}
+
+export const FONT = '"Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic","Meiryo",sans-serif';

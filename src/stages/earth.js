@@ -1,0 +1,25 @@
+// 地球（1-1）：普通のリビングの家具が足場。
+// 座標は「円の左上 = (0,0)」のタイル座標。地球は直径64、中心(32,32)、扉の床は row 34。
+// toFloor: true の家具は、その行から下の床まで埋める。
+//
+// 配置のルール（帰り道で詰まないように）
+// - 段差は4行（64px）。地球のジャンプは最大約98px
+// - 薄い板（棚・天板）へ下から跳び上がる所は、横に2マス以上あける（1マスだと頭をぶつける）
+// - 床まで届く家具どうしの間に1マスのすき間を作らない（抜け出せない穴になる）
+export default {
+  ledgeLength: 6, // 扉の前の床（col 0〜5）
+  pedestal: { col: 50 }, // 玉の台座（テレビの右、少し離して）
+  platforms: [
+    { col: 8, row: 38, w: 4, h: 1, tile: 'wood' }, // 壁の棚
+    { col: 14, row: 42, w: 3, toFloor: true, tile: 'shelf' }, // 本棚
+    { col: 17, row: 46, w: 3, h: 1, tile: 'wood' }, // 壁の棚
+    { col: 17, row: 54, w: 5, toFloor: true, tile: 'wood' }, // 低いチェスト（本棚とテーブルの間をふさぐ）
+    { col: 22, row: 50, w: 6, h: 1, tile: 'wood' }, // テーブルの天板
+    { col: 22, row: 51, w: 1, toFloor: true, tile: 'wood' }, // テーブルの脚
+    { col: 27, row: 51, w: 1, toFloor: true, tile: 'wood' },
+    { col: 28, row: 54, w: 2, toFloor: true, tile: 'fabric' }, // ソファの背もたれ
+    { col: 30, row: 58, w: 7, toFloor: true, tile: 'fabric' }, // ソファの座面
+    { col: 41, row: 56, w: 4, h: 3, tile: 'tv' }, // テレビ
+    { col: 41, row: 59, w: 4, toFloor: true, tile: 'wood' }, // テレビ台
+  ],
+};

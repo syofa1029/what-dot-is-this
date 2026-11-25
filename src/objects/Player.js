@@ -1,0 +1,129 @@
+import Phaser from 'phaser';
+import { BASE_GRAVITY, WALK_SPEED, JUMP_VELOCITY } from '../config/planets.js';
+
+const MAX_FALL = 620; // 16px タイルをすり抜けない上限
+const COYOTE_MS = 90;
+const JUMP_BUFFER_MS = 110;
+
+export class Player extends Phaser.Physics.Arcade.Sprite {
+  constructor(scene, x, y, gravityMultiplier = 1) {
+    super(scene, x, y, 'player');
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+    this.setOrigin(0.5, 1).setDepth(10);
+    this.body.setSize(12, 26).setOffset(1, 2);
+    this.body.setMaxVelocityY(MAX_FALL);
+    this.keys = scene.input.keyboard.addKeys({
+      left: 'LEFT',
+      right: 'RIGHT',
+      up: 'UP',
+      z: 'Z',
+      space: 'SPACE',
+    });
+    this.locked = false;
+    this.lastGrounded = -9999;
+    this.lastJumpPress = -9999;
+    this.jumpCut = false;
+
+    // 押した瞬間は keydown イベントで拾う。
+    // （Phaser の JustDown は、1フレーム内に押して離すと消えてしまうため）
+    this.pending = { up: false, jump: false };
+    this.upThisFrame = false;
+    const onKey = (e) => {
+      if (this.locked || e.repeat) return;
+      if (e.code === 'ArrowUp') this.pending.up = true;
+      else if (e.code === 'KeyZ' || e.code === 'Space') this.pending.jump = true;
+    };
+    scene.input.keyboard.on('keydown', onKey);
+    this.once('destroy', () => scene.input.keyboard?.off('keydown', onKey));
+
+    this.setGravityMultiplier(gravityMultiplier);
+  }
+
+  setGravityMultiplier(m) {
+    this.gravityMultiplier = m;
+    this.body.setGravityY(BASE_GRAVITY * m);
+  }
+
+  lock() {
+    this.locked = true;
+    this.setVelocityX(0);
+  }
+
+  unlock() {
+    this.locked = false;
+    // ロック中の入力は捨てる（決定キーでジャンプしないように）
+    this.pending.up = this.pending.jump = false;
+    this.upThisFrame = false;
+  }
+
+  // ↑：乗る・調べる。このフレームに押されていれば true（1回だけ）
+  interactPressed() {
+    if (this.locked || !this.upThisFrame) return false;
+    this.upThisFrame = false;
+    return true;
+  }
+
+  // 円の床は1マスずつの段差が続くので、1マスの段差は歩くだけで登れるようにする。
+  // stepProbe(worldX, worldY) は「そこが固体か」を返す関数で、シーンが設定する。
+  tryStepUp(dir) {
+    const b = this.body;
+    if (!dir || !this.stepProbe || !this.onGround) return;
+    if (!(dir > 0 ? b.blocked.right : b.blocked.left)) return;
+    const solid = this.stepProbe;
+    const fx = dir > 0 ? b.right + 2 : b.left - 2;
+    const feet = b.bottom;
+    const stepThere = solid(fx, feet - 8);
+    const frontClear = !solid(fx, feet - 24) && !solid(fx, feet - 40);
+    const headClear = !solid(b.left + 1, feet - 16 - b.height) && !solid(b.right - 1, feet - 16 - b.height);
+    if (stepThere && frontClear && headClear) {
+      this.y -= 16;
+      this.x += dir * 2;
+    }
+  }
+
+  get onGround() {
+    return this.body.blocked.down || this.body.touching.down;
+  }
+
+  // シーンの update の最初に呼ぶ
+  update(time) {
+    const k = this.keys;
+    if (this.onGround) this.lastGrounded = time;
+
+    // ↑は押したフレームだけ有効（離れた場所で押したのが後で発動しないように）
+    this.upThisFrame = this.pending.up;
+    this.pending.up = false;
+
+    if (this.locked) {
+      this.setVelocityX(0);
+      return;
+    }
+
+    const dir = (k.right.isDown ? 1 : 0) - (k.left.isDown ? 1 : 0);
+    this.setVelocityX(dir * WALK_SPEED);
+    if (dir !== 0) this.setFlipX(dir < 0);
+    this.tryStepUp(dir);
+
+    if (this.pending.jump) {
+      this.lastJumpPress = time;
+      this.pending.jump = false;
+    }
+    const jumpHeld = k.z.isDown || k.space.isDown;
+
+    if (time - this.lastJumpPress < JUMP_BUFFER_MS && time - this.lastGrounded < COYOTE_MS) {
+      this.setVelocityY(JUMP_VELOCITY);
+      this.lastJumpPress = -9999;
+      this.lastGrounded = -9999;
+      this.jumpCut = false;
+    }
+    // ボタンを早く離すと低いジャンプ
+    if (!jumpHeld && !this.jumpCut && this.body.velocity.y < -120) {
+      this.setVelocityY(this.body.velocity.y * 0.45);
+      this.jumpCut = true;
+    }
+
+    // 歩きの揺れ（仮のアニメーション）
+    this.setScale(1, this.onGround && dir !== 0 ? 1 + Math.sin(time / 45) * 0.04 : 1);
+  }
+}

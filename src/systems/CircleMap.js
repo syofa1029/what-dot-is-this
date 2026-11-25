@@ -1,0 +1,141 @@
+import { jumpHeight } from '../config/planets.js';
+
+// 円形タイルマップの生成。
+// 中心からの距離が半径より外 → 暗黒の固体タイル、境界 → 惑星の色の枠、内側 → 空間。
+// 内壁の下半分がそのまま床になる。
+//
+// 外側の暗黒は枠のまわり PAD タイル分だけ実体を作り、それより外は null（空）にする。
+// 木星（702タイル）でも Tile オブジェクトが数千個で済む。そこから先は背景の黒が「暗黒」。
+
+export const T = {
+  EMPTY: -1,
+  DARK: 0,
+  FRAME_A: 1,
+  FRAME_B: 2,
+  METAL: 3,
+  WOOD: 4,
+  FABRIC: 5,
+  SHELF: 6,
+  TV: 7,
+  STONE: 8,
+  PEDESTAL: 9,
+};
+export const TILE_NAMES = { wood: T.WOOD, fabric: T.FABRIC, shelf: T.SHELF, tv: T.TV, stone: T.STONE, metal: T.METAL };
+
+export const PAD = 3; // 枠の外の暗黒の厚み（エレベーターまでの通路の長さにもなる）
+const FRAME_THICKNESS = 1.5;
+export const DOOR_ROWS = 4; // 扉の高さ（タイル）
+
+function frameTile(planet, c, r, angle) {
+  switch (planet.style) {
+    case 'stripes':
+      return Math.floor(r / (planet.stripe || 6)) % 2 ? T.FRAME_B : T.FRAME_A;
+    case 'patches': {
+      const v = Math.sin(angle * 5) + Math.sin(angle * 9 + 1.3) + 0.5 * Math.sin(angle * 17 + 0.5);
+      return v > 0.35 ? T.FRAME_B : T.FRAME_A;
+    }
+    default:
+      return (c * 7 + r * 13) % 5 === 0 ? T.FRAME_B : T.FRAME_A;
+  }
+}
+
+/**
+ * @param planet config/planets.js の惑星
+ * @param stage  stages/*.js のデータ（なければ汎用の足場を置く）
+ * 座標はすべて「円の左上 = (0,0)」のタイル座標で、ここで PAD を足す。
+ */
+export function buildCircleMap(planet, stage = null) {
+  const D = planet.diameterTiles;
+  const R = D / 2;
+  const cols = D + PAD * 2;
+  const rows = cols;
+  const cx = PAD + R;
+  const cy = PAD + R;
+  const inner2 = (R - FRAME_THICKNESS) ** 2;
+  const R2 = R * R;
+  const outer2 = (R + PAD) ** 2;
+
+  const grid = new Int8Array(cols * rows).fill(T.EMPTY);
+  const interior = new Uint8Array(cols * rows);
+  const idx = (c, r) => r * cols + c;
+
+  for (let r = 0; r < rows; r++) {
+    const dy = r + 0.5 - cy;
+    for (let c = 0; c < cols; c++) {
+      const dx = c + 0.5 - cx;
+      const d2 = dx * dx + dy * dy;
+      const i = idx(c, r);
+      if (d2 <= inner2) interior[i] = 1;
+      else if (d2 <= R2) grid[i] = frameTile(planet, c, r, Math.atan2(dy, dx));
+      else if (d2 <= outer2) grid[i] = T.DARK;
+    }
+  }
+
+  const isEmpty = (c, r) => c >= 0 && r >= 0 && c < cols && r < rows && grid[idx(c, r)] === T.EMPTY;
+  const set = (c, r, t) => {
+    if (c >= 0 && r >= 0 && c < cols && r < rows) grid[idx(c, r)] = t;
+  };
+  // 指定の列で、row から下に最初の固体タイルの行
+  const floorBelow = (c, row) => {
+    let r = row;
+    while (r < rows && isEmpty(c, r)) r++;
+    return r;
+  };
+
+  // --- エレベーターの扉：円の左端（中心の少し下）の内壁に通路をあける ---
+  const floorRow = Math.floor(cy) + 2;
+  for (let r = floorRow - DOOR_ROWS; r < floorRow; r++) {
+    for (let c = 0; c < cols && !interior[idx(c, r)]; c++) set(c, r, T.EMPTY);
+  }
+
+  // --- 足場 ---
+  let ledgeEnd; // 扉の前の床（円の座標で何列目まで）
+  if (stage) {
+    ledgeEnd = PAD + stage.ledgeLength - 1;
+    for (const p of stage.platforms) {
+      const tile = TILE_NAMES[p.tile] ?? T.STONE;
+      const c0 = PAD + p.col;
+      const r0 = PAD + p.row;
+      for (let c = c0; c < c0 + p.w; c++) {
+        if (p.toFloor) {
+          for (let r = r0; r < rows && isEmpty(c, r); r++) set(c, r, tile);
+        } else {
+          for (let r = r0; r < r0 + (p.h || 1); r++) if (isEmpty(c, r)) set(c, r, tile);
+        }
+      }
+    }
+  } else {
+    // 汎用：扉の前から橋を伸ばし、床の傾きがゆるくなる位置からジグザグの足場で床まで降りる。
+    // （帰り道を必ず作るため。各惑星の中身ができたら stages/*.js に置き換える）
+    const stairCol = PAD + Math.max(6, Math.ceil(R * (1 - Math.SQRT1_2)));
+    ledgeEnd = stairCol - 1;
+    const step = Math.max(2, Math.min(4, Math.floor((jumpHeight(planet.gravity) * 0.6) / 16)));
+    const lanes = [stairCol + 1, stairCol + 7];
+    // 足場を置く前に各レーンの床の高さを測っておく（置いた足場を床と見なさないように）
+    const laneFloor = lanes.map((c0) => Math.min(floorBelow(c0, floorRow + 1), floorBelow(c0 + 3, floorRow + 1)));
+    for (let k = 1; ; k++) {
+      const lane = (k - 1) % 2;
+      const c0 = lanes[lane];
+      const row = floorRow + k * step;
+      if (row >= laneFloor[lane] - 1) break;
+      for (let c = c0; c < c0 + 4; c++) if (isEmpty(c, row)) set(c, row, T.STONE);
+    }
+  }
+  for (let c = 0; c <= ledgeEnd; c++) set(c, floorRow, T.METAL);
+
+  // --- 右端の台座（惑星の玉を置く） ---
+  // 床の傾きが約1/2の所（重い木星でも段差を登れる）。高さは手前（左）の床から2段。
+  // 台座の土台は右の内壁まで埋めて、壁との間に抜け出せないすき間を作らない。
+  const pedCol = PAD + (stage?.pedestal?.col ?? D - Math.ceil(R * (1 - 0.447)));
+  const pedTop = floorBelow(pedCol - 1, Math.floor(cy)) - 2;
+  for (let c = pedCol; c < pedCol + 4; c++) {
+    for (let r = pedTop; r < rows && isEmpty(c, r); r++) set(c, r, T.PEDESTAL);
+  }
+  const pedestal = { col: pedCol, row: pedTop }; // 台座の左上（グリッド座標）
+
+  // Phaser の tilemap 用に2次元配列へ
+  const data = new Array(rows);
+  for (let r = 0; r < rows; r++) data[r] = Array.from(grid.subarray(r * cols, (r + 1) * cols));
+
+  return { data, cols, rows, cx, cy, R, floorRow, ledgeEnd, pedestal };
+}
