@@ -34,7 +34,11 @@ export const BULLET = {
 //   aimed：eyes の目から、プレイヤーを狙って shots 連射（左の目のあと stagger 秒おいて右の目）。fan 方向の扇形（真ん中が狙い）
 //   wave：画面の左右の端から、上下に揺れながら横に進む火の玉の列。rows の段（baseY ± amp）。
 //         左からの列は画面の左 reach、右からの列は右 reach を通って消える（どこに立っていても少なくとも1列は通る）
-//   finale：最後に eyes の目すべてから輪を同時に撃つ（すき間はどの輪もプレイヤーの方向。立ち止まればくぐれる道が必ずある）
+//   finale：最後に eyes の目すべてから輪を同時に撃つ。すき間はどの輪も、撃った瞬間はプレイヤーの方向（必ず1か所残す）。
+//         火の玉は進む向きに対して横に揺れながら（蛇行しながら）飛び、輪全体もゆっくり回る。
+//         sway：揺れ（amp：左右の幅 px、freq：速さ rad/秒。目ごとに phaseStep ずつタイミングをずらす）、
+//         spin：輪の回転の速さ（rad/秒。目から spinRadius px までの速さで、その先は横向きの速さが一定になるよう、ゆるやかになる）。spinDirs：目ごとの回転の向き（1 / -1）。揺れと回転で、すき間の位置も少しずつ動く
+//         （揺れ・回転を足した実際の速さも MAX_BULLET_SPEED を超えないように、数字を決めている）
 const LOW_ROW = { baseY: FLOOR_Y - 30, amp: 24, phase: 0 }; // 立っている高さにかかる段（低いところはジャンプでくぐる）
 const HIGH_ROW = { baseY: FLOOR_Y - 92, amp: 24, phase: Math.PI }; // 上の段（下の段と逆に揺れる。小さく跳べばあいだを通れる）
 const SET2_BARRAGE = {
@@ -64,7 +68,16 @@ export const BARRAGE_SETS = [
     ...SET2_BARRAGE,
     speedMul: 1.2,
     pause: 0.2,
-    finale: { eyes: [0, 1, 2, 3, 4], count: 32, gap: 4, speed: 140 },
+    finale: {
+      eyes: [0, 1, 2, 3, 4],
+      count: 32,
+      gap: 4,
+      speed: 140,
+      sway: { amp: 14, freq: 3.4, phaseStep: (Math.PI * 2) / 5 },
+      spin: 0.18,
+      spinRadius: 300, // 目からこれより遠くでは、回転による横向きの速さを増やさない（速さが MAX_BULLET_SPEED を超えないように）
+      spinDirs: [1, -1, 1, -1, 1],
+    },
   },
 ];
 // フレアの雨のあとの後半で、床をなぞる光線・燃える叩きつけに重ねる、左右の目からの狙い撃ち（3連射）
@@ -431,6 +444,9 @@ function bulletField(scene, kind, build) {
       bullets.push({ ts: now, x0: x, y0: y, vx: Math.cos(angle) * v, vy: Math.sin(angle) * v });
     },
     shootWave: (b) => bullets.push({ ...b, ts: now, vx: Math.sign(b.vx) * Math.min(Math.abs(b.vx), MAX_BULLET_SPEED) }),
+    // 回る輪の火の玉：o から angle の向きへ speed で進みながら、輪ごと spin で回り、進む向きに対して横に揺れる
+    shootOrbit: (o, angle, speed, { spin, spinRadius, amp, freq, phase }) =>
+      bullets.push({ ts: now, x0: o.x, y0: o.y, orbit: { a0: angle, v: Math.min(speed, MAX_BULLET_SPEED), spin, spinRadius, amp, freq, phase } }),
     edgeWarn: (until, y0, h) => (edgeWarn = { until, y0, h }),
   };
   const duration = build(api);
@@ -438,10 +454,21 @@ function bulletField(scene, kind, build) {
   const pos = (b, tt) => {
     const d = tt - b.ts;
     if (b.wave) return { x: b.x0 + b.vx * d, y: b.wave.baseY + b.wave.amp * Math.sin(b.wave.freq * d + b.wave.phase) };
+    if (b.orbit) {
+      const O = b.orbit;
+      const r = O.v * d;
+      // 回転：目の近くは spin で回り、spinRadius より外では横向きの速さ（spin × spinRadius）が一定のまま、ゆるやかに回り続ける
+      const d0 = O.spinRadius / O.v;
+      const th = O.a0 + (d < d0 ? O.spin * d : O.spin * d0 * (1 + Math.log(d / d0)));
+      // 横の揺れ（撃った直後は目の近くで暴れないよう、0.3秒かけて大きくする）
+      const side = O.amp * Math.min(1, d / 0.3) * Math.sin(O.freq * d + O.phase);
+      return { x: b.x0 + Math.cos(th) * r - Math.sin(th) * side, y: b.y0 + Math.sin(th) * r + Math.cos(th) * side };
+    }
     return { x: b.x0 + b.vx * d, y: b.y0 + b.vy * d };
   };
   const gone = (b, q) => {
     if (b.wave) return b.vx > 0 ? q.x > b.wave.limit : q.x < b.wave.limit; // 波の列は reach まで進んだら消える
+    if (b.orbit) return q.x < -80 || q.x > W + 80 || q.y < -60 || q.y > FLOOR_Y - 2; // 外へ広がるだけなので、画面の外に出たら消える
     return (b.vx <= 0 && q.x < -80) || (b.vx >= 0 && q.x > W + 80) || (b.vy <= 0 && q.y < -40) || q.y > FLOOR_Y - 2;
   };
   const g = scene.add.graphics().setDepth(FX_DEPTH + 1);
@@ -492,14 +519,15 @@ function bulletField(scene, kind, build) {
 }
 
 // 輪：o から count 個の輪。すき間（gap 個ぶん）の中心を gapAngle の方向にする
-function ringShots(api, o, { count, gap, speed }, gapAngle, offset = 0) {
+function ringShots(api, o, { count, gap, speed }, gapAngle, offset = 0, orbit = null) {
   const step = (Math.PI * 2) / count;
   const gapIdx = Math.round((gapAngle - offset) / step);
   const half = Math.floor(gap / 2);
   for (let i = 0; i < count; i++) {
     const d = (((i - gapIdx + half) % count) + count) % count;
     if (d < gap) continue;
-    api.shoot(o.x, o.y, offset + i * step, speed);
+    if (orbit) api.shootOrbit(o, offset + i * step, speed, orbit);
+    else api.shoot(o.x, o.y, offset + i * step, speed);
   }
 }
 
@@ -617,10 +645,12 @@ export function barrage(scene, { set, eyePos, chargeEye, aimAt }) {
       api.on(t0, () => F.eyes.forEach((e) => chargeEye(e, T)));
       api.on(t0 + T, () => {
         // 効果音：轟音の一斉射撃
-        for (const e of F.eyes) {
+        // 火の玉は蛇行しながら飛び、輪全体もゆっくり回る（目ごとに揺れのタイミングと回転の向きを変える）
+        F.eyes.forEach((e, j) => {
           const o = eyePos(e);
-          ringShots(api, o, { ...F, speed: sp(F.speed) }, aimAngle(o));
-        }
+          const orbit = { spin: F.spin * F.spinDirs[j % F.spinDirs.length], spinRadius: F.spinRadius, amp: F.sway.amp, freq: F.sway.freq * S.speedMul, phase: j * F.sway.phaseStep };
+          ringShots(api, o, { ...F, speed: sp(F.speed) }, aimAngle(o), 0, orbit);
+        });
       });
       at = t0 + T;
     }
