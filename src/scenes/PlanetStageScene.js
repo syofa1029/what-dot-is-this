@@ -75,7 +75,7 @@ export class PlanetStageScene extends Phaser.Scene {
     this.room.map.destroy();
     this.room.bg.destroy();
     this.room.orb?.destroy();
-    this.room.features.destroy();
+    this.room.features.destroy(this.player);
     this.player.stepProbe = null;
     this.room = null;
   }
@@ -104,7 +104,7 @@ export class PlanetStageScene extends Phaser.Scene {
     if (!GameState.data.orbs[planetId]) {
       const ox = mapX + (cm.pedestal.col + 1) * TILE;
       const oy = mapY + cm.pedestal.row * TILE - 14;
-      orb = this.add.graphics({ x: ox, y: oy }).setDepth(9);
+      orb = this.add.graphics({ x: ox, y: oy }).setDepth(11); // 暗くなっても玉は見える（目印）
       drawOrb(orb, planetId, 0, 0, 9);
       this.tweens.add({ targets: orb, y: oy - 4, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     }
@@ -118,6 +118,8 @@ export class PlanetStageScene extends Phaser.Scene {
       mapY,
       layer,
       player: this.player,
+      onMiss: () => this.miss(),
+      isPaused: () => this.busy,
     });
 
     this.player.setGravityMultiplier(planet.gravity);
@@ -233,6 +235,7 @@ export class PlanetStageScene extends Phaser.Scene {
     this.player.lock();
     GameState.set({ orbs: { ...GameState.data.orbs, [id]: 'carried' } });
     this.tweens.killTweensOf(orb);
+    room.features.onOrbTaken();
     this.tweens.add({ targets: orb, y: orb.y - 24, alpha: 0, scale: 1.6, duration: 500, onComplete: () => orb.destroy() });
     await this.dialog.message(`${displayOrbName(id, GameState.data.phase)}を手に入れた。\n${displayHubName(GameState.data.phase)}の石碑に、これがはまりそうな穴があった。`);
     this.busy = false;
@@ -240,12 +243,39 @@ export class PlanetStageScene extends Phaser.Scene {
   }
 
   // メッセージを1つ出して、閉じたら操作に戻る
+  // text が配列なら1ページずつ
   async say(text) {
     this.busy = true;
     this.player.lock();
-    await this.dialog.message(text);
+    for (const page of Array.isArray(text) ? text : [text]) await this.dialog.message(page);
     this.busy = false;
     this.player.unlock();
+  }
+
+  // ミス：1ヒットでステージの最初（エレベーターの前）から。残機はなし
+  async miss() {
+    if (this.busy || !this.room) return;
+    this.busy = true;
+    const p = this.player;
+    p.lock();
+    p.body.setVelocity(0, 0);
+    p.body.setAllowGravity(false);
+    p.setTint(0x5a1010);
+    this.cameras.main.flash(220, 170, 30, 20);
+    this.cameras.main.shake(260, 0.008);
+    await this.wait(550);
+    const cam = this.cameras.main;
+    cam.fadeOut(260, 0, 0, 0);
+    await this.wait(300);
+    p.clearTint();
+    p.body.setAllowGravity(true);
+    p.body.reset(ELEV.MAP_X + 2 * TILE, 0); // 扉の前の床
+    p.setFlipX(false);
+    this.room.features.reset();
+    cam.fadeIn(300, 0, 0, 0);
+    await this.wait(300);
+    this.busy = false;
+    p.unlock();
   }
 
   showBanner(text) {

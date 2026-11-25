@@ -31,6 +31,20 @@ export function makeBaseTextures(scene) {
   m.generateTexture('moon', 40, 40);
   m.destroy();
 
+  // 火星の影の敵。フォボス（恐怖）はとがった速い影、ダイモス（敗走）はぼんやりした遅い影
+  const ph = scene.make.graphics({ x: 0, y: 0 }, false);
+  ph.fillStyle(0x1a0a14).fillTriangle(0, 8, 10, 0, 10, 16).fillTriangle(22, 8, 12, 0, 12, 16);
+  ph.fillStyle(0x2a1020).fillRect(5, 3, 12, 10);
+  ph.fillStyle(0xff3020).fillRect(7, 6, 2, 2).fillRect(13, 6, 2, 2);
+  ph.generateTexture('phobos', 22, 16);
+  ph.destroy();
+  const dm = scene.make.graphics({ x: 0, y: 0 }, false);
+  dm.fillStyle(0x1a0a14, 0.55).fillCircle(13, 13, 13);
+  dm.fillStyle(0x1a0a14, 0.85).fillCircle(13, 12, 9);
+  dm.fillStyle(0xd8d0c8).fillRect(9, 10, 2, 3).fillRect(15, 10, 2, 3);
+  dm.generateTexture('deimos', 26, 26);
+  dm.destroy();
+
   // 低解像度ノイズ（太陽の部屋の夢っぽさ）
   const noise = scene.textures.createCanvas('noise', 120, 68);
   redrawNoise(noise);
@@ -61,7 +75,7 @@ export function redrawNoise(tex) {
 }
 
 // 惑星ごとのタイルセット。margin 1 / spacing 2 で、にじみ防止に1px外側まで塗る。
-export const TILESET = { size: 16, margin: 1, spacing: 2, count: 10 };
+export const TILESET = { size: 16, margin: 1, spacing: 2, count: 11 };
 
 export function ensureTileset(scene, planet) {
   const key = 'tiles-' + planet.id;
@@ -127,6 +141,17 @@ export function ensureTileset(scene, planet) {
     p(0xe8c860, 0, 0, 16, 2); // 金の縁
     p(0xa8a090, 0, 14, 16, 2);
     p(0xb8b0a0, 7, 4, 2, 9);
+  });
+  // ひびの入った岩（上ルートをふさいでいる）
+  const crack = shade(fa, 0.42);
+  draw(T.CRACKED, crack, (x, y, p) => {
+    bevel(crack)(x, y, p);
+    const dark = shade(crack, 0.45);
+    p(dark, 7, 1, 1, 4);
+    p(dark, 6, 5, 1, 3);
+    p(dark, 8, 7, 1, 4);
+    p(dark, 9, 11, 1, 4);
+    p(dark, 3, 9, 3, 1);
   });
 
   tex.refresh();

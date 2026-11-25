@@ -19,8 +19,9 @@ export const T = {
   TV: 7,
   STONE: 8,
   PEDESTAL: 9,
+  CRACKED: 10, // ひびの入った岩（探索中はふさがっている。逃走パートで崩れる上ルートの伏線）
 };
-export const TILE_NAMES = { wood: T.WOOD, fabric: T.FABRIC, shelf: T.SHELF, tv: T.TV, stone: T.STONE, metal: T.METAL };
+export const TILE_NAMES = { wood: T.WOOD, fabric: T.FABRIC, shelf: T.SHELF, tv: T.TV, stone: T.STONE, metal: T.METAL, cracked: T.CRACKED };
 
 export const PAD = 3; // 枠の外の暗黒の厚み（エレベーターまでの通路の長さにもなる）
 const FRAME_THICKNESS = 1.5;
@@ -65,7 +66,8 @@ export function buildCircleMap(planet, stage = null) {
       const dx = c + 0.5 - cx;
       const d2 = dx * dx + dy * dy;
       const i = idx(c, r);
-      if (d2 <= inner2) interior[i] = 1;
+      // ちょうど境界上のマスは枠にする（直径が奇数の円で、床と天井に1マスのくぼみができないように）
+      if (d2 < inner2 - 1e-9) interior[i] = 1;
       else if (d2 <= R2) grid[i] = frameTile(planet, c, r, Math.atan2(dy, dx));
       else if (d2 <= outer2) grid[i] = T.DARK;
     }
@@ -90,17 +92,24 @@ export function buildCircleMap(planet, stage = null) {
 
   // --- 足場 ---
   let ledgeEnd; // 扉の前の床（円の座標で何列目まで）
+  const darkCells = []; // 暗くなると見えなくなる足場のマス（グリッド座標）
   if (stage) {
     ledgeEnd = PAD + stage.ledgeLength - 1;
     for (const p of stage.platforms) {
       const tile = TILE_NAMES[p.tile] ?? T.STONE;
       const c0 = PAD + p.col;
       const r0 = PAD + p.row;
+      const put = (c, r) => {
+        set(c, r, tile);
+        if (p.hideInDark) darkCells.push([c, r]);
+      };
       for (let c = c0; c < c0 + p.w; c++) {
         if (p.toFloor) {
-          for (let r = r0; r < rows && isEmpty(c, r); r++) set(c, r, tile);
+          for (let r = r0; r < rows && isEmpty(c, r); r++) put(c, r);
+        } else if (p.toCeiling) {
+          for (let r = r0; r >= 0 && isEmpty(c, r); r--) put(c, r);
         } else {
-          for (let r = r0; r < r0 + (p.h || 1); r++) if (isEmpty(c, r)) set(c, r, tile);
+          for (let r = r0; r < r0 + (p.h || 1); r++) if (isEmpty(c, r)) put(c, r);
         }
       }
     }
@@ -126,10 +135,19 @@ export function buildCircleMap(planet, stage = null) {
   // --- 右端の台座（惑星の玉を置く） ---
   // 床の傾きが約1/2の所（重い木星でも段差を登れる）。高さは手前（左）の床から2段。
   // 台座の土台は右の内壁まで埋めて、壁との間に抜け出せないすき間を作らない。
-  const pedCol = PAD + (stage?.pedestal?.col ?? D - Math.ceil(R * (1 - 0.447)));
-  const pedTop = floorBelow(pedCol - 1, Math.floor(cy)) - 2;
-  for (let c = pedCol; c < pedCol + 4; c++) {
-    for (let r = pedTop; r < rows && isEmpty(c, r); r++) set(c, r, T.PEDESTAL);
+  // stage.pedestal に row があれば、その高さに浮いた台座（2マス×1段）を置く。
+  const ped = stage?.pedestal;
+  const pedCol = PAD + (ped?.col ?? D - Math.ceil(R * (1 - 0.447)));
+  let pedTop;
+  if (ped?.row !== undefined) {
+    pedTop = PAD + ped.row;
+    set(pedCol, pedTop, T.PEDESTAL);
+    set(pedCol + 1, pedTop, T.PEDESTAL);
+  } else {
+    pedTop = floorBelow(pedCol - 1, Math.floor(cy)) - 2;
+    for (let c = pedCol; c < pedCol + 4; c++) {
+      for (let r = pedTop; r < rows && isEmpty(c, r); r++) set(c, r, T.PEDESTAL);
+    }
   }
   const pedestal = { col: pedCol, row: pedTop }; // 台座の左上（グリッド座標）
 
@@ -137,5 +155,5 @@ export function buildCircleMap(planet, stage = null) {
   const data = new Array(rows);
   for (let r = 0; r < rows; r++) data[r] = Array.from(grid.subarray(r * cols, (r + 1) * cols));
 
-  return { data, cols, rows, cx, cy, R, floorRow, ledgeEnd, pedestal };
+  return { data, cols, rows, cx, cy, R, floorRow, ledgeEnd, pedestal, darkCells };
 }

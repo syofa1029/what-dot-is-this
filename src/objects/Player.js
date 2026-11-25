@@ -24,6 +24,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.lastGrounded = -9999;
     this.lastJumpPress = -9999;
     this.jumpCut = false;
+    this.windX = 0;
 
     // 押した瞬間は keydown イベントで拾う。
     // （Phaser の JustDown は、1フレーム内に押して離すと消えてしまうため）
@@ -101,7 +102,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
 
     const dir = (k.right.isDown ? 1 : 0) - (k.left.isDown ? 1 : 0);
-    this.setVelocityX(dir * WALK_SPEED);
+    this.setVelocityX(dir * WALK_SPEED + this.windX); // windX：火星の砂嵐などの横風
     if (dir !== 0) this.setFlipX(dir < 0);
     this.tryStepUp(dir);
 
