@@ -3,6 +3,7 @@ import { FONT, displayGameTitle } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 import { Sound } from '../systems/Sound.js';
 import { Music } from '../systems/Music.js';
+import { redrawNoise } from '../systems/Textures.js';
 
 export class TitleScene extends Phaser.Scene {
   constructor() {
@@ -14,14 +15,45 @@ export class TitleScene extends Phaser.Scene {
     Music.play('title');
     const cx = 480;
 
+    // 背景：赤い部屋と同じ、ゆっくり漂う赤い光と、解像度の低いノイズ
+    for (let i = 0; i < 6; i++) {
+      const blob = this.add
+        .ellipse(Phaser.Math.Between(0, 960), Phaser.Math.Between(60, 480), Phaser.Math.Between(260, 520), Phaser.Math.Between(140, 280), i % 2 ? 0x5a0805 : 0xb01a10, 0.1)
+        .setDepth(-10);
+      this.tweens.add({
+        targets: blob,
+        alpha: { from: 0.03, to: 0.16 },
+        x: blob.x + Phaser.Math.Between(-140, 140),
+        y: blob.y + Phaser.Math.Between(-40, 40),
+        duration: Phaser.Math.Between(4000, 7000),
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+    }
+    this.add.image(0, 0, 'noise').setOrigin(0).setScale(8).setAlpha(0.05).setDepth(30);
+    this.time.addEvent({ delay: 120, loop: true, callback: () => redrawNoise(this.textures.get('noise')) });
+
     // 赤い太陽と、黒い点
     const sun = this.add.circle(cx, 200, 90, 0xc81a10);
     this.add.circle(cx + 26, 184, 9, 0x000000);
     this.tweens.add({ targets: sun, scale: 1.04, duration: 1800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
-    this.add
-      .text(cx, 340, displayGameTitle(GameState.data.phase), { fontFamily: FONT, fontSize: '48px', color: '#f2e6e0' })
-      .setOrigin(0.5);
+    // タイトル：赤い光がゆっくり脈打つ（後ろに赤い文字を重ねて、明るさと広がりを揺らす）。
+    // 名前は表示名のルールどおり（明かされるまでは「赤い部屋」）
+    const name = displayGameTitle(GameState.data.phase);
+    const style = { fontFamily: FONT, fontSize: '48px', color: '#f2e6e0' };
+    const glow = this.add.text(cx, 340, name, { ...style, color: '#ff2a14', stroke: '#ff2a14', strokeThickness: 10 }).setOrigin(0.5).setAlpha(0.15);
+    const title = this.add.text(cx, 340, name, style).setOrigin(0.5);
+    this.tweens.add({ targets: glow, alpha: { from: 0.08, to: 0.55 }, scaleX: { from: 1, to: 1.03 }, scaleY: { from: 1, to: 1.08 }, duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    if (title.preFX) {
+      const fx = title.preFX.addGlow(0xff3018, 0, 0, false, 0.1, 12);
+      this.tweens.add({ targets: fx, outerStrength: { from: 0, to: 2.2 }, duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    }
+    // 文字の真ん中あたりに、小さな黒い点をそっと置く（気づく人だけ気づく小ネタ）
+    // （まわりにかすかな暗い赤の縁。黒い背景の上でも、よく見ればわかる）
+    this.add.circle(cx + 7, 336, 3.6, 0x6a1008, 0.9);
+    this.add.circle(cx + 7, 336, 2.2, 0x000000);
 
     const hasSave = GameState.hasSave();
     this.options = [
