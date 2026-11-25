@@ -3,6 +3,7 @@ import { Sound } from '../systems/Sound.js';
 import { PLANET_ORDER } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 import { drawOrb } from '../systems/Orbs.js';
+import { Music } from '../systems/Music.js';
 
 // ボス戦の前のムービー（DESIGN.md「ボス戦」の「登場」）。文字は出さない（名前はまだ明かさない）。
 //
@@ -140,7 +141,8 @@ export class BossMovie {
     this.allowSkip('seenIntroA');
 
     // 1. 静寂
-    // 効果音：ここまで鳴っていた音（ゴゴゴ…など）をすべて止める
+    // 効果音：ここまで鳴っていた音（ゴゴゴ…など）をすべて止める（BGM も止めて静寂に）
+    Music.stop(0.2);
     Sound.stopAll(0.2);
     cam.shakeEffect.reset();
     cam.flashEffect.reset();
@@ -186,7 +188,8 @@ export class BossMovie {
     disk.setVisible(false);
     for (const o of fogTargets) o.setAlpha(0);
 
-    // 3. 太陽の全景（止め絵）
+    // 3. 太陽の全景（止め絵）：BGM は大きく広がる音
+    Music.play('vast');
     // 効果音：無音に近い、かすかな低い響き
     if (!this.skipping) Sound.play('deepHum', { dur: 3 });
     const z = Z_END;
@@ -258,6 +261,7 @@ export class BossMovie {
     orbitEvent.remove();
     // 小さな光の点になった瞬間、画面が真っ白に光る（白のまま保つ。闇の部屋を作ってから fadeFromWhite で戻す）
     await new Promise((resolve) => {
+      Music.stop(0.4); // 真っ白に光ったら、音楽は消える（闇の部屋は静寂）
       cam.fadeOut(this.skipping ? 1 : 140, 255, 255, 255);
       cam.once('camerafadeoutcomplete', resolve);
     });

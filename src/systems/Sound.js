@@ -265,6 +265,9 @@ export const Sound = {
   get ctx() {
     return ctx;
   },
+  get noiseBuffer() {
+    return noiseBuf;
+  },
 
   unlock() {
     if (ctx) {

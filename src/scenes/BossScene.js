@@ -5,6 +5,7 @@ import { GameState } from '../systems/GameState.js';
 import { Player } from '../objects/Player.js';
 import { ensureIntroTextures } from '../objects/BossIntro.js';
 import * as A from '../objects/BossAttacks.js';
+import { Music } from '../systems/Music.js';
 
 // ボス戦（DESIGN.md「ボス戦」、boss-phases.md）。赤い部屋で、3つのフェーズのあとピンチ（大技）。
 // 登場ムービーで割れた画面の奥の「赤い炎の空間」がそのまま戦いの場になる。画面1枚ぶんで、カメラは動かない。
@@ -376,6 +377,8 @@ export class BossScene extends Phaser.Scene {
     this.boss.squint = false;
     this.bossBob.resume();
 
+    // BGM：フェーズ1は重いテンポ、2は速く熱く、3は暗く速く激しく（最終奥義は runPinch で）
+    if (phase !== 'pinch') Music.play(`boss${phase}`);
     if (phase === 'pinch') return this.runPinch(gen, mode);
 
     this.setBossGlow(0);
@@ -826,6 +829,7 @@ export class BossScene extends Phaser.Scene {
     // 1. 怒り：激しく震え、5つの目がすべて真っ赤に見開く。セリフは1文字ずつ速く出し、画面が揺れる
     // 効果音：怒りのうなり（1文字ごとに「ゴッ」）
     this.bossBob.pause();
+    Music.stop(0.6); // 怒り：音楽が消え、うなりだけになる
     for (const e of this.bodyEyes) e.state = 'rage';
     this.boss.smallOpen = this.boss.small.map(() => 1);
     const quake = this.tweens.add({ targets: c, x: { from: W / 2 - 10, to: W / 2 + 10 }, duration: 50, repeat: -1, yoyo: true });
@@ -884,6 +888,7 @@ export class BossScene extends Phaser.Scene {
     this.darkRT.setVisible(false);
     this.setBossGlow(1);
     const banner = this.makeTitleBanner();
+    Music.play('ultimate'); // 技名で最高潮の曲が始まる
     this.ultObjs.push(banner);
     await banner.enter();
     if (gen !== this.gen) return false;
@@ -911,8 +916,9 @@ export class BossScene extends Phaser.Scene {
     this.boss.c.x = W / 2;
   }
 
-  // 溶岩が始まるときの見た目：明るくなり、本体は内側から赤く灼けたまま、目は真っ赤に見開いたまま
+  // 溶岩が始まるときの見た目（と、最高潮の曲）：明るくなり、本体は内側から赤く灼けたまま、目は真っ赤に見開いたまま
   ultFinalState() {
+    Music.play('ultimate');
     this.applyLook('pinchLit');
     this.darkAlpha = 0;
     this.darkRT.setVisible(false);
@@ -1012,6 +1018,7 @@ export class BossScene extends Phaser.Scene {
 
   // 5. 逃げ込んだ：扉が閉まる直前に「逃がすものか……どこまでも追ってやる」
   async enterElevator() {
+    Music.stop(2.5);
     const p = this.player;
     this.ended = true;
     this.busy = true;

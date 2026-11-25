@@ -9,6 +9,7 @@ import { MEASURE_SUN } from '../config/clues.js';
 import { SteleRiddle } from '../objects/SteleRiddle.js';
 import { BossMovie } from '../objects/BossIntro.js';
 import { Sound } from '../systems/Sound.js';
+import { Music } from '../systems/Music.js';
 
 // 闇の部屋の明かり：中心が透明で、ふちへ向かって黒が残る（RenderTexture の erase に使う）
 function ensureLightTextures(scene) {
@@ -41,6 +42,7 @@ export class SunHubScene extends Phaser.Scene {
   }
 
   create(data) {
+    Music.play('hub'); // 赤い部屋：低くうなる持続音と、心臓の鼓動
     // シーンを開き直しても同じインスタンスが使われるので、前回のムービー・闇の部屋の状態を消しておく
     this.movie = null;
     this.darkRoom = null;

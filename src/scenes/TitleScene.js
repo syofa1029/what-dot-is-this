@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { FONT, displayGameTitle } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 import { Sound } from '../systems/Sound.js';
+import { Music } from '../systems/Music.js';
 
 export class TitleScene extends Phaser.Scene {
   constructor() {
@@ -10,6 +11,7 @@ export class TitleScene extends Phaser.Scene {
 
   create() {
     this.cameras.main.setBackgroundColor('#000000');
+    Music.play('title');
     const cx = 480;
 
     // 赤い太陽と、黒い点

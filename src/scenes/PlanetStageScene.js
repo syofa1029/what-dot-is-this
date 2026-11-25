@@ -10,6 +10,7 @@ import { STAGES } from '../stages/index.js';
 import { drawOrb } from '../systems/Orbs.js';
 import { RoomFeatures } from '../objects/RoomFeatures.js';
 import { Sound } from '../systems/Sound.js';
+import { Music } from '../systems/Music.js';
 
 const SHAKE_MS = 2000;
 
@@ -462,6 +463,8 @@ export class PlanetStageScene extends Phaser.Scene {
     p.update(time);
     const room = this.room;
     room?.features.update(time, delta, p);
+    // BGM：エレベーターの中で扉が閉まっているときは機械の音、それ以外はその部屋の曲
+    if (room) Music.play(this.elevator.isInside(p) && !this.elevator.isOpen ? 'elevator' : room.planet.id);
 
     // ↑：操作盤 → 部屋の中の調べられる物・巻尺の順
     const atPanel = this.elevator.isAtPanel(p) && p.onGround;
