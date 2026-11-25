@@ -17,6 +17,7 @@ const DT = 1 / 60;
 function checkPlanet(id) {
   const planet = PLANETS[id];
   const cm = buildCircleMap(planet, STAGES[id] ?? null);
+  if (STAGES[id]?.swim) return checkSwim(id, cm);
   const { data, cols, rows, floorRow, pedestal } = cm;
   const solidCell = (c, r) => r < 0 || r >= rows || c < 0 || c >= cols || data[r][c] >= 0;
   const hit = (x, y) => {
@@ -30,7 +31,12 @@ function checkPlanet(id) {
   };
   const g = BASE_GRAVITY * planet.gravity;
 
-  // 立っている所から、ある操作をしたときの着地点（なければ null）
+  // 天王星のように扉が円のてっぺんにある部屋：足がてっぺんの穴（内側の上端より上）に入ったら、エレベーターに戻れたことにする
+  const topDoor = cm.topDoor;
+  const exitY = topDoor ? topDoor.interiorTop * TILE : null;
+  const EXIT = [-1, -1];
+
+  // 立っている所から、ある操作をしたときの着地点（なければ null。てっぺんの穴に入ったら EXIT）
   function sim(x, y, jump, dirA, switchFrame, dirB) {
     let vy = jump ? JUMP_VELOCITY : 0;
     let airborne = false;
@@ -51,6 +57,7 @@ function checkPlanet(id) {
       } else {
         y = ny;
         airborne = true;
+        if (exitY !== null && y < exitY && x > topDoor.col0 * TILE && x < (topDoor.col1 + 1) * TILE) return EXIT;
       }
     }
     return airborne ? null : [x, y];
@@ -59,8 +66,11 @@ function checkPlanet(id) {
   const plans = [];
   for (const a of [-1, 0, 1]) for (const sw of [0, 8, 16, 24, 999]) for (const b of [-1, 0, 1]) plans.push([a, sw, b]);
 
-  const keyOf = (x, y) => Math.round(x / 4) + ',' + Math.round(y);
-  const start = [2 * TILE + TILE / 2, floorRow * TILE];
+  const keyOf = (x, y) => (x === -1 && y === -1 ? 'EXIT' : Math.round(x / 4) + ',' + Math.round(y));
+  // 出発点：ふつうは扉の前の床。てっぺんに扉がある部屋は、穴から落ちて着地した所
+  const start = topDoor
+    ? sim(((topDoor.col0 + topDoor.col1 + 1) / 2) * TILE, topDoor.interiorTop * TILE, false, 0, 0, 0)
+    : [2 * TILE + TILE / 2, floorRow * TILE];
   // 月などで運ばれて行く場所（アイテムの位置）からも出発させて、そこから戻れるかも調べる
   const itemSpots = (STAGES[id]?.items ?? [])
     .map((it) => sim((PAD + it.col) * TILE, (PAD + it.row) * TILE + 6, false, 0, 0, 0))
@@ -84,7 +94,7 @@ function checkPlanet(id) {
       out.add(k);
       if (!nodes.has(k)) {
         nodes.set(k, p);
-        queue.push(p);
+        if (p !== EXIT) queue.push(p);
       }
     };
     for (const dx of [-8, 8]) {
@@ -103,7 +113,8 @@ function checkPlanet(id) {
   const canReturn = new Set();
   const q2 = [];
   for (const [k, [x, y]] of nodes) {
-    if (y === floorRow * TILE && x < (cm.ledgeEnd - 1) * TILE) {
+    const atDoor = topDoor ? k === 'EXIT' : y === floorRow * TILE && x < (cm.ledgeEnd - 1) * TILE;
+    if (atDoor) {
       canReturn.add(k);
       q2.push(k);
     }
@@ -117,7 +128,7 @@ function checkPlanet(id) {
     }
   }
 
-  const trapped = [...nodes].filter(([k]) => !canReturn.has(k)).map(([, p]) => p);
+  const trapped = [...nodes].filter(([k]) => !canReturn.has(k) && k !== 'EXIT').map(([, p]) => p);
   // 台座の上に立てるか、台座の横から跳んで玉（台座の上 約14px）に触れられる高さまで行けるか
   const pedL = pedestal.col * TILE;
   const pedR = (pedestal.col + 2) * TILE;
@@ -125,6 +136,32 @@ function checkPlanet(id) {
   const orbReached = [...nodes.values()].some(([x, y]) => x > pedL - 24 && x < pedR + 24 && y <= pedTopY + 2 * TILE);
 
   return { id, nodes: nodes.size, trapped, orbReached };
+}
+
+// 水の中の部屋（海王星）：どこへでも泳げるので、ジャンプのシミュレーションはしない。
+// かわりに、体（横1マス×縦2マス）が通れるすき間だけで、扉の前から台座の上までつながっているかを調べ、
+// いちばん近い道のりを泳ぐ時間（横の泳ぐ速さ 130px/秒 で概算）を出す。
+// 水の中は上下にも自由に動けるので、行けるなら帰れる（トラップの判定はいらない）
+function checkSwim(id, cm) {
+  const { data, cols, rows, floorRow, pedestal } = cm;
+  const open = (c, r) => c >= 0 && r >= 1 && c < cols && r < rows && data[r][c] < 0 && data[r - 1][c] < 0;
+  const key = (c, r) => r * cols + c;
+  const start = [2, floorRow - 1];
+  const dist = new Map([[key(...start), 0]]);
+  const q = [start];
+  while (q.length) {
+    const [c, r] = q.shift();
+    const d = dist.get(key(c, r));
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const n = [c + dc, r + dr];
+      if (!open(...n) || dist.has(key(...n))) continue;
+      dist.set(key(...n), d + 1);
+      q.push(n);
+    }
+  }
+  const goal = dist.get(key(pedestal.col, pedestal.row - 1)) ?? dist.get(key(pedestal.col + 1, pedestal.row - 1));
+  const seconds = goal === undefined ? null : Math.round((goal * TILE) / 130);
+  return { id, nodes: dist.size, trapped: [], orbReached: goal !== undefined, note: seconds === null ? '' : `  泳いで台座まで約${seconds}秒（いちばん近い道のり）` };
 }
 
 const ids = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(PLANETS);
@@ -143,7 +180,7 @@ for (const id of ids) {
         .join(' ')
     : '';
   console.log(
-    `${ok ? 'OK  ' : 'NG  '}${PLANETS[id].name.padEnd(4, '　')} 到達できる足場 ${String(r.nodes).padStart(5)}  玉 ${r.orbReached ? '取れる' : '届かない'}  (${ms}ms)${trappedText}`,
+    `${ok ? 'OK  ' : 'NG  '}${PLANETS[id].name.padEnd(4, '　')} 到達できる足場 ${String(r.nodes).padStart(5)}  玉 ${r.orbReached ? '取れる' : '届かない'}  (${ms}ms)${trappedText}${r.note ?? ''}`,
   );
 }
 if (failed) {

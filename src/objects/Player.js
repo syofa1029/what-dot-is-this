@@ -142,13 +142,16 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.endLaunch();
     }
 
-    // 水（土星）：water = { top } はシーン側が毎フレーム決める。足が水面より下なら水の中
+    // 水：water はシーン側が毎フレーム決める。
+    //   { top }          土星：足が水面より下なら水の中。足がほぼ水面に出たまま浮く
+    //   { mode: 'swim' } 海王星：部屋じゅうが水。ジャンプボタンで泳ぐ
     const w = this.water;
-    const inWater = !!w && time > this.waterIgnoreUntil && this.body.bottom > w.top - 1;
+    const swimming = !!w && w.mode === 'swim';
+    const inWater = !!w && !swimming && time > this.waterIgnoreUntil && this.body.bottom > w.top - 1;
 
     let dir = (k.right.isDown ? 1 : 0) - (k.left.isDown ? 1 : 0);
     if (this.mirrored) dir = -dir; // 金星の鏡ゾーン：左右が反転
-    const speed = inWater ? WALK_SPEED * 0.65 : WALK_SPEED; // 水の中はゆっくり
+    const speed = swimming ? WALK_SPEED * 0.72 : inWater ? WALK_SPEED * 0.65 : WALK_SPEED; // 水の中はゆっくり
     // windX：火星の砂嵐などの横風、conveyX：土星の輪（動く歩道）
     this.setVelocityX(dir * speed + this.windX + this.conveyX);
     if (dir !== 0) this.setFlipX(dir < 0);
@@ -159,6 +162,22 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.pending.jump = false;
     }
     const jumpHeld = k.z.isDown || k.space.isDown;
+
+    if (swimming) {
+      // ゆっくり沈み、ジャンプボタンを押すたびに上へ水をかく
+      this.body.setAllowGravity(false);
+      this.wasInWater = true;
+      const dt = this.scene.game.loop.delta / 1000;
+      // 1回かくと約3.4行上がる（強すぎると、壁のすき間や扉の通路を通り過ぎて岩にぶつかる）
+      let vy = Math.min(this.body.velocity.y + 300 * dt, 100);
+      if (time - this.lastJumpPress < JUMP_BUFFER_MS) {
+        vy = -180;
+        this.lastJumpPress = -9999;
+      }
+      this.setVelocityY(vy);
+      this.setScale(1, 1);
+      return;
+    }
 
     if (inWater) {
       // 土星は水より軽いので、足がほぼ水面に出たまま浮かぶ（重力を切って、水面の高さへ戻す）

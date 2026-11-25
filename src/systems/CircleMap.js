@@ -88,9 +88,23 @@ export function buildCircleMap(planet, stage = null) {
   };
 
   // --- エレベーターの扉：円の左端（中心の少し下）の内壁に通路をあける ---
+  // 天王星（stage.doorSide === 'top'）だけは、画面が90°傾いたあとの縦のステージなので、扉は円のてっぺん。
+  // 真ん中の4列に、上から内側まで縦の穴をあける（プレイヤーはここから落ちて入り、登ってここから出る）
   const floorRow = Math.floor(cy) + 2;
-  for (let r = floorRow - DOOR_ROWS; r < floorRow; r++) {
-    for (let c = 0; c < cols && !interior[idx(c, r)]; c++) set(c, r, T.EMPTY);
+  let topDoor = null;
+  if (stage?.doorSide === 'top') {
+    const c0 = Math.floor(cx) - 2;
+    let interiorTop = 0;
+    for (let c = c0; c < c0 + 4; c++) {
+      let r = 0;
+      for (; r < rows && !interior[idx(c, r)]; r++) set(c, r, T.EMPTY);
+      interiorTop = Math.max(interiorTop, r);
+    }
+    topDoor = { col0: c0, col1: c0 + 3, interiorTop }; // グリッド座標。interiorTop より上が穴
+  } else {
+    for (let r = floorRow - DOOR_ROWS; r < floorRow; r++) {
+      for (let c = 0; c < cols && !interior[idx(c, r)]; c++) set(c, r, T.EMPTY);
+    }
   }
 
   // --- 足場 ---
@@ -161,7 +175,7 @@ export function buildCircleMap(planet, stage = null) {
       for (let c = c0; c < c0 + 4; c++) if (isEmpty(c, row)) set(c, row, T.STONE);
     }
   }
-  for (let c = 0; c <= ledgeEnd; c++) set(c, floorRow, T.METAL);
+  if (!topDoor) for (let c = 0; c <= ledgeEnd; c++) set(c, floorRow, T.METAL); // 扉の前の床（上に扉がある天王星にはない）
 
   // --- 右端の台座（惑星の玉を置く） ---
   // 床の傾きが約1/2の所（重い木星でも段差を登れる）。高さは手前（左）の床から2段。
@@ -197,5 +211,5 @@ export function buildCircleMap(planet, stage = null) {
   const data = new Array(rows);
   for (let r = 0; r < rows; r++) data[r] = Array.from(grid.subarray(r * cols, (r + 1) * cols));
 
-  return { data, cols, rows, cx, cy, R, floorRow, ledgeEnd, pedestal, darkCells, terrainSurface };
+  return { data, cols, rows, cx, cy, R, floorRow, ledgeEnd, pedestal, darkCells, terrainSurface, topDoor };
 }

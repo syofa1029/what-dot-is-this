@@ -76,16 +76,21 @@ export class PlanetStageScene extends Phaser.Scene {
     this.room.bg.destroy();
     this.room.orb?.destroy();
     this.room.features.destroy(this.player);
+    this.room.stub?.forEach((o) => o.destroy());
     this.player.stepProbe = null;
     this.room = null;
+    this.inVertical = false;
   }
 
   buildRoom(planetId) {
     this.destroyRoom();
     const planet = PLANETS[planetId];
     const cm = buildCircleMap(planet, STAGES[planetId] ?? null);
-    const mapX = ELEV.MAP_X;
-    const mapY = -cm.floorRow * TILE; // 扉の床（floorRow の上面）をエレベーターの床 y=0 にそろえる
+    // 天王星のように扉がてっぺんにある縦の部屋（cm.topDoor）は、エレベーターとは離れた所に組む。
+    // 扉をくぐると画面が90°傾く演出のあと、この部屋の穴へ移る（tiltIntoRoom）
+    const vertical = !!cm.topDoor;
+    const mapX = vertical ? ELEV.MAP_X + 3000 : ELEV.MAP_X;
+    const mapY = vertical ? 600 : -cm.floorRow * TILE; // ふつうは扉の床（floorRow の上面）をエレベーターの床 y=0 にそろえる
 
     const bg = this.add
       .circle(mapX + cm.cx * TILE, mapY + cm.cy * TILE, cm.R * TILE, planet.interior)
@@ -135,12 +140,31 @@ export class PlanetStageScene extends Phaser.Scene {
       enterX: mapX + (PAD + 2) * TILE,
       orb,
     };
+    if (vertical) {
+      const holeX = mapX + ((cm.topDoor.col0 + cm.topDoor.col1 + 1) / 2) * TILE;
+      this.room.vertical = true;
+      this.room.mapBounds = { x: mapX, y: mapY, w: cm.cols * TILE, h: cm.rows * TILE };
+      this.room.exitY = mapY + cm.topDoor.interiorTop * TILE; // 足がこれより上（穴の中）に入ったらエレベーターへ戻る
+      this.room.dropPoint = [holeX, mapY + cm.topDoor.interiorTop * TILE + 4]; // 穴のすぐ下から落ちて入る
+      this.room.enterX = Infinity; // 部屋に入ったのは傾いたとき（tiltIntoRoom）
+      // 扉の外の小さな床と壁（傾く前に、扉の外の何もない所へ落ちないように）
+      const floor = this.add.zone(ELEV.MAP_X + 40, 8, 80, 16);
+      const wall = this.add.zone(ELEV.MAP_X + 88, -48, 16, 112);
+      for (const z of [floor, wall]) this.physics.add.existing(z, true);
+      const stubCollider = this.physics.add.collider(this.player, [floor, wall]);
+      this.room.stub = [stubCollider, floor, wall];
+    }
     this.updateBounds();
   }
 
   updateBounds() {
     const cam = this.cameras.main;
-    if (this.room) {
+    if (this.room?.vertical) {
+      // 縦の部屋：部屋の中ではその部屋だけ、エレベーターの中ではエレベーターのまわりだけ
+      const b = this.room.mapBounds;
+      if (this.inVertical) cam.setBounds(b.x, b.y, b.w, b.h);
+      else cam.setBounds(0, -330, 960, 540);
+    } else if (this.room) {
       const b = this.room.bounds;
       const top = Math.min(b.y, -300);
       const bottom = Math.max(b.bottom, 240);
@@ -258,6 +282,64 @@ export class PlanetStageScene extends Phaser.Scene {
     this.player.unlock();
   }
 
+  // 天王星：右の扉をくぐった瞬間「ガン」と画面ごと時計回りに90°傾き、縦向きに組んだ部屋の穴から落ちて入る
+  async tiltIntoRoom() {
+    const room = this.room;
+    const p = this.player;
+    const cam = this.cameras.main;
+    this.busy = true;
+    p.lock();
+    this.flashText('ガン！');
+    cam.shake(380, 0.012);
+    await new Promise((r) => this.tweens.add({ targets: cam, rotation: Math.PI / 2, duration: 520, ease: 'Back.easeOut', onComplete: r }));
+    await this.wait(300);
+    cam.fadeOut(220, 0, 0, 0);
+    await this.wait(240);
+    p.body.reset(...room.dropPoint);
+    p.setVelocity(0, 0);
+    this.inVertical = true;
+    this.updateBounds();
+    cam.setRotation(0);
+    cam.fadeIn(260, 0, 0, 0);
+    if (!room.entered) {
+      room.entered = true;
+      GameState.set({ lastRoom: room.planet.id });
+      this.showBanner(displayRoomName(room.planet.id, GameState.data.phase));
+    }
+    this.busy = false;
+    p.unlock();
+  }
+
+  // 天王星：てっぺんの穴まで登ったら、傾いた画面が戻りながらエレベーターの中へ
+  async tiltBackToElevator() {
+    const p = this.player;
+    const cam = this.cameras.main;
+    this.busy = true;
+    p.lock();
+    cam.fadeOut(200, 0, 0, 0);
+    await this.wait(220);
+    p.body.reset(ELEV.WIDTH - 40, 0);
+    p.setVelocity(0, 0);
+    p.setFlipX(true);
+    this.inVertical = false;
+    this.updateBounds();
+    cam.setRotation(Math.PI / 2);
+    cam.fadeIn(200, 0, 0, 0);
+    cam.shake(300, 0.01);
+    await new Promise((r) => this.tweens.add({ targets: cam, rotation: 0, duration: 520, ease: 'Back.easeOut', onComplete: r }));
+    this.busy = false;
+    p.unlock();
+  }
+
+  flashText(text) {
+    const t = this.add
+      .text(480, 200, text, { fontFamily: FONT, fontSize: '56px', color: '#ffffff', stroke: '#000000', strokeThickness: 6 })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(950);
+    this.tweens.add({ targets: t, scale: { from: 1.4, to: 1 }, alpha: { from: 1, to: 0 }, duration: 900, onComplete: () => t.destroy() });
+  }
+
   // 図を画面の真ん中に出して、キーを押すまで待つ。
   // 'orbit'：土星の砂時計の台座の中の図。真ん中の空白の円を「水 金 地 火 木 土 天 海」が囲む
   // （DESIGN.md「謎解き」の配置のルートの手がかり。惑星の名前そのものではなく1文字ずつ）
@@ -310,7 +392,8 @@ export class PlanetStageScene extends Phaser.Scene {
     p.clearTint();
     p.body.setAllowGravity(true);
     // 触れたチェックポイントがあればそこから、なければ扉の前の床から
-    const [sx, sy] = this.room.features.respawnPoint() ?? [ELEV.MAP_X + 2 * TILE, 0];
+    const start = this.room.vertical ? this.room.dropPoint : [ELEV.MAP_X + 2 * TILE, 0];
+    const [sx, sy] = this.room.features.respawnPoint() ?? start;
     p.body.reset(sx, sy);
     p.setFlipX(false);
     this.room.features.reset();
@@ -357,6 +440,12 @@ export class PlanetStageScene extends Phaser.Scene {
     // 玉に触れたら取る
     if (room?.orb && !this.busy && Phaser.Math.Distance.Between(p.x, p.y - 14, room.orb.x, room.orb.y) < 20) {
       this.pickUpOrb(room);
+    }
+
+    // 縦の部屋（天王星）：扉をくぐったら画面が傾いて部屋へ。部屋のてっぺんの穴まで登ったらエレベーターへ
+    if (room?.vertical && !this.busy) {
+      if (!this.inVertical && this.elevator.isOpen && p.x > ELEV.WIDTH - 12) this.tiltIntoRoom();
+      else if (this.inVertical && p.body.bottom < room.exitY) this.tiltBackToElevator();
     }
 
     // 念のため：ワールドの外に落ちたらエレベーターに戻す

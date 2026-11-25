@@ -24,6 +24,7 @@ export class RoomFeatures {
     this.stage = stage;
     this.layer = layer;
     this.isPaused = isPaused ?? (() => false);
+    this.onMiss = onMiss;
     this.toWorld = (col, row) => [mapX + (PAD + col) * TILE, mapY + (PAD + row) * TILE];
     this.roomStartX = mapX + PAD * TILE; // ここより右にいれば「部屋の中」
     this.objects = [];
@@ -120,6 +121,9 @@ export class RoomFeatures {
     // 上の空洞に見える巨大な輪（土星）
     if (stage?.skyRings) this.objects.push(...drawSkyRings(scene, rcx, rcy));
 
+    // 水の中の部屋（海王星）：泳ぎ・呼吸・空気だまり・黒い渦・海流
+    if (stage?.swim) this.setupSwim(stage, cm, rcx, rcy);
+
     // 大赤斑（木星）
     this.redSpot = stage?.redSpot
       ? { ...stage.redSpot, centerX: (this.toWorld(stage.redSpot.from, 0)[0] + this.toWorld(stage.redSpot.to + 1, 0)[0]) / 2 }
@@ -145,6 +149,8 @@ export class RoomFeatures {
       if (n.kind === 'mirrorNote') this.objects.push(drawMirrorWriting(scene, x, y));
       if (n.kind === 'sealedDoor') this.objects.push(drawSealedDoor(scene, x, y));
       if (n.kind === 'hourglass') this.objects.push(drawHourglass(scene, x, y));
+      if (n.kind === 'telescope') this.objects.push(drawTelescope(scene, x, y));
+      if (n.kind === 'emblem') this.objects.push(drawEmblem(scene, x, y));
       return { ...n, x, y };
     });
 
@@ -202,6 +208,124 @@ export class RoomFeatures {
       const lamp = drawCheckpoint(scene, x, y);
       this.objects.push(lamp.post, lamp.light);
       this.checkpoint = { x, y, lamp, lit: false };
+    }
+  }
+
+  setupSwim(stage, cm, rcx, rcy) {
+    const scene = this.scene;
+    const innerR = (cm.R - 1.5) * TILE;
+    this.swim = { cx: rcx, cy: rcy, r: innerR };
+    // 水（部屋の内側の円）。プレイヤーより手前に半透明で
+    this.objects.push(scene.add.circle(rcx, rcy, innerR, 0x0a3070, 0.42).setDepth(10.5));
+
+    // 空気だまり（泡のドーム）
+    this.airPockets = stage.airPockets.map((a) => {
+      const [x, y] = this.toWorld(a.col, a.row);
+      const r = a.r * TILE;
+      const g = scene.add.graphics().setDepth(10.6);
+      g.fillStyle(0xc8ecff, 0.22).fillCircle(x, y, r);
+      g.lineStyle(2, 0xe8f8ff, 0.7).strokeCircle(x, y, r);
+      g.fillStyle(0xffffff, 0.6).fillCircle(x - r * 0.4, y - r * 0.4, r * 0.15);
+      this.objects.push(g);
+      return { x, y, r };
+    });
+
+    // 黒い渦（大暗斑）：ゆっくり回る渦巻き。真ん中は真っ黒
+    const v = stage.vortex;
+    const [vx, vy] = this.toWorld(v.col, v.row);
+    this.vortex = { x: vx, y: vy, R: v.radius * TILE, core: v.core * TILE, pull: v.pull };
+    const vg = scene.add.graphics({ x: vx, y: vy }).setDepth(10.55);
+    for (let k = 0; k < 4; k++) {
+      vg.lineStyle(3, 0x02040c, 0.55 - k * 0.1);
+      vg.beginPath();
+      for (let t = 0; t < 1; t += 0.02) {
+        const a = k * (Math.PI / 2) + t * Math.PI * 3;
+        const rr = this.vortex.core + t * (this.vortex.R - this.vortex.core);
+        if (t === 0) vg.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        else vg.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      vg.strokePath();
+    }
+    vg.fillStyle(0x000000, 0.95).fillCircle(0, 0, this.vortex.core);
+    this.vortexGfx = vg;
+    this.objects.push(vg);
+
+    // 海流
+    this.current = stage.current;
+    this.bubbles = Array.from({ length: 34 }, () =>
+      scene.add.circle(Math.random() * 960, Math.random() * 540, 1.5 + Math.random() * 2.5, 0xd8f0ff, 1).setScrollFactor(0).setDepth(51).setAlpha(0),
+    );
+    this.objects.push(...this.bubbles);
+
+    // 呼吸ゲージ（画面の左上）
+    this.breathMax = stage.breath;
+    this.breath = this.breathMax;
+    this.breathHud = scene.add.container(24, 24).setScrollFactor(0).setDepth(900).setVisible(false);
+    const label = scene.add.text(0, 0, '息', { fontFamily: 'sans-serif', fontSize: '16px', color: '#e8f8ff' });
+    const frame = scene.add.rectangle(26, 4, 204, 14, 0x000000, 0.6).setOrigin(0).setStrokeStyle(1, 0xe8f8ff);
+    this.breathBar = scene.add.rectangle(28, 6, 200, 10, 0x8ad8ff).setOrigin(0);
+    this.breathHud.add([label, frame, this.breathBar]);
+    this.objects.push(this.breathHud);
+  }
+
+  updateSwim(time, delta, player, paused) {
+    const s = this.swim;
+    const dt = delta / 1000;
+    const pcx = player.body.center.x;
+    const pcy = player.body.center.y;
+    const inWater = Math.hypot(pcx - s.cx, pcy - s.cy) < s.r - 4;
+    player.water = inWater ? { mode: 'swim' } : null;
+
+    // 呼吸：水の中で減り、空気だまりと水の外で戻る。0になったらミス
+    const inAir = !inWater || this.airPockets.some((a) => Math.hypot(pcx - a.x, pcy - a.y) < a.r);
+    if (!paused) {
+      if (inAir) this.breath = Math.min(this.breathMax, this.breath + dt * 25);
+      else this.breath -= dt;
+      if (this.breath <= 0) {
+        this.breath = 0;
+        this.onMiss?.();
+      }
+    }
+    const ratio = this.breath / this.breathMax;
+    this.breathHud.setVisible(inWater || ratio < 1);
+    this.breathBar.width = 200 * ratio;
+    this.breathBar.setFillStyle(ratio < 0.25 ? (Math.floor(time / 200) % 2 ? 0xff5040 : 0xffa080) : 0x8ad8ff);
+
+    // 黒い渦：近いほど強く引き寄せ、真ん中に入ったらミス
+    const v = this.vortex;
+    this.vortexGfx.rotation = -time / 900;
+    const dx = v.x - pcx;
+    const dy = v.y - pcy;
+    const d = Math.hypot(dx, dy);
+    if (inWater && !paused) {
+      if (d < v.core) this.onMiss?.();
+      else if (d < v.R) {
+        const speed = v.pull * (0.4 + 1.6 * (1 - d / v.R));
+        player.x += (dx / d) * speed * dt;
+        player.y += (dy / d) * speed * dt;
+      }
+    }
+
+    // 海流：凪 → 予告（泡が流れる）→ 横へ押し流す。向きは毎回入れ替わる
+    const { calm, warn, flow, speed } = this.current;
+    const period = calm + warn + flow;
+    const elapsed = time - this.startTime;
+    const t = elapsed % period;
+    const dir = Math.floor(elapsed / period) % 2 === 0 ? 1 : -1;
+    const flowing = t >= calm + warn;
+    const warning = t >= calm && !flowing;
+    this.currentPhase = flowing ? 'flow' : warning ? 'warn' : 'calm';
+    this.currentDir = dir;
+    player.windX = inWater && flowing ? dir * speed : 0;
+    const k = flowing ? 1 : warning ? 0.6 : 0;
+    const bspeed = (300 + 500 * k) * dt;
+    for (const b of this.bubbles) {
+      b.x += dir * bspeed * (0.7 + b.radius / 6);
+      b.y -= 20 * dt;
+      if (dir > 0 && b.x > 980) b.x = -20;
+      if (dir < 0 && b.x < -20) b.x = 980;
+      if (b.y < -10) b.y = 550;
+      b.setAlpha(inWater ? k * 0.8 : 0);
     }
   }
 
@@ -329,6 +453,7 @@ export class RoomFeatures {
     for (const m of this.moons) m.update(time, delta, player);
     const inRoom = this.inRoom(player);
     if (this.windZones.length) this.updateWindZones(time, delta, player, inRoom);
+    if (this.swim) this.updateSwim(time, delta, player, this.isPaused());
     if (this.waters.length) {
       const w = this.waters.find((ww) => player.x >= ww.x0 && player.x < ww.x1);
       player.water = w ? { top: w.top } : null;
@@ -416,6 +541,7 @@ export class RoomFeatures {
   reset() {
     this.enemies.forEach((e) => e.reset());
     if (this.mz) this.mz.inside = null;
+    if (this.swim) this.breath = this.breathMax; // 海王星：息は満タンから
   }
 
   // 横風ゾーン：中にいる間だけ横風（強弱がゆっくり変わる突風）。画面に風の筋を流す
@@ -548,6 +674,11 @@ function drawItem(scene, id, x, y) {
     g.fillStyle(0xe8c030).fillCircle(0, 0, 6);
     g.fillStyle(0x6a5010).fillCircle(0, 0, 2);
     g.fillStyle(0xf4f0e0).fillRect(5, 2, 7, 2);
+  } else if (id === 'solarFilter') {
+    // 遮光フィルター：黒いガラスの円板と金の縁
+    g.fillStyle(0xc8a050).fillCircle(0, 0, 7);
+    g.fillStyle(0x0a0a10).fillCircle(0, 0, 5.5);
+    g.fillStyle(0x6a6a90, 0.8).fillRect(-3, -3, 2, 2);
   } else if (id === 'rustyKey') {
     // 錆びた鍵
     g.lineStyle(2, 0x9a5a2a).strokeCircle(-5, 0, 3.5);
@@ -690,6 +821,41 @@ function drawSkyRings(scene, cx, cy) {
     g.strokeEllipse(cx, cy - 560, 4200 + i * 420, 520 + i * 60); // 下の弧が地面の上の空に見える高さ
   }
   return [g];
+}
+
+// 海竜の紋章（海王星の台座の奥）：オリジナルの意匠。三叉の角と珊瑚の冠を持つ竜の頭と、まわりの7つの小さな穴
+function drawEmblem(scene, x, y) {
+  const g = scene.add.graphics({ x, y }).setDepth(-1);
+  g.fillStyle(0x123a5a).fillCircle(0, 0, 26);
+  g.lineStyle(2, 0x6ab8d8).strokeCircle(0, 0, 26);
+  // 竜の頭と体（S字）
+  g.lineStyle(4, 0x8ad0e8);
+  g.beginPath().arc(-4, 6, 10, -0.3, 2.6).strokePath();
+  g.beginPath().arc(4, -4, 8, 3.0, 5.6).strokePath();
+  g.fillStyle(0x8ad0e8).fillCircle(9, -9, 5);
+  g.fillStyle(0x123a5a).fillCircle(11, -10, 1.2); // 目
+  // 三叉の角
+  g.lineStyle(2, 0xe8d8a0).lineBetween(9, -14, 9, -22).lineBetween(5, -13, 3, -20).lineBetween(13, -13, 15, -20);
+  // 珊瑚の冠
+  g.fillStyle(0xe87a6a).fillCircle(4, -16, 1.8).fillCircle(14, -16, 1.8);
+  // 7つの小さな穴（星珠をはめる所）
+  g.fillStyle(0x02060c);
+  for (let i = 0; i < 7; i++) {
+    const a = -Math.PI / 2 + (i - 3) * 0.42 + Math.PI;
+    g.fillCircle(Math.cos(a) * 32, Math.sin(a) * 32, 3);
+  }
+  return g;
+}
+
+// 古い大きな望遠鏡（天王星）。三脚の上の、斜め上を向いた真鍮の筒。y は足元の少し上
+function drawTelescope(scene, x, y) {
+  const g = scene.add.graphics({ x, y }).setDepth(-1);
+  g.lineStyle(2, 0x5a4a30).lineBetween(0, -6, -8, 16).lineBetween(0, -6, 8, 16).lineBetween(0, -6, 0, 16); // 三脚
+  g.fillStyle(0xb88a40);
+  g.fillPoints([{ x: -14, y: 2 }, { x: 16, y: -26 }, { x: 20, y: -21 }, { x: -10, y: 7 }], true); // 筒
+  g.fillStyle(0x8a6a30).fillCircle(18, -24, 4); // 筒の先（覆いが外れている）
+  g.fillStyle(0x1a1a22).fillCircle(18, -24, 2.5);
+  return g;
 }
 
 // 中央の砂時計の台座（土星）。y は台座の中ほど
