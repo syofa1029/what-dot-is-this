@@ -15,6 +15,25 @@ export const STAND_BEAM_Y = FLOOR_Y - 13; // 立っている高さの光線（�
 export const JUMP_BEAM_Y = FLOOR_Y - 64; // ジャンプの高さの光線（地面にいればよけられる）
 const BEAM_HALF = 8; // 光線の当たり判定の太さ（半分）
 
+// ---------- 弾幕（フェーズ3）の数字。あとで調整しやすいよう、ここにまとめる ----------
+// 時間は秒、速さは px/秒、角度はラジアン。火の玉はゆっくり（見てから動いてよけられる速さ）
+export const BARRAGE = {
+  telegraph: 0.4, // 撃つ前に、撃つ目が光る時間（予告）
+  visualR: 8, // 火の玉の見た目の半径
+  hitR: 4, // 当たり判定の半径（見た目の半分。かすっても当たらない）
+  pause: 0.4, // 模様と模様のあいだ
+  // 1. 輪：真ん中の目から、火の玉が輪になって広がる。プレイヤーの方向に1か所すき間
+  ring: { eye: 2, rings: 2, interval: 0.8, count: 56, gap: 4, speed: 140 },
+  // 2. らせん：真ん中の目から、回転しながら撒く。半分のところで1回だけ回転の向きが逆になる
+  spiral: { eye: 2, duration: 1.6, interval: 0.08, arms: 3, turn: 2.8, speed: 150 },
+  // 3. 狙い撃ち：左右の目から、プレイヤーを狙って3連射（左の目のあと、stagger 秒おいて右の目）
+  aimed: { eyes: [0, 4], shots: 3, interval: 0.18, stagger: 0.55, speed: 180 },
+  // 4. 波：画面の左右の端から、上下に揺れながら横に進む火の玉の列。低いところを通るときはジャンプでくぐる
+  //    高さ：baseY ± amp（立っている高さにかかる）。reach：列が消えるまでに進む距離（画面の幅に対する割合）。
+  //    左からの列は 0〜reach、右からの列は (1-reach)〜1 を通るので、どこに立っていても少なくとも1列は通る
+  wave: { perSide: 3, spacing: 52, speed: 180, baseY: FLOOR_Y - 30, amp: 24, freq: 3.2, phaseStep: 0.9, reach: 0.6 },
+};
+
 function add(scene, h) {
   scene.addHazard(h);
   return h;
@@ -343,6 +362,141 @@ export function eyeShot(scene, { x, y, dir, blink = 0.45, fire = 0.3 }) {
     hit: (r) => firing() && r.top < y + BEAM_HALF && r.bottom > y - BEAM_HALF && (dir > 0 ? r.right > x : r.left < x),
     destroy: () => g.destroy(),
   });
+}
+
+// ---------- 弾幕（フェーズ3） ----------
+// 本体の5つの目から火の玉を撃つ。輪 → らせん → 狙い撃ち → 波 の順（数字は上の BARRAGE）。
+// どの模様も、撃つ前に撃つ目が telegraph 秒光る（波は、画面の左右の端も光る）。
+//   eyePos(slot)：目の位置、chargeEye(slot, 秒)：目を光らせる、aimAt()：狙う場所（プレイヤーの体の中心）
+// 火の玉がすべて消えたら終わる（シーンは、それを待ってから次の攻撃へ進む）。duration は撃ち終わるまでの目安（秒）
+export function barrage(scene, { eyePos, chargeEye, aimAt }) {
+  const C = BARRAGE;
+  const T = C.telegraph;
+  const bullets = [];
+  const events = [];
+  const on = (at, fn) => events.push({ at, fn });
+  const shoot = (x, y, angle, speed) => bullets.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed });
+  let edgeWarnUntil = -1;
+  let t = 0;
+  let at = 0;
+
+  // 1. 輪
+  for (let k = 0; k < C.ring.rings; k++) {
+    const t0 = at + k * C.ring.interval;
+    on(t0, () => chargeEye(C.ring.eye, T));
+    on(t0 + T, () => {
+      // 効果音：ぼわっと広がる
+      const o = eyePos(C.ring.eye);
+      const p = aimAt();
+      const step = (Math.PI * 2) / C.ring.count;
+      const offset = (k * step) / 2; // 2つめの輪は半分ずらす
+      const gapIdx = Math.round((Math.atan2(p.y - o.y, p.x - o.x) - offset) / step);
+      const half = Math.floor(C.ring.gap / 2);
+      for (let i = 0; i < C.ring.count; i++) {
+        const d = (((i - gapIdx + half) % C.ring.count) + C.ring.count) % C.ring.count;
+        if (d < C.ring.gap) continue; // すき間（プレイヤーの方向）
+        shoot(o.x, o.y, offset + i * step, C.ring.speed);
+      }
+    });
+  }
+  at += (C.ring.rings - 1) * C.ring.interval + T + C.pause;
+
+  // 2. らせん
+  on(at, () => chargeEye(C.spiral.eye, T));
+  const s0 = at + T;
+  const dur = C.spiral.duration;
+  const spiralAngle = (tt) => (tt < dur / 2 ? C.spiral.turn * tt : C.spiral.turn * (dur - tt)); // 半分で逆回転
+  for (let tt = 0; tt < dur; tt += C.spiral.interval) {
+    on(s0 + tt, () => {
+      // 効果音：しゅるしゅると撒く
+      const o = eyePos(C.spiral.eye);
+      for (let a = 0; a < C.spiral.arms; a++) shoot(o.x, o.y, spiralAngle(tt) + (a * Math.PI * 2) / C.spiral.arms, C.spiral.speed);
+    });
+  }
+  at = s0 + dur + C.pause;
+
+  // 3. 狙い撃ち
+  C.aimed.eyes.forEach((eye, j) => {
+    const t0 = at + j * C.aimed.stagger;
+    on(t0, () => chargeEye(eye, T));
+    for (let s = 0; s < C.aimed.shots; s++) {
+      on(t0 + T + s * C.aimed.interval, () => {
+        // 効果音：ぴゅっ
+        const o = eyePos(eye);
+        const p = aimAt();
+        shoot(o.x, o.y, Math.atan2(p.y - o.y, p.x - o.x), C.aimed.speed);
+      });
+    }
+  });
+  at += (C.aimed.eyes.length - 1) * C.aimed.stagger + T + (C.aimed.shots - 1) * C.aimed.interval + C.pause;
+
+  // 4. 波
+  on(at, () => {
+    chargeEye(0, T);
+    chargeEye(4, T);
+    edgeWarnUntil = at + T;
+  });
+  on(at + T, () => {
+    // 効果音：うねる火の列
+    const Wv = C.wave;
+    for (const from of [-1, 1]) {
+      for (let i = 0; i < Wv.perSide; i++) {
+        bullets.push({
+          x: from < 0 ? -10 - i * Wv.spacing : W + 10 + i * Wv.spacing,
+          y: Wv.baseY,
+          vx: -from * Wv.speed,
+          vy: 0,
+          wave: { t0: at + T, phase: i * Wv.phaseStep + (from > 0 ? Math.PI : 0), limit: from < 0 ? W * Wv.reach : W * (1 - Wv.reach) },
+        });
+      }
+    }
+  });
+  const duration = at + T;
+  events.sort((a, b) => a.at - b.at);
+
+  const g = scene.add.graphics().setDepth(FX_DEPTH + 1);
+  const h = add(scene, {
+    kind: 'barrage',
+    duration,
+    get bullets() {
+      return bullets;
+    },
+    update(dt) {
+      t += dt;
+      while (events.length && events[0].at <= t) events.shift().fn();
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i];
+        b.x += b.vx * dt;
+        if (b.wave) b.y = C.wave.baseY + C.wave.amp * Math.sin(C.wave.freq * (t - b.wave.t0) + b.wave.phase);
+        else b.y += b.vy * dt;
+        const waveEnd = b.wave && (b.vx > 0 ? b.x > b.wave.limit : b.x < b.wave.limit); // 波の列は reach まで進んだら消える
+        const gone = waveEnd || (b.vx <= 0 && b.x < -80) || (b.vx >= 0 && b.x > W + 80) || (b.vy <= 0 && b.y < -40) || b.y > FLOOR_Y - 2;
+        if (gone) {
+          if (b.y > FLOOR_Y - 2 && Math.random() < 0.3) sparks(scene, b.x, FLOOR_Y - 4);
+          bullets.splice(i, 1);
+        }
+      }
+      g.clear();
+      // 波の予告：画面の左右の端が、列の通る高さで光る
+      if (t < edgeWarnUntil) {
+        const a = 0.5 + 0.4 * Math.sin(t * 40);
+        const y0 = C.wave.baseY - C.wave.amp - 12;
+        const hgt = C.wave.amp * 2 + 24;
+        g.fillStyle(0xffc060, a).fillRect(0, y0, 10, hgt).fillRect(W - 10, y0, 10, hgt);
+      }
+      for (const b of bullets) {
+        // 波の列は、消える手前で薄くなる（ここで消えると分かるように）
+        const fade = b.wave ? Phaser.Math.Clamp(Math.abs(b.wave.limit - b.x) / 60, 0.25, 1) : 1;
+        g.fillStyle(0xff6a20, 0.4 * fade).fillCircle(b.x, b.y, C.visualR);
+        g.fillStyle(0xffa040, 0.95 * fade).fillCircle(b.x, b.y, C.visualR * 0.7);
+        g.fillStyle(0xfff0c0, fade).fillCircle(b.x, b.y, C.visualR * 0.4);
+      }
+      return events.length > 0 || bullets.length > 0;
+    },
+    hit: (r) => bullets.some((b) => Phaser.Geom.Intersects.CircleToRectangle(new Phaser.Geom.Circle(b.x, b.y, C.hitR), r)),
+    destroy: () => g.destroy(),
+  });
+  return h;
 }
 
 // ---------- フレアの雨（フェーズ3） ----------

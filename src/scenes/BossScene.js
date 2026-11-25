@@ -270,6 +270,8 @@ export class BossScene extends Phaser.Scene {
       const dir = Math.sign(p.x - (c.x + e.x));
       const blinking = this.phase === 3 && i === this.realSlot && now < this.blinkUntil;
       if (e.state === 'hidden') return;
+      // 弾幕を撃つ前の予告：撃つ目が光る
+      if ((this.eyeCharge?.[i] ?? 0) > now) g.fillStyle(0xfff0a0, 0.45 + 0.35 * Math.sin(now / 30)).fillCircle(0, 0, 32 * s);
       if (e.state === 'out') {
         g.fillStyle(0x000000).fillEllipse(0, 0, 44 * s, 22 * s);
         g.lineStyle(2, 0xff6a20, 0.6).strokeEllipse(0, 0, 44 * s, 22 * s);
@@ -349,6 +351,7 @@ export class BossScene extends Phaser.Scene {
     this.saidFake = false;
     this.stopDrips();
     this.realSlot = null;
+    this.eyeCharge = {}; // 弾幕の予告で光っている目（slot → 光り終わる時刻）
     this.ended = false;
     this.busy = true;
     this.clearHazards();
@@ -487,7 +490,7 @@ export class BossScene extends Phaser.Scene {
     return this.eyesDown(gen, { eyeTime: P2_EYE_TIME });
   }
 
-  // フェーズ3：（暗闇）光線＋燃える叩きつけを同時に → フレアの雨 → なぞる光線＋燃える叩きつけを同時に → 5つの目が降りてくる
+  // フェーズ3：（暗闇）光線＋燃える叩きつけを同時に → フレアの雨 → 弾幕 → なぞる光線＋燃える叩きつけを同時に → 5つの目が降りてくる
   async set3(gen) {
     const p = this.player;
     const w = (ms) => this.w(gen, ms);
@@ -510,6 +513,15 @@ export class BossScene extends Phaser.Scene {
       if (!(await w(1100))) return false;
     }
     if (!(await w(1300))) return false;
+
+    // 弾幕（約8秒）：本体の5つの目から、輪 → らせん → 狙い撃ち → 波（数字は BossAttacks.js の BARRAGE）
+    const bar = A.barrage(this, {
+      eyePos: (slot) => this.eyePos(slot),
+      chargeEye: (slot, sec) => (this.eyeCharge[slot] = this.time.now + sec * 1000),
+      aimAt: () => ({ x: p.x, y: p.y - 13 }),
+    });
+    while (this.hazards.includes(bar)) if (!(await w(100))) return false; // 火の玉がすべて消えるまで
+    if (!(await w(300))) return false;
 
     // 床をなぞる光線と、燃える叩きつけ
     A.sweep(this, { source: () => this.eyePos(2) });
