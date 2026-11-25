@@ -11,6 +11,7 @@ import { drawOrb } from '../systems/Orbs.js';
 import { RoomFeatures } from '../objects/RoomFeatures.js';
 import { Sound } from '../systems/Sound.js';
 import { Music } from '../systems/Music.js';
+import { hitStop, sparkle } from '../systems/Feel.js';
 
 const SHAKE_MS = 2000;
 
@@ -266,6 +267,7 @@ export class PlanetStageScene extends Phaser.Scene {
     this.tweens.killTweensOf(orb);
     room.features.onOrbTaken();
     Sound.play('pickup');
+    sparkle(this, orb.x, orb.y);
     this.tweens.add({ targets: orb, y: orb.y - 24, alpha: 0, scale: 1.6, duration: 500, onComplete: () => orb.destroy() });
     await this.dialog.message(`${displayOrbName(id, GameState.data.phase)}を手に入れた。\n${displayHubName(GameState.data.phase)}の石碑に、これがはまりそうな穴があった。`);
     this.busy = false;
@@ -430,6 +432,7 @@ export class PlanetStageScene extends Phaser.Scene {
     p.body.setVelocity(0, 0);
     p.body.setAllowGravity(false);
     p.setTint(0x5a1010);
+    hitStop(this, 110); // ミス：短く画面が止まってから暗転
     this.cameras.main.flash(220, 170, 30, 20);
     this.cameras.main.shake(260, 0.008);
     Sound.play('miss');
@@ -459,6 +462,7 @@ export class PlanetStageScene extends Phaser.Scene {
 
   // ---------- 毎フレーム ----------
   update(time, delta) {
+    if (this.__hitStop) return; // ヒットストップ中は、すべて止める
     const p = this.player;
     p.update(time);
     const room = this.room;

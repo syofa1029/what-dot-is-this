@@ -6,6 +6,7 @@ import { Player } from '../objects/Player.js';
 import { ensureIntroTextures } from '../objects/BossIntro.js';
 import * as A from '../objects/BossAttacks.js';
 import { Music } from '../systems/Music.js';
+import { hitStop, shockRing } from '../systems/Feel.js';
 
 // ボス戦（DESIGN.md「ボス戦」、boss-phases.md）。赤い部屋で、3つのフェーズのあとピンチ（大技）。
 // 登場ムービーで割れた画面の奥の「赤い炎の空間」がそのまま戦いの場になる。画面1枚ぶんで、カメラは動かない。
@@ -1183,6 +1184,7 @@ export class BossScene extends Phaser.Scene {
     p.body.setVelocity(0, 0);
     p.body.setAllowGravity(false);
     p.setTint(0x5a1010);
+    hitStop(this, 110); // ミス：短く画面が止まってから暗転
     // 効果音：やられた音
     Sound.play('miss');
     this.cameras.main.flash(160, 170, 30, 20);
@@ -1208,6 +1210,7 @@ export class BossScene extends Phaser.Scene {
 
   // ---------- 毎フレーム ----------
   update(time, delta) {
+    if (this.__hitStop) return; // ヒットストップ中は、すべて止める
     const p = this.player;
     p.update(time);
     const dt = Math.min(delta, 50) / 1000;
@@ -1249,6 +1252,9 @@ export class BossScene extends Phaser.Scene {
       }
       if (dx < EYE_R + 8 && p.body.bottom >= top - 6 && p.body.bottom <= e.y + 2) {
         p.body.setVelocityY(-380);
+        // 踏んだ瞬間：ほんの一瞬だけ時間を止め、踏んだ場所から輪の衝撃波
+        hitStop(this, 65);
+        shockRing(this, e.x, top, { radius: e.real ? 80 : 50 });
         if (e.real) {
           e.stompable = false;
           e.open = 0;

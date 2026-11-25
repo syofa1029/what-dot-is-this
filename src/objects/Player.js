@@ -1,9 +1,13 @@
 import Phaser from 'phaser';
 import { BASE_GRAVITY, WALK_SPEED, JUMP_VELOCITY } from '../config/planets.js';
 import { Sound } from '../systems/Sound.js';
+import { dust } from '../systems/Feel.js';
 
 const MAX_FALL = 620; // 16px タイルをすり抜けない上限
 const COYOTE_MS = 90;
+const SQUASH_MS = 120; // 着地でつぶれて戻るまで
+const BODY_W = 12; // 当たり判定（見た目が伸び縮みしても変えない）
+const BODY_H = 26;
 const JUMP_BUFFER_MS = 110;
 
 export class Player extends Phaser.Physics.Arcade.Sprite {
@@ -118,8 +122,28 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   // 着地（効果音。手ざわりの演出は onLand を広げて足す）
-  onLand() {
+  onLand(speed) {
     Sound.play('land');
+    dust(this.scene, this.x, this.body.bottom, { count: speed > 400 ? 8 : 5 });
+    this.squashUntil = this.scene.time.now + SQUASH_MS;
+  }
+
+  // 見た目の伸び縮み。Arcade の当たり判定は見た目の大きさに合わせて変わるので、
+  // 当たり判定の大きさ（12×26）と足の位置が変わらないよう、元の大きさとずれ（offset）を逆に直す
+  applyScale(sx, sy) {
+    if (this.scaleX === sx && this.scaleY === sy) return;
+    this.setScale(sx, sy);
+    const b = this.body;
+    b.sourceWidth = BODY_W / sx;
+    b.sourceHeight = BODY_H / sy;
+    b.offset.set(this.width / 2 - BODY_W / 2 / sx, this.height - BODY_H / sy);
+    b.width = BODY_W;
+    b.height = BODY_H;
+    b.halfWidth = BODY_W / 2;
+    b.halfHeight = BODY_H / 2;
+    b._sx = sx;
+    b._sy = sy;
+    b.updateCenter();
   }
 
   get onGround() {
@@ -189,7 +213,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         this.lastJumpPress = -9999;
       }
       this.setVelocityY(vy);
-      this.setScale(1, 1);
+      this.applyScale(1, 1);
       return;
     }
 
@@ -205,11 +229,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         this.body.setAllowGravity(true);
         this.setVelocityY(JUMP_VELOCITY * 0.75);
         Sound.play('jump');
+      dust(this.scene, this.x, this.body.bottom, { count: 4 });
+        dust(this.scene, this.x, this.body.bottom, { count: 4 });
         this.lastJumpPress = -9999;
         this.jumpCut = true; // 水からのジャンプは高さ固定
         this.waterIgnoreUntil = time + 300;
       }
-      this.setScale(1, 1);
+      this.applyScale(1, 1);
       return;
     }
     if (this.wasInWater) {
@@ -248,6 +274,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (this.gliding) this.setVelocityY(60);
 
     // 歩きの揺れ（仮のアニメーション）
-    this.setScale(1, this.onGround && dir !== 0 ? 1 + Math.sin(time / 45) * 0.04 : 1);
+    // 着地の瞬間は少しつぶれて戻る（squash：残り時間）。歩きの揺れと合わせる
+    let sx = 1;
+    let sy = this.onGround && dir !== 0 ? 1 + Math.sin(time / 45) * 0.04 : 1;
+    if (this.squashUntil > time) {
+      const k = (this.squashUntil - time) / SQUASH_MS;
+      sx = 1 + 0.16 * k;
+      sy *= 1 - 0.2 * k;
+    }
+    this.applyScale(sx, sy);
   }
 }
