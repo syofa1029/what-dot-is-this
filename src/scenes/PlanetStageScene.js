@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { FONT, PLANETS, TILE, roomAt } from '../config/planets.js';
+import { FONT, PLANETS, TILE, displayOrbName, displayRoomName, roomAt } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 import { Dialog } from '../systems/Dialog.js';
 import { buildCircleMap, PAD } from '../systems/CircleMap.js';
@@ -213,7 +213,7 @@ export class PlanetStageScene extends Phaser.Scene {
     GameState.set({ orbs: { ...GameState.data.orbs, [id]: 'carried' } });
     this.tweens.killTweensOf(orb);
     this.tweens.add({ targets: orb, y: orb.y - 24, alpha: 0, scale: 1.6, duration: 500, onComplete: () => orb.destroy() });
-    await this.dialog.message(`${room.planet.name}の玉を手に入れた。\n太陽の部屋の石碑に、これがはまりそうな穴があった。`);
+    await this.dialog.message(`${displayOrbName(id, GameState.data.phase)}を手に入れた。\n太陽の部屋の石碑に、これがはまりそうな穴があった。`);
     this.busy = false;
     this.player.unlock();
   }
@@ -238,7 +238,7 @@ export class PlanetStageScene extends Phaser.Scene {
       // 惑星の部屋に入った
       room.entered = true;
       GameState.set({ lastRoom: room.planet.id });
-      this.showBanner(`${room.planet.name}の部屋`);
+      this.showBanner(displayRoomName(room.planet.id, GameState.data.phase));
     }
 
     // 玉に触れたら取る

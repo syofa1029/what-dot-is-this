@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { FONT, PLANETS, PLANET_ORDER, offsetOf } from '../config/planets.js';
+import { FONT, PLANETS, PLANET_ORDER, displayOrbName, offsetOf } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 import { Dialog } from '../systems/Dialog.js';
 import { Player } from '../objects/Player.js';
@@ -250,8 +250,8 @@ export class SunHubScene extends Phaser.Scene {
         this.cameras.main.shake(120, 0.003);
       }
       const placed = PLANET_ORDER.filter((id) => GameState.data.orbs[id] === 'placed').length;
-      const names = carried.map((id) => PLANETS[id].name).join('・');
-      await this.dialog.message(`${names}の玉が、穴に吸い込まれた。（${placed} / 8）`);
+      const names = carried.map((id) => displayOrbName(id, GameState.data.phase)).join('・');
+      await this.dialog.message(`${names}が、穴に吸い込まれた。（${placed} / 8）`);
       if (placed === 8) {
         // 8個そろった後の「ここは何点？」は次の段階で実装する
         await this.dialog.message('8つの穴がすべて埋まった。……石碑が、かすかに震えている。');
