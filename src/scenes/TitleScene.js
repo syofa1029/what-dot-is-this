@@ -55,7 +55,10 @@ export class TitleScene extends Phaser.Scene {
         this.input.keyboard.removeAllListeners('keydown');
         this.options[this.index].action();
         this.cameras.main.fadeOut(500, 0, 0, 0);
-        this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('SunHub', { from: 'title' }));
+        // ボス戦の途中でやめた場合は、第1段階の最初から
+        this.cameras.main.once('camerafadeoutcomplete', () =>
+          GameState.data.phase === 'boss' ? this.scene.start('Boss', { from: 'title' }) : this.scene.start('SunHub', { from: 'title' }),
+        );
       }
     });
   }

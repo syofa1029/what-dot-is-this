@@ -38,7 +38,7 @@ export class BossMovie {
     this.timers = new Set();
     this.tweens = new Set();
     this.objects = [];
-    ensureTextures(scene);
+    ensureIntroTextures(scene);
   }
 
   // ---------- スキップできる待ち時間とトゥイーン ----------
@@ -490,7 +490,8 @@ function makeSkipHint(game) {
 }
 
 // ---------- テクスチャ（最初の1回だけ作る） ----------
-function ensureTextures(scene) {
+// ボス戦（BossScene）の背景にも使う
+export function ensureIntroTextures(scene) {
   if (scene.textures.exists('intro-disk')) return;
   // 白い円（色は setTint で付ける）
   const d = scene.textures.createCanvas('intro-disk', 512, 512);

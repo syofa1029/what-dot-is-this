@@ -476,7 +476,10 @@ export class SunHubScene extends Phaser.Scene {
       openEye: (t, dir) => this.drawEye(t, dir),
       hideWorld: () => this.darkRT.setVisible(false),
     });
-    this.riddle.stopForBoss({ quiet: true });
+    // 8. 破片が落ちきったら、そのまま炎の空間でボス戦（第1段階）へ。ここからはタイトルの「つづきから」もボス戦から
+    GameState.set({ phase: 'boss' });
+    const cam = this.cameras.main;
+    this.scene.start('Boss', { from: 'intro', px: this.player.x - cam.scrollX });
   }
 
   // ---------- デバッグ（src/debug/Debug.js から。npm run dev で ?debug のときだけ使われる） ----------
