@@ -1,9 +1,12 @@
 import Phaser from 'phaser';
 
-// ボス戦の攻撃（boss-phases.md / DESIGN.md「ボス戦」）。
+// ボス戦の攻撃（DESIGN.md「ボス戦」）。
 // どの攻撃も「危険物（hazard）」で、BossScene が毎フレーム update(dt) を呼び、プレイヤーの当たり判定を hit(rect) で聞く。
 //   update(dt) が false を返したら消える。ミスしたときはシーンが destroy() してまとめて消す。
+//   predict(rect, d)：d 秒後に rect に当たるか（まだ出ていない攻撃は考えない）。人が予告を見てよけるのと同じ情報で、
+//   テスト用のプレイヤー役（自動でよけるボット）が「よけられるか」を確かめるのに使う。ゲームの流れには使わない。
 // 時間はすべて update の dt で進める（タイマーやトゥイーンを使わないので、ミスで消したあとに続きが動くことがない）。
+// 位置は「出てからの時間」の式で決める（予測と実際がずれないように）。
 // どの攻撃にも予告をつける（最低0.3秒。速い攻撃ほど予告を目立たせる）。
 // 深さ FX_DEPTH 以上に描くので、フェーズ3の暗闇（深さ20）の中でも予告・炎・光線は見える。
 
@@ -15,33 +18,80 @@ export const STAND_BEAM_Y = FLOOR_Y - 13; // 立っている高さの光線（�
 export const JUMP_BEAM_Y = FLOOR_Y - 64; // ジャンプの高さの光線（地面にいればよけられる）
 const BEAM_HALF = 8; // 光線の当たり判定の太さ（半分）
 
-// ---------- 弾幕（フェーズ3）の数字。あとで調整しやすいよう、ここにまとめる ----------
-// 時間は秒、速さは px/秒、角度はラジアン。火の玉はゆっくり（見てから動いてよけられる速さ）
-export const BARRAGE = {
+// ---------- フェーズ3の火の玉（弾幕・狙い撃ち）の数字。セットごと（1〜3セット目）に調整できる ----------
+// 時間は秒、速さは px/秒（最大 MAX_BULLET_SPEED）、角度はラジアン。火の玉はゆっくり（見てから動いてよけられる速さ）
+export const MAX_BULLET_SPEED = 220;
+export const BULLET = {
   telegraph: 0.4, // 撃つ前に、撃つ目が光る時間（予告）
   visualR: 8, // 火の玉の見た目の半径
   hitR: 4, // 当たり判定の半径（見た目の半分。かすっても当たらない）
-  pause: 0.4, // 模様と模様のあいだ
-  // 1. 輪：真ん中の目から、火の玉が輪になって広がる。プレイヤーの方向に1か所すき間
-  ring: { eye: 2, rings: 2, interval: 0.8, count: 56, gap: 4, speed: 140 },
-  // 2. らせん：真ん中の目から、回転しながら撒く。半分のところで1回だけ回転の向きが逆になる
-  spiral: { eye: 2, duration: 1.6, interval: 0.08, arms: 3, turn: 2.8, speed: 150 },
-  // 3. 狙い撃ち：左右の目から、プレイヤーを狙って3連射（左の目のあと、stagger 秒おいて右の目）
-  aimed: { eyes: [0, 4], shots: 3, interval: 0.18, stagger: 0.55, speed: 180 },
-  // 4. 波：画面の左右の端から、上下に揺れながら横に進む火の玉の列。低いところを通るときはジャンプでくぐる
-  //    高さ：baseY ± amp（立っている高さにかかる）。reach：列が消えるまでに進む距離（画面の幅に対する割合）。
-  //    左からの列は 0〜reach、右からの列は (1-reach)〜1 を通るので、どこに立っていても少なくとも1列は通る
-  wave: { perSide: 3, spacing: 52, speed: 180, baseY: FLOOR_Y - 30, amp: 24, freq: 3.2, phaseStep: 0.9, reach: 0.6 },
 };
+// 弾幕（フレアの雨のあと）。輪 → らせん → 狙い撃ち → 波（→ 3セット目は最後に一斉射撃）
+//   speedMul：このセットの火の玉の速さの倍率、pause：模様と模様のあいだ
+//   ring：eyes の目から同時に輪を撃つ（rings 回、interval 秒おき）。count 個の輪に gap 個ぶんのすき間。
+//         すき間は1つめの目がプレイヤーの方向、2つめ以降の目は gapShift px ずつ横にずらした方向（それぞれ別の方向）
+//   spiral：sources の目から回転しながら撒く（dir：回転の向き、arms：何方向）。半分のところで1回だけ向きが逆になる
+//   aimed：eyes の目から、プレイヤーを狙って shots 連射（左の目のあと stagger 秒おいて右の目）。fan 方向の扇形（真ん中が狙い）
+//   wave：画面の左右の端から、上下に揺れながら横に進む火の玉の列。rows の段（baseY ± amp）。
+//         左からの列は画面の左 reach、右からの列は右 reach を通って消える（どこに立っていても少なくとも1列は通る）
+//   finale：最後に eyes の目すべてから輪を同時に撃つ（すき間はどの輪もプレイヤーの方向。立ち止まればくぐれる道が必ずある）
+const LOW_ROW = { baseY: FLOOR_Y - 30, amp: 24, phase: 0 }; // 立っている高さにかかる段（低いところはジャンプでくぐる）
+const HIGH_ROW = { baseY: FLOOR_Y - 92, amp: 24, phase: Math.PI }; // 上の段（下の段と逆に揺れる。小さく跳べばあいだを通れる）
+const SET2_BARRAGE = {
+  speedMul: 1.1,
+  pause: 0.4,
+  ring: { eyes: [1, 3], rings: 2, interval: 1.0, count: 48, gap: 3, speed: 140, gapShift: 150 },
+  spiral: { sources: [{ eye: 2, dir: 1, arms: 3 }, { eye: 0, dir: -1, arms: 2 }, { eye: 4, dir: -1, arms: 2 }], duration: 1.6, interval: 0.11, turn: 2.6, speed: 145 },
+  aimed: { eyes: [0, 4], shots: 4, interval: 0.24, stagger: 0.6, speed: 160, fan: 3, fanAngle: 0.3 },
+  wave: { rows: [LOW_ROW, HIGH_ROW], perSide: 3, spacing: 60, speed: 165, freq: 3.0, phaseStep: 0.9, reach: 0.6 },
+  finale: null,
+};
+export const BARRAGE_SETS = [
+  // 1セット目
+  {
+    speedMul: 1,
+    pause: 0.4,
+    ring: { eyes: [2], rings: 3, interval: 0.8, count: 56, gap: 3, speed: 140, gapShift: 0 },
+    spiral: { sources: [{ eye: 2, dir: 1, arms: 4 }], duration: 1.6, interval: 0.08, turn: 2.8, speed: 150 },
+    aimed: { eyes: [0, 4], shots: 5, interval: 0.18, stagger: 0.55, speed: 180, fan: 1, fanAngle: 0 },
+    wave: { rows: [LOW_ROW], perSide: 3, spacing: 52, speed: 180, freq: 3.2, phaseStep: 0.9, reach: 0.6 },
+    finale: null,
+  },
+  // 2セット目（1回踏まれた後）
+  SET2_BARRAGE,
+  // 3セット目（2回踏まれた後）：2セット目を速さ1.2倍・模様のあいだを半分にして休みなく。最後に5つの目から一斉射撃
+  {
+    ...SET2_BARRAGE,
+    speedMul: 1.2,
+    pause: 0.2,
+    finale: { eyes: [0, 1, 2, 3, 4], count: 32, gap: 4, speed: 140 },
+  },
+];
+// フレアの雨のあとの後半で、床をなぞる光線・燃える叩きつけに重ねる、左右の目からの狙い撃ち（3連射）
+export const P3_VOLLEY = { eyes: [0, 4], shots: 3, interval: 0.18, stagger: 0.35, speed: 170 };
 
 function add(scene, h) {
-  scene.addHazard(h);
-  return h;
+  let t = 0;
+  const hz = {
+    ...h,
+    get t() {
+      return t;
+    },
+    update(dt) {
+      t += dt;
+      return h.step(t, dt);
+    },
+    hit: (r) => h.hitAt(r, t),
+    predict: (r, d) => h.hitAt(r, t + d),
+  };
+  if (h.extra) Object.defineProperties(hz, Object.getOwnPropertyDescriptors(h.extra()));
+  scene.addHazard(hz);
+  return hz;
 }
 
 // ---------- 触手の叩きつけ ----------
 // style 'shadow'（フェーズ1）：落ちる場所に影が広がる。'fire'（フェーズ2・3）：炎をまとい、落ちる場所の地面が赤く光る。
-// burn：落ちた場所のまわりが燃え続ける
+// burnLife：落ちた場所のまわりが燃え続ける秒数
 export function slam(scene, x, { preview = 0.8, stay = 0.45, style = 'shadow', burnLife = 0 } = {}) {
   x = Phaser.Math.Clamp(x, 30, W - 30);
   const g = scene.add.graphics().setDepth(FX_DEPTH);
@@ -49,43 +99,41 @@ export function slam(scene, x, { preview = 0.8, stay = 0.45, style = 'shadow', b
   const top = -10;
   const DROP = 0.15;
   const BACK = 0.38;
-  let t = 0;
-  let tipY = top;
-  let impacted = false;
+  const END = preview + DROP + stay + BACK;
   const fire = style === 'fire';
+  let impacted = false;
+  const tip = (tt) => {
+    const t1 = tt - preview;
+    if (t1 < 0) return top;
+    if (t1 < DROP) return top + (FLOOR_Y + 4 - top) * (t1 / DROP) ** 2;
+    if (t1 < DROP + stay) return FLOOR_Y + 4;
+    if (t1 < DROP + stay + BACK) return FLOOR_Y + 4 - (FLOOR_Y + 4 - top) * Phaser.Math.Easing.Sine.In((t1 - DROP - stay) / BACK);
+    return top;
+  };
   return add(scene, {
     kind: 'slam',
-    update(dt) {
-      t += dt;
+    step(t) {
       const k = Math.min(1, t / preview);
       warn.clear();
       if (t < preview + DROP) {
         if (fire) {
-          // 落ちる場所の地面が赤く光る（点滅しながら強くなる）
           const fl = 0.7 + 0.3 * Math.sin(t * 45);
           warn.fillStyle(0xff3010, 0.12 + 0.18 * k).fillRect(x - 26, 0, 52, FLOOR_Y);
           warn.fillStyle(0xff6030, (0.3 + 0.5 * k) * fl).fillEllipse(x, FLOOR_Y, 100, 26);
           warn.fillStyle(0xffd080, (0.5 + 0.5 * k) * fl).fillRect(x - 32, FLOOR_Y - 2, 64, 4);
         } else {
-          // 影（濃く、ふちを赤く）
           warn.fillStyle(0x000000, 0.35 + 0.6 * k).fillEllipse(x, FLOOR_Y + 1, 32 + 52 * k, 9 + 9 * k);
           warn.lineStyle(2, 0xff3a14, 0.3 + 0.6 * k).strokeEllipse(x, FLOOR_Y + 1, 32 + 52 * k, 9 + 9 * k);
         }
       }
-      const t1 = t - preview;
-      if (t1 < 0) tipY = top;
-      else if (t1 < DROP) tipY = top + (FLOOR_Y + 4 - top) * (t1 / DROP) ** 2;
-      else if (t1 < DROP + stay) {
-        tipY = FLOOR_Y + 4;
-        if (!impacted) {
-          impacted = true;
-          // 効果音：床に叩きつける「ドン」
-          scene.cameras.main.shake(140, 0.006);
-          if (burnLife) burn(scene, x, 56, burnLife);
-        }
-      } else if (t1 < DROP + stay + BACK) tipY = FLOOR_Y + 4 - (FLOOR_Y + 4 - top) * Phaser.Math.Easing.Sine.In((t1 - DROP - stay) / BACK);
-      else return false;
-
+      if (t >= preview + DROP && !impacted) {
+        impacted = true;
+        // 効果音：床に叩きつける「ドン」
+        scene.cameras.main.shake(140, 0.006);
+        if (burnLife) burn(scene, x, 56, burnLife);
+      }
+      if (t >= END) return false;
+      const tipY = tip(t);
       g.clear();
       if (tipY <= top) return true;
       const wob = Math.sin(scene.time.now / 60) * 2;
@@ -95,7 +143,6 @@ export function slam(scene, x, { preview = 0.8, stay = 0.45, style = 'shadow', b
       g.fillStyle(rim, 0.85).fillCircle(x, tipY - 14, 22);
       g.fillStyle(0x0a0304).fillCircle(x, tipY - 14, 14);
       if (fire) {
-        // まとった炎
         for (let yy = top + 10; yy < tipY - 20; yy += 18) {
           const s = 6 + Math.random() * 8;
           g.fillStyle(0xffd060, 0.8).fillTriangle(x - 22, yy, x - 22, yy + 12, x - 22 - s, yy + 4);
@@ -104,7 +151,12 @@ export function slam(scene, x, { preview = 0.8, stay = 0.45, style = 'shadow', b
       }
       return true;
     },
-    hit: (r) => t >= preview && r.right > x - 18 && r.left < x + 18 && r.top < tipY,
+    hitAt(r, tt) {
+      if (tt >= preview && tt < END && r.right > x - 18 && r.left < x + 18 && r.top < tip(tt)) return true;
+      // 予測用：落ちたあとに燃える床（実際の燃える床は、落ちた瞬間に別の危険物として出る）
+      const b0 = preview + DROP;
+      return burnLife > 0 && tt >= b0 && tt < b0 + burnLife - 0.2 && burnHit(r, x, 56);
+    },
     destroy() {
       g.destroy();
       warn.destroy();
@@ -114,13 +166,12 @@ export function slam(scene, x, { preview = 0.8, stay = 0.45, style = 'shadow', b
 
 // ---------- 燃える床 ----------
 // 幅 w の床が life 秒燃え続ける。最後の0.4秒で炎が小さくなり、消える0.2秒前から触れても大丈夫
+const burnHit = (r, x, w) => r.bottom > FLOOR_Y - 12 && r.right > x - w / 2 + 3 && r.left < x + w / 2 - 3;
 export function burn(scene, x, w, life) {
   const g = scene.add.graphics().setDepth(FX_DEPTH);
-  let t = 0;
   return add(scene, {
     kind: 'burn',
-    update(dt) {
-      t += dt;
+    step(t) {
       if (t >= life) return false;
       const fade = Math.min(1, (life - t) / 0.4, t / 0.08);
       g.clear();
@@ -132,7 +183,7 @@ export function burn(scene, x, w, life) {
       }
       return true;
     },
-    hit: (r) => t < life - 0.2 && r.bottom > FLOOR_Y - 12 && r.right > x - w / 2 + 3 && r.left < x + w / 2 - 3,
+    hitAt: (r, tt) => tt < life - 0.2 && burnHit(r, x, w),
     destroy: () => g.destroy(),
   });
 }
@@ -143,20 +194,17 @@ export function flare(scene, from, tx) {
   tx = Phaser.Math.Clamp(tx, 20, W - 20);
   const T = 1.35;
   const grav = 520;
-  let x = from.x;
-  let y = from.y;
-  const vx = (tx - x) / T;
-  let vy = (FLOOR_Y - 6 - y - 0.5 * grav * T * T) / T;
-  let t = 0;
+  const x0 = from.x;
+  const y0 = from.y;
+  const vx = (tx - x0) / T;
+  const vy0 = (FLOOR_Y - 6 - y0 - 0.5 * grav * T * T) / T;
+  const pos = (tt) => ({ x: x0 + vx * tt, y: y0 + vy0 * tt + 0.5 * grav * tt * tt });
   // 効果音：ぼっ、と火の玉を吐く音
   const g = scene.add.graphics().setDepth(FX_DEPTH);
   return add(scene, {
     kind: 'flare',
-    update(dt) {
-      t += dt;
-      vy += grav * dt;
-      x += vx * dt;
-      y += vy * dt;
+    step(t) {
+      const { x, y } = pos(t);
       if (y >= FLOOR_Y - 6) {
         // 効果音：床で弾ける「じゅっ」
         sparks(scene, x, FLOOR_Y - 4);
@@ -164,16 +212,17 @@ export function flare(scene, from, tx) {
       }
       const k = Math.min(1, t / T);
       g.clear();
-      // 落ちる場所
       g.fillStyle(0xff8030, 0.15 + 0.35 * k).fillEllipse(tx, FLOOR_Y, 24 + 30 * k, 8 + 6 * k);
       g.lineStyle(2, 0xffe0a0, 0.3 + 0.6 * k).strokeEllipse(tx, FLOOR_Y, 24 + 30 * k, 8 + 6 * k);
-      // 弾（先端を明るく）
       g.fillStyle(0xffa040, 0.35).fillCircle(x, y, 14);
       g.fillStyle(0xff7020).fillCircle(x, y, 8);
       g.fillStyle(0xfff4d0).fillCircle(x, y, 5);
       return true;
     },
-    hit: (r) => Phaser.Geom.Intersects.CircleToRectangle(new Phaser.Geom.Circle(x, y, 6), r),
+    hitAt(r, tt) {
+      const { x, y } = pos(tt);
+      return y < FLOOR_Y - 6 && Phaser.Geom.Intersects.CircleToRectangle(new Phaser.Geom.Circle(x, y, 6), r);
+    },
     destroy: () => g.destroy(),
   });
 }
@@ -181,23 +230,21 @@ export function flare(scene, from, tx) {
 // ---------- 床を這う黒い影（フェーズ1） ----------
 export function crawler(scene, dir, speed) {
   const WARN = 0.6;
-  let x = dir > 0 ? -40 : W + 40;
-  let t = 0;
+  const startX = dir > 0 ? -40 : W + 40;
+  const xAt = (tt) => startX + dir * speed * Math.max(0, tt - WARN);
   const g = scene.add.graphics().setDepth(FX_DEPTH);
   // 効果音：ずずず、と床を這う音
   return add(scene, {
     kind: 'crawler',
-    update(dt) {
-      t += dt;
+    step(t) {
       g.clear();
       if (t < WARN) {
-        // 予告：出てくる側の床のふちが黒くにじむ
         const a = Math.sin((t / WARN) * Math.PI);
         g.fillStyle(0x000000, 0.8 * a).fillEllipse(dir > 0 ? 0 : W, FLOOR_Y, 70, 18);
         g.lineStyle(2, 0xff3a14, 0.7 * a).strokeEllipse(dir > 0 ? 0 : W, FLOOR_Y, 70, 18);
         return true;
       }
-      x += dir * speed * dt;
+      const x = xAt(t);
       g.fillStyle(0x000000, 0.9).fillEllipse(x, FLOOR_Y - 6, 48, 14);
       for (let k = 0; k < 4; k++) {
         const tx = x - dir * (10 + k * 7);
@@ -205,7 +252,10 @@ export function crawler(scene, dir, speed) {
       }
       return !((dir > 0 && x > W + 50) || (dir < 0 && x < -50));
     },
-    hit: (r) => t >= WARN && r.right > x - 20 && r.left < x + 20 && r.bottom > FLOOR_Y - 14,
+    hitAt(r, tt) {
+      const x = xAt(tt);
+      return tt >= WARN && r.right > x - 20 && r.left < x + 20 && r.bottom > FLOOR_Y - 14;
+    },
     destroy: () => g.destroy(),
   });
 }
@@ -214,6 +264,7 @@ export function crawler(scene, dir, speed) {
 // 目が茎の先について画面の端（side：-1 左 / 1 右）まで伸び、高さ y で横一直線に撃つ。
 //   0.45秒 伸びる → 0.6秒 細い照準線 → 0.4秒 照準線が赤く点滅 → 0.35秒 太い光線 → 0.4秒 戻る
 // root()：茎の根元（本体の上の位置）を返す関数
+export const HBEAM_FIRE_AT = 0.45 + 0.6 + 0.4; // 出てから撃つまで（秒）
 export function hbeam(scene, { y, side, root }) {
   const ex = side < 0 ? 22 : W - 22;
   const T_GO = 0.45;
@@ -221,27 +272,24 @@ export function hbeam(scene, { y, side, root }) {
   const T_BLINK = 0.4;
   const T_FIRE = 0.35;
   const T_BACK = 0.4;
-  let t = 0;
+  const END = T_GO + T_AIM + T_BLINK + T_FIRE + T_BACK;
   const stalk = scene.add.graphics().setDepth(FX_DEPTH);
   const g = scene.add.graphics().setDepth(FX_DEPTH + 1);
-  const dir = -side; // 撃つ向き
-  const firing = () => t >= T_GO + T_AIM + T_BLINK && t < T_GO + T_AIM + T_BLINK + T_FIRE;
+  const dir = -side;
+  const firing = (tt) => tt >= HBEAM_FIRE_AT && tt < HBEAM_FIRE_AT + T_FIRE;
   return add(scene, {
     kind: 'hbeam',
-    update(dt) {
-      t += dt;
-      const end = T_GO + T_AIM + T_BLINK + T_FIRE + T_BACK;
-      if (t >= end) return false;
+    step(t) {
+      if (t >= END) return false;
       const r0 = root();
       let k;
       if (t < T_GO) k = Phaser.Math.Easing.Sine.Out(t / T_GO);
-      else if (t < end - T_BACK) k = 1;
-      else k = 1 - Phaser.Math.Easing.Sine.In((t - (end - T_BACK)) / T_BACK);
+      else if (t < END - T_BACK) k = 1;
+      else k = 1 - Phaser.Math.Easing.Sine.In((t - (END - T_BACK)) / T_BACK);
       const eyeX = r0.x + (ex - r0.x) * k;
       const eyeY = r0.y + (y - r0.y) * k;
       drawStalk(stalk, r0.x, r0.y, eyeX, eyeY, scene.time.now);
       g.clear();
-      g.setPosition(0, 0);
       const x0 = eyeX + dir * 16;
       const x1 = dir > 0 ? W : 0;
       const ta = t - T_GO;
@@ -251,7 +299,7 @@ export function hbeam(scene, { y, side, root }) {
       } else if (ta >= T_AIM && ta < T_AIM + T_BLINK) {
         if (Math.floor(ta / 0.07) % 2 === 0) g.lineStyle(3, 0xff1a10, 0.95).lineBetween(x0, y, x1, y);
         g.fillStyle(0xff3020, 0.5).fillCircle(eyeX, eyeY, 26);
-      } else if (firing()) {
+      } else if (firing(t)) {
         // 効果音：光線「ビーッ」
         g.fillStyle(0xff5020, 0.45).fillRect(Math.min(x0, x1), y - 12, Math.abs(x1 - x0), 24);
         g.fillStyle(0xfff0e0, 1).fillRect(Math.min(x0, x1), y - 5, Math.abs(x1 - x0), 10);
@@ -259,7 +307,7 @@ export function hbeam(scene, { y, side, root }) {
       drawEyeAt(g, eyeX, eyeY, 0.9, dir, true);
       return true;
     },
-    hit: (r) => firing() && r.top < y + BEAM_HALF && r.bottom > y - BEAM_HALF,
+    hitAt: (r, tt) => firing(tt) && r.top < y + BEAM_HALF && r.bottom > y - BEAM_HALF,
     destroy() {
       stalk.destroy();
       g.destroy();
@@ -274,64 +322,69 @@ export function hbeam(scene, { y, side, root }) {
 export function sweep(scene, { source, speed = 165, length = 360, trailLife = 3.0 }) {
   const T_AIM = 0.9;
   const T_BLINK = 0.4;
+  const T_FIRE = T_AIM + T_BLINK;
   const p = scene.player;
-  let t = 0;
   let ax = p.x;
-  let fx = 0;
+  let locked = false;
+  let fx0 = 0;
   let dir = 1;
   let endX = 0;
   let lastTrail = 0;
-  let state = 'aim';
   const g = scene.add.graphics().setDepth(FX_DEPTH + 1);
-  const lines = () => {
+  const span = () => Math.abs(endX - fx0) / speed; // 走る時間
+  const fxAt = (tt) => fx0 + dir * speed * Phaser.Math.Clamp(tt - T_FIRE, 0, span());
+  const lines = (fx) => {
     const s = source();
     return [-5, 0, 5].map((o) => new Phaser.Geom.Line(s.x + o, s.y, fx + o, FLOOR_Y));
   };
   return add(scene, {
     kind: 'sweep',
-    update(dt) {
-      t += dt;
+    step(t, dt) {
       const s = source();
       g.clear();
-      if (state === 'aim') {
+      if (t < T_AIM) {
         ax += (p.x - ax) * Math.min(1, dt * 5);
         g.lineStyle(1, 0xff8080, 0.6).lineBetween(s.x, s.y, ax, FLOOR_Y);
         g.fillStyle(0xff3020, 0.35).fillCircle(s.x, s.y, 20);
-        if (t >= T_AIM) {
-          state = 'blink';
-          dir = p.x < W / 2 ? 1 : -1; // 広い側へ走る
-          fx = Phaser.Math.Clamp(p.x - dir * 70, 20, W - 20);
-          endX = Phaser.Math.Clamp(fx + dir * length, 20, W - 20);
-          lastTrail = fx;
-        }
-      } else if (state === 'blink') {
-        if (Math.floor((t - T_AIM) / 0.07) % 2 === 0) g.lineStyle(3, 0xff1a10, 0.95).lineBetween(s.x, s.y, fx, FLOOR_Y);
-        g.fillStyle(0xff3020, 0.55).fillCircle(s.x, s.y, 24);
-        g.fillStyle(0xffd080, 0.8).fillEllipse(fx, FLOOR_Y, 40, 10);
-        if (t >= T_AIM + T_BLINK) {
-          state = 'fire';
-          burn(scene, fx, 44, trailLife);
-        }
-      } else if (state === 'fire') {
-        // 効果音：光線が床を焼きながら走る「ジジジジ」
-        fx += dir * speed * dt;
-        if ((dir > 0 && fx >= endX) || (dir < 0 && fx <= endX)) {
-          fx = endX;
-          state = 'done';
-        }
-        if (Math.abs(fx - lastTrail) >= 40) {
-          lastTrail = fx;
-          burn(scene, fx, 44, trailLife);
-        }
-        g.lineStyle(16, 0xff5020, 0.45).lineBetween(s.x, s.y, fx, FLOOR_Y);
-        g.lineStyle(6, 0xfff0e0, 1).lineBetween(s.x, s.y, fx, FLOOR_Y);
-        g.fillStyle(0xfff0c0, 0.9).fillCircle(fx, FLOOR_Y - 2, 10);
-      } else {
-        return false;
+        return true;
       }
+      if (!locked) {
+        locked = true;
+        dir = p.x < W / 2 ? 1 : -1; // 広い側へ走る
+        fx0 = Phaser.Math.Clamp(p.x - dir * 70, 20, W - 20);
+        endX = Phaser.Math.Clamp(fx0 + dir * length, 20, W - 20);
+        lastTrail = fx0;
+      }
+      if (t < T_FIRE) {
+        if (Math.floor((t - T_AIM) / 0.07) % 2 === 0) g.lineStyle(3, 0xff1a10, 0.95).lineBetween(s.x, s.y, fx0, FLOOR_Y);
+        g.fillStyle(0xff3020, 0.55).fillCircle(s.x, s.y, 24);
+        g.fillStyle(0xffd080, 0.8).fillEllipse(fx0, FLOOR_Y, 40, 10);
+        return true;
+      }
+      if (t - dt < T_FIRE) burn(scene, fx0, 44, trailLife);
+      if (t >= T_FIRE + span() + 0.05) return false;
+      // 効果音：光線が床を焼きながら走る「ジジジジ」
+      const fx = fxAt(t);
+      if (Math.abs(fx - lastTrail) >= 40) {
+        lastTrail = fx;
+        burn(scene, fx, 44, trailLife);
+      }
+      g.lineStyle(16, 0xff5020, 0.45).lineBetween(s.x, s.y, fx, FLOOR_Y);
+      g.lineStyle(6, 0xfff0e0, 1).lineBetween(s.x, s.y, fx, FLOOR_Y);
+      g.fillStyle(0xfff0c0, 0.9).fillCircle(fx, FLOOR_Y - 2, 10);
       return true;
     },
-    hit: (r) => state === 'fire' && lines().some((l) => Phaser.Geom.Intersects.LineToRectangle(l, r)),
+    hitAt(r, tt) {
+      if (!locked) return false; // 照準中は、どこを撃つかまだ決まっていない
+      if (tt >= T_FIRE && tt < T_FIRE + span() + 0.05 && lines(fxAt(tt)).some((l) => Phaser.Geom.Intersects.LineToRectangle(l, r))) return true;
+      // 予測用：光線が通ったあとの燃える床（場所 u は、光線が着いた時刻から trailLife 秒燃える）
+      if (tt < T_FIRE || r.bottom <= FLOOR_Y - 12) return false;
+      const lo = Math.max(Math.min(fx0, fxAt(tt)), r.left - 22 + 3);
+      const hi = Math.min(Math.max(fx0, fxAt(tt)), r.right + 22 - 3);
+      if (lo > hi) return false;
+      const tc = (u) => T_FIRE + Math.abs(u - fx0) / speed; // u が燃え始めた時刻
+      return tt >= Math.min(tc(lo), tc(hi)) && tt < Math.max(tc(lo), tc(hi)) + trailLife - 0.2;
+    },
     destroy: () => g.destroy(),
   });
 }
@@ -341,12 +394,10 @@ export function sweep(scene, { source, speed = 165, length = 360, trailLife = 3.
 export function eyeShot(scene, { x, y, dir, blink = 0.45, fire = 0.3 }) {
   const g = scene.add.graphics().setDepth(FX_DEPTH + 1);
   const x1 = dir > 0 ? W : 0;
-  let t = 0;
-  const firing = () => t >= blink && t < blink + fire;
+  const firing = (tt) => tt >= blink && tt < blink + fire;
   return add(scene, {
     kind: 'eyeShot',
-    update(dt) {
-      t += dt;
+    step(t) {
       if (t >= blink + fire) return false;
       g.clear();
       if (t < blink) {
@@ -359,148 +410,235 @@ export function eyeShot(scene, { x, y, dir, blink = 0.45, fire = 0.3 }) {
       }
       return true;
     },
-    hit: (r) => firing() && r.top < y + BEAM_HALF && r.bottom > y - BEAM_HALF && (dir > 0 ? r.right > x : r.left < x),
+    hitAt: (r, tt) => firing(tt) && r.top < y + BEAM_HALF && r.bottom > y - BEAM_HALF && (dir > 0 ? r.right > x : r.left < x),
     destroy: () => g.destroy(),
   });
 }
 
-// ---------- 弾幕（フェーズ3） ----------
-// 本体の5つの目から火の玉を撃つ。輪 → らせん → 狙い撃ち → 波 の順（数字は上の BARRAGE）。
-// どの模様も、撃つ前に撃つ目が telegraph 秒光る（波は、画面の左右の端も光る）。
-//   eyePos(slot)：目の位置、chargeEye(slot, 秒)：目を光らせる、aimAt()：狙う場所（プレイヤーの体の中心）
-// 火の玉がすべて消えたら終わる（シーンは、それを待ってから次の攻撃へ進む）。duration は撃ち終わるまでの目安（秒）
-export function barrage(scene, { eyePos, chargeEye, aimAt }) {
-  const C = BARRAGE;
-  const T = C.telegraph;
+// ---------- 火の玉の群れ（弾幕・狙い撃ち） ----------
+// 予定（at 秒に fn）を順に実行して火の玉を出す。火の玉がすべて消え、予定も残っていなければ終わる。
+//   火の玉：{ ts（出た時刻）, x0, y0, vx, vy } はまっすぐ進む。wave があれば、横に進みながら baseY ± amp で上下に揺れる
+function bulletField(scene, kind, build) {
+  const C = BULLET;
   const bullets = [];
   const events = [];
-  const on = (at, fn) => events.push({ at, fn });
-  const shoot = (x, y, angle, speed) => bullets.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed });
-  let edgeWarnUntil = -1;
-  let t = 0;
-  let at = 0;
-
-  // 1. 輪
-  for (let k = 0; k < C.ring.rings; k++) {
-    const t0 = at + k * C.ring.interval;
-    on(t0, () => chargeEye(C.ring.eye, T));
-    on(t0 + T, () => {
-      // 効果音：ぼわっと広がる
-      const o = eyePos(C.ring.eye);
-      const p = aimAt();
-      const step = (Math.PI * 2) / C.ring.count;
-      const offset = (k * step) / 2; // 2つめの輪は半分ずらす
-      const gapIdx = Math.round((Math.atan2(p.y - o.y, p.x - o.x) - offset) / step);
-      const half = Math.floor(C.ring.gap / 2);
-      for (let i = 0; i < C.ring.count; i++) {
-        const d = (((i - gapIdx + half) % C.ring.count) + C.ring.count) % C.ring.count;
-        if (d < C.ring.gap) continue; // すき間（プレイヤーの方向）
-        shoot(o.x, o.y, offset + i * step, C.ring.speed);
-      }
-    });
-  }
-  at += (C.ring.rings - 1) * C.ring.interval + T + C.pause;
-
-  // 2. らせん
-  on(at, () => chargeEye(C.spiral.eye, T));
-  const s0 = at + T;
-  const dur = C.spiral.duration;
-  const spiralAngle = (tt) => (tt < dur / 2 ? C.spiral.turn * tt : C.spiral.turn * (dur - tt)); // 半分で逆回転
-  for (let tt = 0; tt < dur; tt += C.spiral.interval) {
-    on(s0 + tt, () => {
-      // 効果音：しゅるしゅると撒く
-      const o = eyePos(C.spiral.eye);
-      for (let a = 0; a < C.spiral.arms; a++) shoot(o.x, o.y, spiralAngle(tt) + (a * Math.PI * 2) / C.spiral.arms, C.spiral.speed);
-    });
-  }
-  at = s0 + dur + C.pause;
-
-  // 3. 狙い撃ち
-  C.aimed.eyes.forEach((eye, j) => {
-    const t0 = at + j * C.aimed.stagger;
-    on(t0, () => chargeEye(eye, T));
-    for (let s = 0; s < C.aimed.shots; s++) {
-      on(t0 + T + s * C.aimed.interval, () => {
-        // 効果音：ぴゅっ
-        const o = eyePos(eye);
-        const p = aimAt();
-        shoot(o.x, o.y, Math.atan2(p.y - o.y, p.x - o.x), C.aimed.speed);
-      });
-    }
-  });
-  at += (C.aimed.eyes.length - 1) * C.aimed.stagger + T + (C.aimed.shots - 1) * C.aimed.interval + C.pause;
-
-  // 4. 波
-  on(at, () => {
-    chargeEye(0, T);
-    chargeEye(4, T);
-    edgeWarnUntil = at + T;
-  });
-  on(at + T, () => {
-    // 効果音：うねる火の列
-    const Wv = C.wave;
-    for (const from of [-1, 1]) {
-      for (let i = 0; i < Wv.perSide; i++) {
-        bullets.push({
-          x: from < 0 ? -10 - i * Wv.spacing : W + 10 + i * Wv.spacing,
-          y: Wv.baseY,
-          vx: -from * Wv.speed,
-          vy: 0,
-          wave: { t0: at + T, phase: i * Wv.phaseStep + (from > 0 ? Math.PI : 0), limit: from < 0 ? W * Wv.reach : W * (1 - Wv.reach) },
-        });
-      }
-    }
-  });
-  const duration = at + T;
-  events.sort((a, b) => a.at - b.at);
-
-  const g = scene.add.graphics().setDepth(FX_DEPTH + 1);
-  const h = add(scene, {
-    kind: 'barrage',
-    duration,
-    get bullets() {
-      return bullets;
+  let edgeWarn = null; // 波の予告 { until, y0, h }
+  let now = 0;
+  const api = {
+    on: (at, fn) => events.push({ at, fn }),
+    shoot: (x, y, angle, speed) => {
+      const v = Math.min(speed, MAX_BULLET_SPEED);
+      bullets.push({ ts: now, x0: x, y0: y, vx: Math.cos(angle) * v, vy: Math.sin(angle) * v });
     },
-    update(dt) {
-      t += dt;
+    shootWave: (b) => bullets.push({ ...b, ts: now, vx: Math.sign(b.vx) * Math.min(Math.abs(b.vx), MAX_BULLET_SPEED) }),
+    edgeWarn: (until, y0, h) => (edgeWarn = { until, y0, h }),
+  };
+  const duration = build(api);
+  events.sort((a, b) => a.at - b.at);
+  const pos = (b, tt) => {
+    const d = tt - b.ts;
+    if (b.wave) return { x: b.x0 + b.vx * d, y: b.wave.baseY + b.wave.amp * Math.sin(b.wave.freq * d + b.wave.phase) };
+    return { x: b.x0 + b.vx * d, y: b.y0 + b.vy * d };
+  };
+  const gone = (b, q) => {
+    if (b.wave) return b.vx > 0 ? q.x > b.wave.limit : q.x < b.wave.limit; // 波の列は reach まで進んだら消える
+    return (b.vx <= 0 && q.x < -80) || (b.vx >= 0 && q.x > W + 80) || (b.vy <= 0 && q.y < -40) || q.y > FLOOR_Y - 2;
+  };
+  const g = scene.add.graphics().setDepth(FX_DEPTH + 1);
+  return add(scene, {
+    kind,
+    extra: () => ({
+      duration,
+      get bullets() {
+        return bullets;
+      },
+    }),
+    step(t) {
+      now = t;
       while (events.length && events[0].at <= t) events.shift().fn();
+      g.clear();
+      if (edgeWarn && t < edgeWarn.until) {
+        const a = 0.5 + 0.4 * Math.sin(t * 40);
+        g.fillStyle(0xffc060, a).fillRect(0, edgeWarn.y0, 10, edgeWarn.h).fillRect(W - 10, edgeWarn.y0, 10, edgeWarn.h);
+      }
       for (let i = bullets.length - 1; i >= 0; i--) {
         const b = bullets[i];
-        b.x += b.vx * dt;
-        if (b.wave) b.y = C.wave.baseY + C.wave.amp * Math.sin(C.wave.freq * (t - b.wave.t0) + b.wave.phase);
-        else b.y += b.vy * dt;
-        const waveEnd = b.wave && (b.vx > 0 ? b.x > b.wave.limit : b.x < b.wave.limit); // 波の列は reach まで進んだら消える
-        const gone = waveEnd || (b.vx <= 0 && b.x < -80) || (b.vx >= 0 && b.x > W + 80) || (b.vy <= 0 && b.y < -40) || b.y > FLOOR_Y - 2;
-        if (gone) {
-          if (b.y > FLOOR_Y - 2 && Math.random() < 0.3) sparks(scene, b.x, FLOOR_Y - 4);
+        const q = pos(b, t);
+        if (gone(b, q)) {
+          if (q.y > FLOOR_Y - 2 && Math.random() < 0.3) sparks(scene, q.x, FLOOR_Y - 4);
           bullets.splice(i, 1);
+          continue;
         }
-      }
-      g.clear();
-      // 波の予告：画面の左右の端が、列の通る高さで光る
-      if (t < edgeWarnUntil) {
-        const a = 0.5 + 0.4 * Math.sin(t * 40);
-        const y0 = C.wave.baseY - C.wave.amp - 12;
-        const hgt = C.wave.amp * 2 + 24;
-        g.fillStyle(0xffc060, a).fillRect(0, y0, 10, hgt).fillRect(W - 10, y0, 10, hgt);
-      }
-      for (const b of bullets) {
         // 波の列は、消える手前で薄くなる（ここで消えると分かるように）
-        const fade = b.wave ? Phaser.Math.Clamp(Math.abs(b.wave.limit - b.x) / 60, 0.25, 1) : 1;
-        g.fillStyle(0xff6a20, 0.4 * fade).fillCircle(b.x, b.y, C.visualR);
-        g.fillStyle(0xffa040, 0.95 * fade).fillCircle(b.x, b.y, C.visualR * 0.7);
-        g.fillStyle(0xfff0c0, fade).fillCircle(b.x, b.y, C.visualR * 0.4);
+        const fade = b.wave ? Phaser.Math.Clamp(Math.abs(b.wave.limit - q.x) / 60, 0.25, 1) : 1;
+        g.fillStyle(0xff6a20, 0.4 * fade).fillCircle(q.x, q.y, C.visualR);
+        g.fillStyle(0xffa040, 0.95 * fade).fillCircle(q.x, q.y, C.visualR * 0.7);
+        g.fillStyle(0xfff0c0, fade).fillCircle(q.x, q.y, C.visualR * 0.4);
       }
       return events.length > 0 || bullets.length > 0;
     },
-    hit: (r) => bullets.some((b) => Phaser.Geom.Intersects.CircleToRectangle(new Phaser.Geom.Circle(b.x, b.y, C.hitR), r)),
+    hitAt(r, tt) {
+      const cx = r.x + r.width / 2;
+      const cy = r.y + r.height / 2;
+      for (const b of bullets) {
+        const q = pos(b, tt);
+        if (Math.abs(q.x - cx) > 30 || Math.abs(q.y - cy) > 30) continue;
+        if (!gone(b, q) && Phaser.Geom.Intersects.CircleToRectangle(new Phaser.Geom.Circle(q.x, q.y, C.hitR), r)) return true;
+      }
+      return false;
+    },
     destroy: () => g.destroy(),
   });
-  return h;
+}
+
+// 輪：o から count 個の輪。すき間（gap 個ぶん）の中心を gapAngle の方向にする
+function ringShots(api, o, { count, gap, speed }, gapAngle, offset = 0) {
+  const step = (Math.PI * 2) / count;
+  const gapIdx = Math.round((gapAngle - offset) / step);
+  const half = Math.floor(gap / 2);
+  for (let i = 0; i < count; i++) {
+    const d = (((i - gapIdx + half) % count) + count) % count;
+    if (d < gap) continue;
+    api.shoot(o.x, o.y, offset + i * step, speed);
+  }
+}
+
+// 狙い撃ち：eyes の目から順に（stagger 秒おき）shots 連射。fan > 1 なら扇形（真ん中がプレイヤー狙い）。最後に撃つ時刻を返す
+function aimedShots(api, A, at, { chargeEye, eyePos, aimAngle }) {
+  const T = BULLET.telegraph;
+  let last = at;
+  A.eyes.forEach((eye, j) => {
+    const t0 = at + j * A.stagger;
+    api.on(t0, () => chargeEye(eye, T));
+    for (let s = 0; s < A.shots; s++) {
+      const ts = t0 + T + s * A.interval;
+      last = Math.max(last, ts);
+      api.on(ts, () => {
+        // 効果音：ぴゅっ
+        const o = eyePos(eye);
+        const a0 = aimAngle(o);
+        const fan = A.fan ?? 1;
+        for (let f = 0; f < fan; f++) api.shoot(o.x, o.y, a0 + (f - (fan - 1) / 2) * (A.fanAngle ?? 0), A.speed);
+      });
+    }
+  });
+  return last;
+}
+
+// ---------- 弾幕（フェーズ3） ----------
+// 本体の5つの目から火の玉を撃つ。輪 → らせん → 狙い撃ち → 波（→ 一斉射撃）の順（数字は上の BARRAGE_SETS）。
+// どの模様も、撃つ前に撃つ目が telegraph 秒光る（波は、画面の左右の端も光る）。
+//   set：0〜2（何セット目か）、eyePos(slot)：目の位置、chargeEye(slot, 秒)：目を光らせる、aimAt()：狙う場所（プレイヤーの体の中心）
+// 火の玉がすべて消えたら終わる（シーンは、それを待ってから次の攻撃へ進む）
+export function barrage(scene, { set, eyePos, chargeEye, aimAt }) {
+  const S = BARRAGE_SETS[Math.min(set, BARRAGE_SETS.length - 1)];
+  const T = BULLET.telegraph;
+  const sp = (v) => v * S.speedMul;
+  const aimAngle = (o, dx = 0) => {
+    const p = aimAt();
+    return Math.atan2(p.y - o.y, p.x + dx - o.x);
+  };
+  return bulletField(scene, 'barrage', (api) => {
+    let at = 0;
+
+    // 1. 輪（2つ以上の目なら同時に。すき間はそれぞれ別の方向）
+    const R = S.ring;
+    for (let k = 0; k < R.rings; k++) {
+      const t0 = at + k * R.interval;
+      api.on(t0, () => R.eyes.forEach((e) => chargeEye(e, T)));
+      api.on(t0 + T, () => {
+        // 効果音：ぼわっと広がる
+        const toCenter = aimAt().x < W / 2 ? 1 : -1;
+        R.eyes.forEach((e, j) => {
+          const o = eyePos(e);
+          const offset = ((k + j) * ((Math.PI * 2) / R.count)) / 2;
+          ringShots(api, o, { ...R, speed: sp(R.speed) }, aimAngle(o, j * R.gapShift * toCenter), offset);
+        });
+      });
+    }
+    at += (R.rings - 1) * R.interval + T + S.pause;
+
+    // 2. らせん（目ごとに回転の向きを決める。半分のところで1回だけ逆になる）
+    const P = S.spiral;
+    api.on(at, () => P.sources.forEach((s) => chargeEye(s.eye, T)));
+    const s0 = at + T;
+    const turnAt = (tt) => (tt < P.duration / 2 ? P.turn * tt : P.turn * (P.duration - tt));
+    for (let tt = 0; tt < P.duration; tt += P.interval) {
+      api.on(s0 + tt, () => {
+        // 効果音：しゅるしゅると撒く
+        for (const s of P.sources) {
+          const o = eyePos(s.eye);
+          for (let a = 0; a < s.arms; a++) api.shoot(o.x, o.y, s.dir * turnAt(tt) + (a * Math.PI * 2) / s.arms, sp(P.speed));
+        }
+      });
+    }
+    at = s0 + P.duration + S.pause;
+
+    // 3. 狙い撃ち（扇形のときは、真ん中がプレイヤー狙い）
+    at = aimedShots(api, { ...S.aimed, speed: sp(S.aimed.speed) }, at, { chargeEye, eyePos, aimAngle }) + S.pause;
+
+    // 4. 波（段ごとに、上下に揺れながら横に進む火の玉の列）
+    const Wv = S.wave;
+    const yTop = Math.min(...Wv.rows.map((r) => r.baseY - r.amp)) - 12;
+    const yBot = Math.max(...Wv.rows.map((r) => r.baseY + r.amp)) + 12;
+    const wAt = at;
+    api.on(wAt, () => {
+      chargeEye(0, T);
+      chargeEye(4, T);
+      api.edgeWarn(wAt + T, yTop, yBot - yTop);
+    });
+    api.on(wAt + T, () => {
+      // 効果音：うねる火の列
+      for (const from of [-1, 1]) {
+        for (const row of Wv.rows) {
+          for (let i = 0; i < Wv.perSide; i++) {
+            api.shootWave({
+              x0: from < 0 ? -10 - i * Wv.spacing : W + 10 + i * Wv.spacing,
+              y0: row.baseY,
+              vx: -from * sp(Wv.speed),
+              wave: {
+                baseY: row.baseY,
+                amp: row.amp,
+                freq: Wv.freq * S.speedMul,
+                phase: row.phase + i * Wv.phaseStep + (from > 0 ? Math.PI : 0),
+                limit: from < 0 ? W * Wv.reach : W * (1 - Wv.reach),
+              },
+            });
+          }
+        }
+      }
+    });
+    at = wAt + T;
+
+    // 5. とどめの一斉射撃（3セット目）：5つの目すべてから輪を同時に。すき間はどの輪もプレイヤーの方向
+    if (S.finale) {
+      const F = S.finale;
+      const t0 = at + (Wv.reach * W + (Wv.perSide - 1) * Wv.spacing) / sp(Wv.speed) + S.pause; // 波の列が通り過ぎてから
+      api.on(t0, () => F.eyes.forEach((e) => chargeEye(e, T)));
+      api.on(t0 + T, () => {
+        // 効果音：轟音の一斉射撃
+        for (const e of F.eyes) {
+          const o = eyePos(e);
+          ringShots(api, o, { ...F, speed: sp(F.speed) }, aimAngle(o));
+        }
+      });
+      at = t0 + T;
+    }
+    return at;
+  });
+}
+
+// 左右の目からの狙い撃ち（フェーズ3の後半で、床をなぞる光線・燃える叩きつけに重ねる）
+export function volley(scene, { speedMul = 1, eyePos, chargeEye, aimAt }) {
+  const aimAngle = (o) => {
+    const p = aimAt();
+    return Math.atan2(p.y - o.y, p.x - o.x);
+  };
+  return bulletField(scene, 'volley', (api) => aimedShots(api, { ...P3_VOLLEY, speed: P3_VOLLEY.speed * speedMul }, 0, { chargeEye, eyePos, aimAngle }));
 }
 
 // ---------- フレアの雨（フェーズ3） ----------
-// 上から小さなフレア弾が横一列に降る。すき間は1マス分だけ。予告：降る直前に、天井側に点が並ぶ（すき間のところだけ点がない）
+// 上から小さなフレア弾が横一列に降る。すき間は1つだけ。予告：降る直前に、天井側に点が並ぶ（すき間のところだけ点がない）
 export function flareRain(scene, gapC, { preview = 0.8, speed = 420 } = {}) {
   // すき間：プレイヤーの中心がすき間の中心から左右 SAFE_HALF 以内なら当たらない。
   // 当たり判定の四角は幅8（中心から左右4）なので、当たらない幅の半分は SAFE_HALF + 4。
@@ -512,13 +650,11 @@ export function flareRain(scene, gapC, { preview = 0.8, speed = 420 } = {}) {
   const xs = [];
   for (let x = gapC + GAP_HALF + R; x < W + R; x += TILE) xs.push(x);
   for (let x = gapC - GAP_HALF - R; x > -R; x -= TILE) xs.push(x);
-  let t = 0;
-  let y = -8;
+  const yAt = (tt) => -8 + speed * (tt - preview);
   const g = scene.add.graphics().setDepth(FX_DEPTH + 3);
   return add(scene, {
     kind: 'rain',
-    update(dt) {
-      t += dt;
+    step(t) {
       g.clear();
       if (t < preview) {
         const k = t / preview;
@@ -533,7 +669,7 @@ export function flareRain(scene, gapC, { preview = 0.8, speed = 420 } = {}) {
         return true;
       }
       // 効果音：ざあっと降る火の雨
-      y += speed * dt;
+      const y = yAt(t);
       if (y > FLOOR_Y - 4) return false;
       for (const x of xs) {
         g.fillStyle(0xff7020, 0.9).fillCircle(x, y, R);
@@ -541,7 +677,10 @@ export function flareRain(scene, gapC, { preview = 0.8, speed = 420 } = {}) {
       }
       return true;
     },
-    hit: (r) => t >= preview && r.top < y + R && r.bottom > y - R && !(r.left >= gapC - GAP_HALF && r.right <= gapC + GAP_HALF),
+    hitAt(r, tt) {
+      const y = yAt(tt);
+      return tt >= preview && y <= FLOOR_Y - 4 && r.top < y + R && r.bottom > y - R && !(r.left >= gapC - GAP_HALF && r.right <= gapC + GAP_HALF);
+    },
     destroy: () => g.destroy(),
   });
 }
@@ -558,14 +697,14 @@ export function eyeBurst(scene, x, y) {
   }
 }
 
-function shard(scene, x, y, vx, vy) {
+function shard(scene, x0, y0, vx, vy0) {
+  const G = 700;
+  const pos = (tt) => ({ x: x0 + vx * tt, y: y0 + vy0 * tt + 0.5 * G * tt * tt });
   const g = scene.add.graphics().setDepth(FX_DEPTH + 1);
   return add(scene, {
     kind: 'shard',
-    update(dt) {
-      vy += 700 * dt;
-      x += vx * dt;
-      y += vy * dt;
+    step(t) {
+      const { x, y } = pos(t);
       if (y > FLOOR_Y - 3) {
         sparks(scene, x, FLOOR_Y - 3);
         return false;
@@ -575,24 +714,25 @@ function shard(scene, x, y, vx, vy) {
       g.fillStyle(0xffe0a0).fillCircle(x, y, 4.5);
       return true;
     },
-    hit: (r) => Phaser.Geom.Intersects.CircleToRectangle(new Phaser.Geom.Circle(x, y, 5), r),
+    hitAt(r, tt) {
+      const { x, y } = pos(tt);
+      return y <= FLOOR_Y - 3 && Phaser.Geom.Intersects.CircleToRectangle(new Phaser.Geom.Circle(x, y, 5), r);
+    },
     destroy: () => g.destroy(),
   });
 }
 
-// ---------- 溶岩の波（ピンチ） ----------
+// ---------- 溶岩の波（最終奥義） ----------
 // 画面の左右の端から巨大な溶岩の波が迫り、duration 秒で中央に届く
 export function lavaWaves(scene, duration = 10) {
   const g = scene.add.graphics().setDepth(FX_DEPTH + 2);
-  let t = 0;
-  let front = 0;
-  const drawSide = (side) => {
-    // side -1：左から、1：右から
+  const frontAt = (tt) => Math.min(W / 2 + 10, (W / 2 + 10) * (tt / duration));
+  const drawSide = (side, front, t) => {
     const pts = [];
     const steps = 24;
     for (let i = 0; i <= steps; i++) {
-      const d = (front * i) / steps; // 端からの距離
-      const near = Math.max(0, 1 - (front - d) / 120); // 波の先ほど高い
+      const d = (front * i) / steps;
+      const near = Math.max(0, 1 - (front - d) / 120);
       const hgt = 90 + 150 * near ** 2 + Math.sin(t * 4 + d * 0.05) * 8;
       pts.push({ x: side < 0 ? d : W - d, y: FLOOR_Y - hgt });
     }
@@ -603,22 +743,21 @@ export function lavaWaves(scene, duration = 10) {
   };
   return add(scene, {
     kind: 'lava',
-    update(dt) {
-      t += dt;
+    step(t) {
       // 効果音：ごうごうと迫る溶岩
-      front = Math.min(W / 2 + 10, (W / 2 + 10) * (t / duration));
+      const front = frontAt(t);
       g.clear();
       if (front > 1) {
-        drawSide(-1);
-        drawSide(1);
+        drawSide(-1, front, t);
+        drawSide(1, front, t);
       }
       return true;
     },
-    hit: (r) => front > 6 && (r.left < front - 6 || r.right > W - front + 6),
-    destroy: () => g.destroy(),
-    get front() {
-      return front;
+    hitAt(r, tt) {
+      const front = frontAt(tt);
+      return front > 6 && (r.left < front - 6 || r.right > W - front + 6);
     },
+    destroy: () => g.destroy(),
   });
 }
 
@@ -627,12 +766,10 @@ export function lavaWaves(scene, duration = 10) {
 export function lavaDrip(scene, x, { preview = 0.6, speed = 520 } = {}) {
   x = Phaser.Math.Clamp(x, 16, W - 16);
   const g = scene.add.graphics().setDepth(FX_DEPTH + 3);
-  let t = 0;
-  let y = 6;
+  const yAt = (tt) => 6 + speed * Math.max(0, tt - preview);
   return add(scene, {
     kind: 'drip',
-    update(dt) {
-      t += dt;
+    step(t) {
       g.clear();
       if (t < preview) {
         const k = t / preview;
@@ -643,7 +780,7 @@ export function lavaDrip(scene, x, { preview = 0.6, speed = 520 } = {}) {
         return true;
       }
       // 効果音：ぽたっ…じゅっ
-      y += speed * dt;
+      const y = yAt(t);
       if (y >= FLOOR_Y - 6) {
         sparks(scene, x, FLOOR_Y - 4);
         return false;
@@ -653,7 +790,10 @@ export function lavaDrip(scene, x, { preview = 0.6, speed = 520 } = {}) {
       g.fillStyle(0xffe090).fillCircle(x, y + 2, 4);
       return true;
     },
-    hit: (r) => t >= preview && Phaser.Geom.Intersects.CircleToRectangle(new Phaser.Geom.Circle(x, y, 6), r),
+    hitAt(r, tt) {
+      const y = yAt(tt);
+      return tt >= preview && y < FLOOR_Y - 6 && Phaser.Geom.Intersects.CircleToRectangle(new Phaser.Geom.Circle(x, y, 6), r);
+    },
     destroy: () => g.destroy(),
   });
 }

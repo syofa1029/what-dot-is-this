@@ -52,6 +52,16 @@ const P1_ROUNDS = [
 const P2_SPEED = [1, 0.88, 0.76];
 const P2_EYE_TIME = 4500;
 const P3_EYE_TIME = 6000;
+// フェーズ3：セットごとの強さ（踏まれた回数 0 / 1 / 2 → 1〜3セット目）。弾幕の中身は BossAttacks.js の BARRAGE_SETS
+//   pairs：前半の「横の光線（立っている高さ）→ 横の光線（ジャンプの高さ）」の組の数（1組ごとに燃える叩きつけ2回）
+//   sweeps：後半の「床をなぞる光線＋左右の目からの狙い撃ち＋燃える叩きつけ」の回数
+//   gap：攻撃と攻撃の間隔の倍率（小さいほど速い）、rainSpeed：フレアの雨の速さ（px/秒）、volleySpeed：後半の狙い撃ちの速さの倍率
+const P3_SETS = [
+  { pairs: 1, sweeps: 1, gap: 1, rainSpeed: 420, volleySpeed: 1 },
+  { pairs: 2, sweeps: 2, gap: 0.85, rainSpeed: 460, volleySpeed: 1.1 },
+  { pairs: 2, sweeps: 2, gap: 0.75, rainSpeed: 500, volleySpeed: 1.2 },
+];
+const P3_TRAIL_LIFE = 2.0; // フェーズ3の床をなぞる光線の燃え跡（秒）
 const PINCH_LAVA_SECONDS = 10;
 
 // フェーズごとの見た目（段階が上がったと分かるように）
@@ -490,46 +500,79 @@ export class BossScene extends Phaser.Scene {
     return this.eyesDown(gen, { eyeTime: P2_EYE_TIME });
   }
 
-  // フェーズ3：（暗闇）光線＋燃える叩きつけを同時に → フレアの雨 → 弾幕 → なぞる光線＋燃える叩きつけを同時に → 5つの目が降りてくる
+  // フェーズ3（暗闇）：前半（横の光線2種＋燃える叩きつけ）→ フレアの雨 → 弾幕 → 後半（床をなぞる光線＋燃える叩きつけ＋左右の目からの狙い撃ち）
+  // → 5つの目が降りてくる。強さはセットごと（P3_SETS、弾幕は BossAttacks.js の BARRAGE_SETS）
   async set3(gen) {
     const p = this.player;
     const w = (ms) => this.w(gen, ms);
+    const set = Math.min(this.stomps, P3_SETS.length - 1);
+    const S = P3_SETS[set];
+    const f = S.gap;
     this.realSlot = Phaser.Math.Between(0, 4); // 本物の目（ときどきまばたきする）
     this.nextBlink = this.time.now + 500;
     const fireSlam = () => A.slam(this, p.x + Phaser.Math.Between(-20, 20), { preview: 0.5, stay: 0.3, style: 'fire', burnLife: 3 });
-
-    // 光線（横・立っている高さ）と、燃える叩きつけ
-    const side = p.x < W / 2 ? 1 : -1;
-    A.hbeam(this, { y: STAND_BEAM_Y, side, root: () => this.bodyPoint(side * 220, 70) });
-    if (!(await w(650))) return false;
-    fireSlam();
-    if (!(await w(1700))) return false;
-
-    // フレアの雨（3回。すき間の位置が少しずつずれる）
-    let gap = Phaser.Math.Clamp(p.x + Phaser.Math.Between(-200, 200), 40, W - 40);
-    for (let i = 0; i < 3; i++) {
-      A.flareRain(this, gap);
-      gap = Phaser.Math.Clamp(gap + (Math.random() < 0.5 ? -1 : 1) * Phaser.Math.Between(64, 160), 40, W - 40);
-      if (!(await w(1100))) return false;
-    }
-    if (!(await w(1300))) return false;
-
-    // 弾幕（約8秒）：本体の5つの目から、輪 → らせん → 狙い撃ち → 波（数字は BossAttacks.js の BARRAGE）
-    const bar = A.barrage(this, {
+    const eyes = {
       eyePos: (slot) => this.eyePos(slot),
       chargeEye: (slot, sec) => (this.eyeCharge[slot] = this.time.now + sec * 1000),
       aimAt: () => ({ x: p.x, y: p.y - 13 }),
-    });
-    while (this.hazards.includes(bar)) if (!(await w(100))) return false; // 火の玉がすべて消えるまで
+    };
+
+    // 前半：横の光線（立っている高さ）→ すぐに横の光線（ジャンプの高さ）。その間に燃える叩きつけを2回
+    for (let i = 0; i < S.pairs; i++) {
+      const side = p.x < W / 2 ? 1 : -1;
+      A.hbeam(this, { y: STAND_BEAM_Y, side, root: () => this.bodyPoint(side * 220, 70) });
+      if (!(await w(300 * f))) return false;
+      fireSlam();
+      if (!(await w(750 * f))) return false;
+      A.hbeam(this, { y: JUMP_BEAM_Y, side: -side, root: () => this.bodyPoint(-side * 220, 70) });
+      if (!(await w(750 * f))) return false;
+      fireSlam();
+      if (!(await w(1400 * f))) return false;
+    }
+
+    // フレアの雨（3回。すき間の位置が少しずつずれる。数はそのままで、セットごとに少し速く）
+    let gap = this.pickRainGap(p.x, 200, S.rainSpeed);
+    for (let i = 0; i < 3; i++) {
+      A.flareRain(this, gap, { speed: S.rainSpeed });
+      if (!(await w(1100))) return false;
+      gap = this.pickRainGap(gap, 160, S.rainSpeed, 64);
+    }
+    if (!(await w(1300))) return false;
+
+    // 弾幕：本体の5つの目から、輪 → らせん → 狙い撃ち → 波（3セット目は最後に一斉射撃）。火の玉がすべて消えるまで
+    const bar = A.barrage(this, { set, ...eyes });
+    while (this.hazards.includes(bar)) if (!(await w(100))) return false;
     if (!(await w(300))) return false;
 
-    // 床をなぞる光線と、燃える叩きつけ
-    A.sweep(this, { source: () => this.eyePos(2) });
-    if (!(await w(1700))) return false;
-    fireSlam();
-    if (!(await w(2100))) return false;
+    // 後半：床をなぞる光線に、左右の目からの狙い撃ち（3連射）と燃える叩きつけを重ねる。
+    // 2回目は、1回目の燃え跡が消えてから（燃え跡の上を走って逃げることになるため）
+    for (let i = 0; i < S.sweeps; i++) {
+      const sw = A.sweep(this, { source: () => this.eyePos(2), trailLife: P3_TRAIL_LIFE });
+      if (!(await w(900 * f))) return false;
+      A.volley(this, { speedMul: S.volleySpeed, ...eyes });
+      if (!(await w(800 * f))) return false;
+      fireSlam();
+      while (this.hazards.includes(sw)) if (!(await w(100))) return false;
+      if (i < S.sweeps - 1 && !(await w(1000))) return false;
+    }
     if (!(await w(400))) return false;
     return this.eyesDown(gen, { eyeTime: P3_EYE_TIME });
+  }
+
+  // フレアの雨のすき間：near から range 以内（前のすき間から minShift 以上ずらす）で、
+  // 火の玉が頭の高さに着く頃にほかの攻撃（燃えている床など）がない場所を選ぶ（すき間に立てないと、よける道がなくなる）
+  pickRainGap(near, range, speed, minShift = 0) {
+    const arrive = 0.8 + (FLOOR_Y - 24 + 8) / speed; // 予告 + 頭の高さまで落ちる時間
+    const free = (x) => {
+      const r = new Phaser.Geom.Rectangle(x - 4, FLOOR_Y - 24, 8, 24);
+      return !this.hazards.some((h) => h.predict && [arrive - 0.2, arrive, arrive + 0.15].some((d) => h.predict(r, d)));
+    };
+    for (let k = 0; k < 40; k++) {
+      const shift = (Math.random() < 0.5 ? -1 : 1) * Phaser.Math.Between(minShift, range);
+      const x = Phaser.Math.Clamp(near + shift, 40, W - 40);
+      if (Math.abs(x - near) >= minShift && free(x)) return x;
+    }
+    return Phaser.Math.Clamp(near, 40, W - 40);
   }
 
   // 目が茎（触手）の先についたまま床近くまで降りてくる。本物を踏めたら true
