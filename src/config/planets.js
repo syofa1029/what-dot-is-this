@@ -45,6 +45,11 @@ export function displayOrbName(id, phase) {
   return isNameRevealed(phase) ? `${PLANETS[id].name}の玉` : PLANETS[id].orbName;
 }
 
+// 最初の部屋（SunHub）の名前。「太陽」も謎の答えなので、明かされるまでは「赤い部屋」。
+export function displayHubName(phase) {
+  return isNameRevealed(phase) ? '太陽の部屋' : '赤い部屋';
+}
+
 // 太陽からの順（石碑の穴の並び）
 export const PLANET_ORDER = ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'];
 

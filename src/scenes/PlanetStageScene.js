@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { FONT, PLANETS, TILE, displayOrbName, displayRoomName, roomAt } from '../config/planets.js';
+import { FONT, PLANETS, TILE, displayHubName, displayOrbName, displayRoomName, roomAt } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 import { Dialog } from '../systems/Dialog.js';
 import { buildCircleMap, PAD } from '../systems/CircleMap.js';
@@ -163,7 +163,8 @@ export class PlanetStageScene extends Phaser.Scene {
   async usePanel() {
     this.busy = true;
     this.player.lock();
-    const choice = await this.dialog.choose('操作盤', [{ label: '回す' }, { label: '太陽へ戻る' }, { label: 'やめる' }]);
+    const hub = displayHubName(GameState.data.phase);
+    const choice = await this.dialog.choose('操作盤', [{ label: '回す' }, { label: `${hub}へ戻る` }, { label: 'やめる' }]);
     if (choice === 0) await this.rotate();
     else if (choice === 1) return this.returnToSun();
     this.busy = false;
@@ -233,7 +234,7 @@ export class PlanetStageScene extends Phaser.Scene {
     GameState.set({ orbs: { ...GameState.data.orbs, [id]: 'carried' } });
     this.tweens.killTweensOf(orb);
     this.tweens.add({ targets: orb, y: orb.y - 24, alpha: 0, scale: 1.6, duration: 500, onComplete: () => orb.destroy() });
-    await this.dialog.message(`${displayOrbName(id, GameState.data.phase)}を手に入れた。\n太陽の部屋の石碑に、これがはまりそうな穴があった。`);
+    await this.dialog.message(`${displayOrbName(id, GameState.data.phase)}を手に入れた。\n${displayHubName(GameState.data.phase)}の石碑に、これがはまりそうな穴があった。`);
     this.busy = false;
     this.player.unlock();
   }
