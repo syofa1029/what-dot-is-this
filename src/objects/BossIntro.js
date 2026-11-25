@@ -1,0 +1,586 @@
+import Phaser from 'phaser';
+import { PLANET_ORDER } from '../config/planets.js';
+import { GameState } from '../systems/GameState.js';
+import { drawOrb } from '../systems/Orbs.js';
+
+// ボス戦の前のムービー（DESIGN.md「ボス戦」の「登場」）。文字は出さない（名前はまだ明かさない）。
+//
+// A（正解して玉が公転し始めたあと）
+//   1. 静寂（約1秒）：揺れ・ノイズ・赤い霧の揺らめき・玉の公転が、すべて止まる
+//   2. 引きの暗転（約2.5秒）：石碑を中心に、加速しながら一気に引く（ズーム 1.0 → ほぼ0）。
+//      赤い部屋は、実は巨大な円盤（球）の表面の一部。引くにつれて赤い霧が晴れ、まわりが黒い宇宙になる
+//   3. 太陽の全景（約3秒、止め絵）：黒い宇宙の真ん中に巨大な球（ふちが少し暗く、粒状の模様が揺らめく）。
+//      表面に黒い点（石碑）、そのすぐ横に1ピクセルの点（プレイヤー）。まわりを8つの玉が細い軌道の上で公転する
+//   4. 圧縮（約2秒）：球が一瞬ふるえ、ふちの炎が内側へ吸い込まれる。最初はゆっくり、最後は一気に縮み、
+//      縮むほど白く明るくなる。小さな光の点になった瞬間、画面が真っ白に光る
+//   → ここで SunHubScene が「闇の部屋」（5）を作り、白から戻す（fadeFromWhite）
+//
+// B（闇の部屋で、白く輝く玉に「手を伸ばす」）
+//   6. 目が開く（約1.5秒）：すべてが静止し、玉の表面の黒い点がゆっくり開いて「目」になり、プレイヤーを見る
+//   7. 画面が割れる（約2秒）：画面が強く揺れ、玉を中心にガラスのひびが画面じゅうに走る。一拍おいて、
+//      今の画面をテクスチャにして三角形の破片に分け、回転しながら割れ落ちる。奥に赤い炎の巨大な空間が見える
+//   → 8. 破片が落ちきったら、SunHubScene が「（ここからボス戦）」を出して止める
+//
+// 一度最後まで見た部分（A・B それぞれ）は、Enter 長押し（0.7秒）でスキップできる。
+// スキップすると、待ち時間とトゥイーンを一気に進めて、その部分の最後の状態にする。
+
+const R = 50000; // 球の半径（ワールド座標）
+const END_RADIUS = 230; // 引き切ったときの、画面上の球の半径（px）
+const Z_END = END_RADIUS / R; // 引き切ったときのズーム
+const ROOM_RED = 0xb3140c; // 赤い部屋の色（SunHubScene の背景と同じ）
+const SKIP_HOLD_MS = 700;
+
+export class BossMovie {
+  constructor(scene) {
+    this.scene = scene;
+    this.cam = scene.cameras.main;
+    this.skipping = false;
+    this.timers = new Set();
+    this.tweens = new Set();
+    this.objects = [];
+    ensureTextures(scene);
+  }
+
+  // ---------- スキップできる待ち時間とトゥイーン ----------
+  wait(ms) {
+    if (this.skipping) return Promise.resolve();
+    return new Promise((resolve) => {
+      const t = this.scene.time.delayedCall(ms, () => {
+        this.timers.delete(t);
+        resolve();
+      });
+      t.__resolve = resolve;
+      this.timers.add(t);
+    });
+  }
+
+  tween(cfg) {
+    return new Promise((resolve) => {
+      const tw = this.scene.tweens.add({
+        ...cfg,
+        onComplete: (...a) => {
+          this.tweens.delete(tw);
+          cfg.onComplete?.(...a);
+          resolve();
+        },
+      });
+      if (this.skipping) tw.timeScale = 1000;
+      this.tweens.add(tw);
+    });
+  }
+
+  counter(cfg) {
+    return new Promise((resolve) => {
+      const tw = this.scene.tweens.addCounter({
+        ...cfg,
+        onComplete: () => {
+          this.tweens.delete(tw);
+          resolve();
+        },
+      });
+      if (this.skipping) tw.timeScale = 1000;
+      this.tweens.add(tw);
+    });
+  }
+
+  // 一度見た部分だけ、Enter 長押しでスキップできるようにする
+  // Enter の押し下げはブラウザのイベントで直接見る（シーンを開き直した直後でも確実に拾えるように）
+  allowSkip(seenFlag) {
+    this.stopSkipWatch();
+    if (!GameState.data[seenFlag]) return;
+    let downSince = null;
+    const onDown = (e) => {
+      // 押しっぱなしのまま始まった場合も、キーリピートで拾う
+      if (e.code === 'Enter' && downSince === null) downSince = performance.now();
+    };
+    const onUp = (e) => {
+      if (e.code === 'Enter') downSince = null;
+    };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    this.skipListeners = () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+    };
+    this.skipHint = makeSkipHint(this.scene.game);
+    this.skipWatch = this.scene.time.addEvent({
+      delay: 50,
+      loop: true,
+      callback: () => {
+        if (downSince !== null && performance.now() - downSince >= SKIP_HOLD_MS) this.skip();
+      },
+    });
+  }
+
+  stopSkipWatch() {
+    this.skipWatch?.remove();
+    this.skipWatch = null;
+    this.skipListeners?.();
+    this.skipListeners = null;
+    this.skipHint?.remove();
+    this.skipHint = null;
+  }
+
+  skip() {
+    if (this.skipping) return;
+    this.skipping = true;
+    for (const t of this.timers) {
+      t.remove();
+      t.__resolve();
+    }
+    this.timers.clear();
+    for (const tw of this.tweens) tw.timeScale = 1000;
+  }
+
+  // ---------- A：1〜4 ----------
+  async partA({ stele, player, freeze, overlays }) {
+    const scene = this.scene;
+    const cam = this.cam;
+    this.allowSkip('seenIntroA');
+
+    // 1. 静寂
+    // 効果音：ここまで鳴っていた音（ゴゴゴ…など）をすべて止める
+    cam.shakeEffect.reset();
+    cam.flashEffect.reset();
+    freeze();
+    if (scene.noiseEvent) scene.noiseEvent.paused = true;
+    for (const tw of scene.tweens.getTweens()) tw.pause(); // ここまでの揺らめき・明滅をすべて止める（このあと作る動きは止まらない）
+    await this.wait(1000);
+
+    // 2. 引きの暗転
+    // 効果音：低く長い風の音が、引くにつれて大きくなる
+    const center = { x: stele.x + R * 0.25, y: stele.y + R * 0.35 }; // 球の中心（石碑の点が表面の左上寄りに見える）
+    this.center = center;
+    const disk = this.keep(scene.add.image(center.x, center.y, 'intro-disk').setDisplaySize(R * 2, R * 2).setTint(ROOM_RED).setDepth(-30));
+    const sunA = this.keep(scene.add.image(center.x, center.y, 'intro-sun-a').setDisplaySize(R * 2, R * 2).setDepth(-29).setAlpha(0));
+    const sunB = this.keep(scene.add.image(center.x, center.y, 'intro-sun-b').setDisplaySize(R * 2, R * 2).setDepth(-28).setAlpha(0));
+    const spot = this.keep(scene.add.image(stele.x, stele.y, 'intro-spot').setDepth(-27).setAlpha(0));
+    const fogTargets = overlays.filter(Boolean);
+
+    cam.stopFollow();
+    cam.removeBounds();
+    cam.setBackgroundColor('#000000'); // 円盤の外は黒い宇宙
+    cam.setZoom(1);
+    cam.centerOn(stele.x, stele.y);
+    // 赤い霧（画面に固定したノイズ・端の霧・揺らめき）は、引き始めてすぐに晴らす（ズームで縮むと四角いふちが見えるため）
+    this.tween({ targets: fogTargets, alpha: 0, duration: 500, ease: 'Sine.easeOut' });
+
+    await this.counter({
+      from: 0,
+      to: 1,
+      duration: 2500,
+      ease: 'Cubic.easeIn', // 加速しながら引く
+      onUpdate: (tw) => {
+        const t = tw.getValue();
+        const z = Math.exp(Math.log(Z_END) * t);
+        cam.setZoom(z);
+        const k = Phaser.Math.SmoothStep(t, 0.55, 1);
+        cam.centerOn(stele.x + (center.x - stele.x) * k, stele.y + (center.y - stele.y) * k);
+        sunA.setAlpha(Phaser.Math.SmoothStep(t, 0.25, 0.8));
+        spot.setAlpha(Phaser.Math.SmoothStep(t, 0.5, 0.8)).setDisplaySize(16 / z, 16 / z);
+      },
+    });
+    disk.setVisible(false);
+    for (const o of fogTargets) o.setAlpha(0);
+
+    // 3. 太陽の全景（止め絵）
+    // 効果音：無音に近い、かすかな低い響き
+    const z = Z_END;
+    // 黒い点（石碑）のすぐ横に、1ピクセルの点（プレイヤー）
+    const dot = this.keep(scene.add.rectangle(stele.x + 12 / z, stele.y + 3 / z, 1.2 / z, 1.2 / z, 0xe8f0ff).setDepth(-26));
+    void player;
+    // 8つの玉が、細い軌道（横長の楕円）の上で公転する
+    const orbitLines = this.keep(scene.add.graphics().setDepth(-31));
+    orbitLines.lineStyle(1 / z, 0x9a8a78, 0.55);
+    const planets = PLANET_ORDER.map((id, i) => {
+      const rx = (290 + i * 22) / z;
+      const ry = rx * 0.34;
+      orbitLines.strokeEllipse(center.x, center.y, rx * 2, ry * 2);
+      const g = this.keep(scene.add.graphics().setDepth(-25));
+      drawOrb(g, id, 0, 0, (i === 4 || i === 5 ? 5 : 3.5) / z);
+      return { g, rx, ry, a: i * 0.8, speed: 0.9 / (1 + i * 0.4) };
+    });
+    const movePlanets = (dt) => {
+      for (const p of planets) {
+        p.a += p.speed * dt;
+        // 奥（上側）を通るときは球の後ろ
+        p.g.setPosition(center.x + Math.cos(p.a) * p.rx, center.y + Math.sin(p.a) * p.ry).setDepth(Math.sin(p.a) < 0 ? -31 : -25);
+      }
+    };
+    movePlanets(0);
+    const orbitEvent = scene.time.addEvent({ delay: 16, loop: true, callback: () => movePlanets(0.016) });
+    this.tween({ targets: [orbitLines, ...planets.map((p) => p.g)], alpha: { from: 0, to: 1 }, duration: 600 });
+    // 粒状の模様が違う2枚を、ゆっくり重ねたり離したりして揺らめかせる
+    const shimmer = scene.tweens.add({ targets: sunB, alpha: { from: 0, to: 1 }, duration: 1500, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    await this.wait(3000);
+
+    // 4. 圧縮
+    // 効果音：低いうなりが高くなっていき、最後に「キン」と鳴る
+    shimmer.stop();
+    const corona = this.keep(scene.add.image(center.x, center.y, 'intro-corona').setDisplaySize(R * 2.5, R * 2.5).setDepth(-29.5).setAlpha(0.9));
+    const white = this.keep(scene.add.image(center.x, center.y, 'intro-disk').setDisplaySize(R * 2, R * 2).setDepth(-27.5).setAlpha(0));
+    const sunParts = [sunA, sunB, spot, dot, white];
+    // 一瞬ふるえる
+    await this.counter({
+      from: 0,
+      to: 1,
+      duration: 350,
+      onUpdate: (tw) => {
+        const j = (1 - tw.getValue()) * R * 0.012;
+        for (const o of [...sunParts, corona]) o.x = center.x + (Math.random() - 0.5) * j;
+      },
+    });
+    for (const o of [...sunParts, corona]) o.x = center.x;
+    // 縮む（最初はゆっくり、最後は一気に）。ふちの炎はそれより速く内側へ吸い込まれる。縮むほど白く
+    await this.counter({
+      from: 0,
+      to: 1,
+      duration: 1650,
+      ease: 'Expo.easeIn',
+      onUpdate: (tw) => {
+        const t = tw.getValue();
+        const s = Math.max(0.004, 1 - t);
+        for (const o of [sunA, sunB, white]) o.setDisplaySize(R * 2 * s, R * 2 * s);
+        corona.setDisplaySize(R * 2.5 * Math.max(0.002, 1 - t * 1.25), R * 2.5 * Math.max(0.002, 1 - t * 1.25)).setAlpha(0.9 * (1 - t));
+        white.setAlpha(Phaser.Math.SmoothStep(t, 0.1, 0.85));
+        spot.setAlpha(1 - Phaser.Math.SmoothStep(t, 0, 0.3));
+        dot.setAlpha(1 - Phaser.Math.SmoothStep(t, 0, 0.3));
+        // 公転する玉も、軌道ごと内側へ
+        for (const p of planets) p.g.setAlpha(1 - t);
+        orbitLines.setAlpha(1 - t);
+      },
+    });
+    orbitEvent.remove();
+    // 小さな光の点になった瞬間、画面が真っ白に光る（白のまま保つ。闇の部屋を作ってから fadeFromWhite で戻す）
+    await new Promise((resolve) => {
+      cam.fadeOut(this.skipping ? 1 : 140, 255, 255, 255);
+      cam.once('camerafadeoutcomplete', resolve);
+    });
+    this.clearObjects();
+    this.stopSkipWatch();
+    GameState.set({ seenIntroA: true });
+  }
+
+  // 白から戻す（闇の部屋を作ったあとに呼ぶ）
+  fadeFromWhite() {
+    return new Promise((resolve) => {
+      this.cam.fadeIn(this.skipping ? 200 : 900, 255, 255, 255);
+      this.cam.once('camerafadeincomplete', resolve);
+    });
+  }
+
+  // ---------- B：6〜7 ----------
+  /**
+   * @param orb    { x, y }：白く輝く玉の位置（ワールド座標）
+   * @param freeze すべてを止める
+   * @param openEye (t, lookDir) → 目の開き具合 t（0〜1）と、見る向き（-1 左 / 1 右）で目を描く
+   */
+  async partB({ orb, player, freeze, openEye, hideWorld }) {
+    const scene = this.scene;
+    const cam = this.cam;
+    this.skipping = false;
+    this.allowSkip('seenIntroB');
+
+    // 6. 目が開く
+    // 効果音：すべての音が止まり、湿った「ぬちゃり」というまぶたの音
+    freeze();
+    const lookDir = player.x < orb.x ? -1 : 1;
+    await this.counter({ from: 0, to: 1, duration: 1500, ease: 'Sine.easeInOut', onUpdate: (tw) => openEye(tw.getValue(), lookDir) });
+    openEye(1, lookDir);
+
+    // 7. 画面が割れる
+    // 効果音：ガラスにひびが入る「ピシッ、ピシピシッ」
+    cam.shake(this.skipping ? 1 : 900, 0.016);
+    const sx = orb.x - cam.worldView.x;
+    const sy = orb.y - cam.worldView.y;
+    const cracks = this.keep(scene.add.graphics().setScrollFactor(0).setDepth(2900));
+    const lines = makeCracks(sx, sy);
+    await this.counter({
+      from: 0,
+      to: 1,
+      duration: 600,
+      ease: 'Cubic.easeOut',
+      onUpdate: (tw) => drawCracks(cracks, lines, tw.getValue()),
+    });
+    drawCracks(cracks, lines, 1);
+    await this.wait(400); // 一拍おく
+
+    // 今の画面をテクスチャにして、三角形の破片に分ける
+    // 効果音：ガラスが砕ける「ガシャーン」
+    const snap = await snapshot(scene.game);
+    cracks.setVisible(false);
+    hideWorld();
+    const back = this.keep(makeFireSpace(scene)); // 破片の奥の、赤い炎の色がよみがえった巨大な空間
+    const shards = makeShards(scene, snap, sx, sy);
+    shards.forEach((s) => this.keep(s));
+    await Promise.all(
+      shards.map((s) => {
+        const dx = s.x - sx;
+        const dy = s.y - sy;
+        const d = Math.hypot(dx, dy) || 1;
+        return this.tween({
+          targets: s,
+          x: s.x + (dx / d) * (60 + Math.random() * 160),
+          y: s.y + 650 + Math.random() * 450,
+          rotation: (Math.random() - 0.5) * 6,
+          alpha: { from: 1, to: 0.2 },
+          scale: 0.85,
+          delay: Math.min(500, d * 0.6) + Math.random() * 120, // 玉に近い破片から割れ落ちる
+          duration: 1100 + Math.random() * 400,
+          ease: 'Quad.easeIn',
+        });
+      }),
+    );
+    shards.forEach((s) => s.destroy());
+    this.back = back;
+    this.stopSkipWatch();
+    GameState.set({ seenIntroB: true });
+  }
+
+  keep(o) {
+    this.objects.push(o);
+    return o;
+  }
+
+  clearObjects() {
+    for (const o of this.objects) o.destroy();
+    this.objects = [];
+  }
+}
+
+// ---------- 画面のスナップショットと破片 ----------
+function snapshot(game) {
+  return new Promise((resolve) => {
+    game.renderer.snapshot((img) => {
+      if (img.complete) resolve(img);
+      else img.onload = () => resolve(img);
+    });
+  });
+}
+
+// 玉のまわりを、角度と距離で区切った三角形に分ける。各破片は、その三角形だけを切り抜いた小さなテクスチャの画像
+function makeShards(scene, img, cx, cy) {
+  const K = 11;
+  const radii = [0, 80, 200, 380, 650, 1100];
+  const pt = (k, j) => {
+    const a = (k / K) * Math.PI * 2 + (j % 2) * 0.18;
+    const r = radii[j] * (j === 0 ? 0 : 0.9 + ((k * 7 + j * 3) % 5) * 0.05);
+    return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+  };
+  const tris = [];
+  for (let j = 0; j < radii.length - 1; j++) {
+    for (let k = 0; k < K; k++) {
+      const a = pt(k, j);
+      const b = pt((k + 1) % K, j);
+      const c = pt(k, j + 1);
+      const d = pt((k + 1) % K, j + 1);
+      if (j === 0) tris.push([a, c, d]);
+      else tris.push([a, b, d], [a, d, c]);
+    }
+  }
+  const shards = [];
+  tris.forEach((tri, i) => {
+    const xs = tri.map((p) => p[0]);
+    const ys = tri.map((p) => p[1]);
+    const x0 = Math.max(0, Math.floor(Math.min(...xs)));
+    const y0 = Math.max(0, Math.floor(Math.min(...ys)));
+    const x1 = Math.min(960, Math.ceil(Math.max(...xs)));
+    const y1 = Math.min(540, Math.ceil(Math.max(...ys)));
+    if (x1 - x0 < 2 || y1 - y0 < 2) return; // 画面の外の破片は作らない
+    const key = `shard-${Date.now()}-${i}`;
+    const tex = scene.textures.createCanvas(key, x1 - x0, y1 - y0);
+    const c = tex.getContext();
+    c.beginPath();
+    c.moveTo(tri[0][0] - x0, tri[0][1] - y0);
+    c.lineTo(tri[1][0] - x0, tri[1][1] - y0);
+    c.lineTo(tri[2][0] - x0, tri[2][1] - y0);
+    c.closePath();
+    c.clip();
+    // スナップショットは実際の画面の大きさ（拡大縮小後）なので、ゲームの 960×540 に合わせて描く
+    c.drawImage(img, 0, 0, img.width, img.height, -x0, -y0, 960, 540);
+    c.strokeStyle = 'rgba(255,255,255,0.35)';
+    c.lineWidth = 1;
+    c.stroke();
+    tex.refresh();
+    const gx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3;
+    const gy = (tri[0][1] + tri[1][1] + tri[2][1]) / 3;
+    const s = scene.add
+      .image(gx, gy, key)
+      .setOrigin((gx - x0) / (x1 - x0), (gy - y0) / (y1 - y0))
+      .setScrollFactor(0)
+      .setDepth(3100);
+    s.once('destroy', () => scene.textures.remove(key));
+    shards.push(s);
+  });
+  return shards;
+}
+
+// 玉を中心に、画面のふちまで走るガラスのひび（ギザギザの線と、小さな枝）
+function makeCracks(cx, cy) {
+  const lines = [];
+  const n = 16;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+    const pts = [[cx, cy]];
+    let r = 0;
+    while (r < 1200) {
+      r += 40 + Math.random() * 70;
+      const aa = a + (Math.random() - 0.5) * 0.25;
+      pts.push([cx + Math.cos(aa) * r, cy + Math.sin(aa) * r]);
+    }
+    lines.push(pts);
+    // 枝分かれ
+    const bi = 2 + Math.floor(Math.random() * 3);
+    if (pts[bi]) {
+      const [bx, by] = pts[bi];
+      const ba = a + (Math.random() < 0.5 ? -0.6 : 0.6);
+      lines.push([[bx, by], [bx + Math.cos(ba) * 90, by + Math.sin(ba) * 90], [bx + Math.cos(ba) * 170, by + Math.sin(ba) * 160]]);
+    }
+  }
+  return lines;
+}
+
+function drawCracks(g, lines, t) {
+  g.clear();
+  for (const pts of lines) {
+    const n = Math.max(1, Math.floor((pts.length - 1) * t));
+    g.lineStyle(3, 0x000000, 0.5);
+    g.beginPath();
+    g.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i <= n; i++) g.lineTo(pts[i][0], pts[i][1]);
+    g.strokePath();
+    g.lineStyle(1.5, 0xf4f8ff, 0.95);
+    g.beginPath();
+    g.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i <= n; i++) g.lineTo(pts[i][0], pts[i][1]);
+    g.strokePath();
+  }
+}
+
+// 破片の奥に見える、赤い炎の色がよみがえった巨大な空間（画面に固定）
+function makeFireSpace(scene) {
+  const c = scene.add.container(0, 0).setScrollFactor(0).setDepth(3000);
+  c.add(scene.add.image(480, 270, 'intro-fire').setDisplaySize(960, 540));
+  for (let i = 0; i < 70; i++) {
+    const e = scene.add.circle(Math.random() * 960, 540 + Math.random() * 200, 1 + Math.random() * 2.5, Math.random() < 0.5 ? 0xffd080 : 0xff7030, 0.9);
+    scene.tweens.add({ targets: e, y: -20, x: e.x + (Math.random() - 0.5) * 120, duration: 2500 + Math.random() * 3000, repeat: -1, delay: Math.random() * 2000 });
+    c.add(e);
+  }
+  return c;
+}
+
+// Enter 長押しでスキップできることを、画面の右下に小さく出す（ズームの影響を受けないよう、HTML で重ねる）
+function makeSkipHint(game) {
+  const el = document.createElement('div');
+  const rect = game.canvas.getBoundingClientRect();
+  Object.assign(el.style, {
+    position: 'fixed',
+    left: `${rect.right - 190}px`,
+    top: `${rect.bottom - 30}px`,
+    width: '180px',
+    textAlign: 'right',
+    font: '12px sans-serif',
+    color: 'rgba(255,255,255,0.7)',
+    zIndex: 15,
+    pointerEvents: 'none',
+  });
+  el.textContent = 'Enter 長押しでスキップ';
+  document.body.appendChild(el);
+  return el;
+}
+
+// ---------- テクスチャ（最初の1回だけ作る） ----------
+function ensureTextures(scene) {
+  if (scene.textures.exists('intro-disk')) return;
+  // 白い円（色は setTint で付ける）
+  const d = scene.textures.createCanvas('intro-disk', 512, 512);
+  const dc = d.getContext();
+  dc.fillStyle = '#ffffff';
+  dc.beginPath();
+  dc.arc(256, 256, 256, 0, Math.PI * 2);
+  dc.fill();
+  d.refresh();
+  makeSun(scene, 'intro-sun-a', 1);
+  makeSun(scene, 'intro-sun-b', 2);
+  // 黒い点（遮光フィルター越しに見たときと同じ：真ん中が黒く、まわりに薄い縁）
+  const s = scene.textures.createCanvas('intro-spot', 32, 32);
+  const sc = s.getContext();
+  sc.fillStyle = '#4a1c06';
+  sc.beginPath();
+  sc.arc(16, 16, 16, 0, Math.PI * 2);
+  sc.fill();
+  sc.fillStyle = '#000000';
+  sc.beginPath();
+  sc.arc(16, 16, 9, 0, Math.PI * 2);
+  sc.fill();
+  s.refresh();
+  // ふちの炎（円の外側にとがった炎の舌が並ぶ輪。真ん中は透明）
+  const cr = scene.textures.createCanvas('intro-corona', 640, 640);
+  const cc = cr.getContext();
+  const r0 = 256; // 球のふち（640 の画像に対して 2R が 512 になる大きさで表示する）
+  for (let i = 0; i < 90; i++) {
+    const a = (i / 90) * Math.PI * 2 + Math.random() * 0.05;
+    const len = 18 + Math.random() * 40;
+    const w = 0.03 + Math.random() * 0.03;
+    const grad = cc.createLinearGradient(320 + Math.cos(a) * r0, 320 + Math.sin(a) * r0, 320 + Math.cos(a) * (r0 + len), 320 + Math.sin(a) * (r0 + len));
+    grad.addColorStop(0, 'rgba(255,190,90,0.9)');
+    grad.addColorStop(1, 'rgba(255,90,20,0)');
+    cc.fillStyle = grad;
+    cc.beginPath();
+    cc.moveTo(320 + Math.cos(a - w) * r0, 320 + Math.sin(a - w) * r0);
+    cc.lineTo(320 + Math.cos(a) * (r0 + len), 320 + Math.sin(a) * (r0 + len));
+    cc.lineTo(320 + Math.cos(a + w) * r0, 320 + Math.sin(a + w) * r0);
+    cc.closePath();
+    cc.fill();
+  }
+  cr.refresh();
+  // 赤い炎の色の空間
+  const f = scene.textures.createCanvas('intro-fire', 480, 270);
+  const fc = f.getContext();
+  const fg = fc.createRadialGradient(240, 150, 10, 240, 150, 300);
+  fg.addColorStop(0, '#ffb040');
+  fg.addColorStop(0.35, '#e0401a');
+  fg.addColorStop(0.75, '#7a0c06');
+  fg.addColorStop(1, '#2a0302');
+  fc.fillStyle = fg;
+  fc.fillRect(0, 0, 480, 270);
+  for (let i = 0; i < 40; i++) {
+    fc.fillStyle = `rgba(255,${120 + Math.random() * 80},40,${0.15 + Math.random() * 0.2})`;
+    fc.beginPath();
+    fc.ellipse(Math.random() * 480, 270 - Math.random() * 120, 10 + Math.random() * 30, 30 + Math.random() * 60, 0, 0, Math.PI * 2);
+    fc.fill();
+  }
+  f.refresh();
+}
+
+function makeSun(scene, key, seed) {
+  const size = 1024;
+  const t = scene.textures.createCanvas(key, size, size);
+  const c = t.getContext();
+  const r = size / 2;
+  const g = c.createRadialGradient(r, r, 0, r, r, r);
+  g.addColorStop(0, '#f8b848');
+  g.addColorStop(0.6, '#e88a2a');
+  g.addColorStop(0.88, '#c8601a');
+  g.addColorStop(1, '#8a3008');
+  c.fillStyle = g;
+  c.beginPath();
+  c.arc(r, r, r, 0, Math.PI * 2);
+  c.fill();
+  let x = seed * 9301 + 49297;
+  const rand = () => (x = (x * 9301 + 49297) % 233280) / 233280;
+  c.save();
+  c.beginPath();
+  c.arc(r, r, r - 2, 0, Math.PI * 2);
+  c.clip();
+  for (let i = 0; i < 2600; i++) {
+    const a = rand() * Math.PI * 2;
+    const d = Math.sqrt(rand()) * r;
+    c.fillStyle = rand() < 0.5 ? 'rgba(255,210,120,0.35)' : 'rgba(150,60,10,0.3)';
+    c.beginPath();
+    c.arc(r + Math.cos(a) * d, r + Math.sin(a) * d, 3 + rand() * 6, 0, Math.PI * 2);
+    c.fill();
+  }
+  c.restore();
+  t.refresh();
+}

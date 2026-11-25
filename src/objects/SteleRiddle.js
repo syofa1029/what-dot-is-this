@@ -83,7 +83,7 @@ export class SteleRiddle {
   }
 
   update(time, delta) {
-    if (!this.orbiting) return;
+    if (!this.orbiting || this.frozen) return; // frozen：ボス戦前のムービーで、すべてが止まる
     for (const o of this.orbits) {
       if (o.animating) continue;
       o.angle += o.speed * (delta / 1000);
@@ -241,15 +241,35 @@ export class SteleRiddle {
   }
 
   // 正解：ボス戦はまだないので、ここで止める
-  stopForBoss() {
+  // 闇の部屋（ボス戦前のムービーの5）：赤いものと、石碑のまわりを回っていた玉を消す（玉は白く輝く玉のまわりへ移る）
+  hideForDarkRoom() {
+    this.frozen = true;
+    this.orbitLines.setVisible(false);
+    for (const o of this.orbits) o.gfx?.setVisible(false);
+    this.engraving.setVisible(false);
+    this.glow.setVisible(false);
+    this.stain.setVisible(false);
+    this.redLight.setAlpha(0);
+  }
+
+  // quiet：ムービーのあと（揺らさず、光らせず、文字だけ出す）
+  stopForBoss({ quiet = false } = {}) {
     const scene = this.scene;
-    scene.cameras.main.shake(800, 0.01);
-    scene.cameras.main.flash(500, 255, 255, 255);
-    scene.add
+    if (!quiet) {
+      scene.cameras.main.shake(800, 0.01);
+      scene.cameras.main.flash(500, 255, 255, 255);
+    }
+    const text = scene.add
       .text(480, 240, '（ここからボス戦）', { fontFamily: FONT, fontSize: '34px', color: '#ffffff', stroke: '#000000', strokeThickness: 6 })
       .setOrigin(0.5)
       .setScrollFactor(0)
-      .setDepth(2000);
+      .setDepth(5000); // 割れた画面の破片（3100）や炎の空間（3000）より手前
+    // ムービーで大きく引いた後はカメラのズームがほぼ0。画面に固定した文字もズームで小さくなるので、
+    // カメラの真ん中（ワールド座標）に、ズームの逆数の大きさで置く
+    const cam = scene.cameras.main;
+    if (cam.zoom !== 1) {
+      text.setScrollFactor(1).setScale(1 / cam.zoom).setPosition(cam.midPoint.x, cam.midPoint.y + (190 - 270) / cam.zoom);
+    }
   }
 }
 

@@ -7,6 +7,25 @@ import { redrawNoise } from '../systems/Textures.js';
 import { drawOrb } from '../systems/Orbs.js';
 import { MEASURE_SUN } from '../config/clues.js';
 import { SteleRiddle } from '../objects/SteleRiddle.js';
+import { BossMovie } from '../objects/BossIntro.js';
+
+// 闇の部屋の明かり：中心が透明で、ふちへ向かって黒が残る（RenderTexture の erase に使う）
+function ensureLightTextures(scene) {
+  if (scene.textures.exists('light-big')) return;
+  const mk = (key, r, strength) => {
+    const t = scene.textures.createCanvas(key, r * 2, r * 2);
+    const c = t.getContext();
+    const g = c.createRadialGradient(r, r, 0, r, r, r);
+    g.addColorStop(0, `rgba(0,0,0,${strength})`);
+    g.addColorStop(0.45, `rgba(0,0,0,${strength * 0.7})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, r * 2, r * 2);
+    t.refresh();
+  };
+  mk('light-big', 330, 1); // 白く輝く玉の光
+  mk('light-small', 110, 0.45); // プレイヤーのまわり（うっすら）
+}
 
 // 太陽の部屋（ハブ）。枠のない真っ赤な空間。左右に見えない壁があり、約1.5画面分しか動けない。
 const WORLD_W = 1440;
@@ -21,6 +40,11 @@ export class SunHubScene extends Phaser.Scene {
   }
 
   create(data) {
+    // シーンを開き直しても同じインスタンスが使われるので、前回のムービー・闇の部屋の状態を消しておく
+    this.movie = null;
+    this.darkRoom = null;
+    this.darkRT = null;
+    this.inMovie = false;
     const cam = this.cameras.main;
     cam.setBackgroundColor('#b3140c');
     this.physics.world.setBounds(0, 0, WORLD_W, 540);
@@ -54,11 +78,15 @@ export class SunHubScene extends Phaser.Scene {
       this.doorR.x = this.doorClosedR + 40;
       this.closeDoors(500);
     }
+
+    // デバッグ（F6）：正解した直後からムービーを流す
+    if (data?.debugIntro) this.time.delayedCall(400, () => this.debugPlayIntro());
   }
 
   // ---------- 見た目 ----------
   makeBackground() {
-    // 赤の濃淡がゆっくり揺らめく
+    // 赤の濃淡がゆっくり揺らめく（ボス戦前のムービーで止めて消すので、覚えておく）
+    this.blobs = [];
     for (let i = 0; i < 7; i++) {
       const blob = this.add
         .ellipse(
@@ -71,6 +99,7 @@ export class SunHubScene extends Phaser.Scene {
         )
         .setScrollFactor(0.4)
         .setDepth(-10);
+      this.blobs.push(blob);
       this.tweens.add({
         targets: blob,
         alpha: { from: 0.05, to: 0.3 },
@@ -83,13 +112,15 @@ export class SunHubScene extends Phaser.Scene {
     }
     // 解像度の低いノイズ（画面に固定）
     this.noise = this.add.image(0, 0, 'noise').setOrigin(0).setScale(8).setScrollFactor(0).setAlpha(0.06).setDepth(30);
-    this.time.addEvent({ delay: 120, loop: true, callback: () => redrawNoise(this.textures.get('noise')) });
+    this.noiseEvent = this.time.addEvent({ delay: 120, loop: true, callback: () => redrawNoise(this.textures.get('noise')) });
   }
 
   makeFloor() {
-    // 枠がない部屋なので、床は少し暗い赤の帯だけ
-    this.add.rectangle(0, FLOOR_Y, WORLD_W, 540 - FLOOR_Y, 0x8f0e08).setOrigin(0).setDepth(-5);
-    this.add.rectangle(0, FLOOR_Y, WORLD_W, 2, 0xc42a18, 0.5).setOrigin(0).setDepth(-5);
+    // 枠がない部屋なので、床は少し暗い赤の帯だけ（闇の部屋では色を消すので覚えておく）
+    this.floorRects = [
+      this.add.rectangle(0, FLOOR_Y, WORLD_W, 540 - FLOOR_Y, 0x8f0e08).setOrigin(0).setDepth(-5),
+      this.add.rectangle(0, FLOOR_Y, WORLD_W, 2, 0xc42a18, 0.5).setOrigin(0).setDepth(-5),
+    ];
     this.floor = this.add.zone(WORLD_W / 2, FLOOR_Y + 50, WORLD_W, 100);
     this.physics.add.existing(this.floor, true);
   }
@@ -103,25 +134,36 @@ export class SunHubScene extends Phaser.Scene {
     const h = 170;
     const left = STELE_X - w / 2;
     const top = FLOOR_Y - h;
-    const g = this.add.graphics().setDepth(0);
-    g.fillStyle(0x000000, 0.35).fillEllipse(STELE_X, FLOOR_Y + 2, w + 30, 14); // 影
-    g.fillStyle(0x060405).fillRect(left, top, w, h);
-    g.fillStyle(0x1a0d0c).fillRect(left, top, w, 3).fillRect(left, top, 3, h);
     let x = left + margin;
     const holeY = top + 58;
     this.holes = {};
     PLANET_ORDER.forEach((id, i) => {
       const r = radii[i];
-      g.fillStyle(0x2a0805).fillCircle(x + r, holeY, r + 1.5);
-      g.fillStyle(0x000000).fillCircle(x + r, holeY + 1, r);
       this.holes[id] = { x: x + r, y: holeY, r };
       x += r * 2 + gap;
     });
+    this.steleGfx = this.add.graphics().setDepth(0);
+    this.steleRect = { left, top, w, h };
+    this.drawSteleBody(false);
     // はめ込み済みの玉
     this.orbGfx = this.add.graphics().setDepth(1);
     // 謎解き（8個そろったときの公転・「ここは何点？」・遮光フィルター）
     this.riddle = new SteleRiddle(this, { x: STELE_X, top, w, h, holes: this.holes });
     this.drawPlacedOrbs();
+  }
+
+  // 石碑の本体と穴。dark：闇の部屋（赤みのない色で描き直す）
+  drawSteleBody(dark) {
+    const g = this.steleGfx;
+    const { left, top, w, h } = this.steleRect;
+    g.clear();
+    g.fillStyle(0x000000, 0.35).fillEllipse(STELE_X, FLOOR_Y + 2, w + 30, 14); // 影
+    g.fillStyle(dark ? 0x050505 : 0x060405).fillRect(left, top, w, h);
+    g.fillStyle(dark ? 0x161618 : 0x1a0d0c).fillRect(left, top, w, 3).fillRect(left, top, 3, h);
+    for (const { x, y, r } of Object.values(this.holes)) {
+      g.fillStyle(dark ? 0x1c1c20 : 0x2a0805).fillCircle(x, y, r + 1.5);
+      g.fillStyle(0x000000).fillCircle(x, y + 1, r);
+    }
   }
 
   drawPlacedOrbs() {
@@ -255,10 +297,9 @@ export class SunHubScene extends Phaser.Scene {
       if (text === null) return 'cancel';
       const result = await this.riddle.answer(text, (m) => this.say(m));
       if (result === 'correct') {
-        // 正解：はまっていた玉が浮かび上がって石碑のまわりを公転し始め、そのあとボス戦へ（まだないので止める）
+        // 正解：はまっていた玉が浮かび上がって石碑のまわりを公転し始め、ボス戦の前のムービーへ
         await this.riddle.alignAnimation(() => this.orbGfx.clear());
-        await this.say('穴にはまっていた玉が浮かび上がり、石碑のまわりを回りはじめた。');
-        this.riddle.stopForBoss();
+        await this.playIntroA();
         return 'correct';
       }
       if (result !== 'badEnd') return result;
@@ -312,11 +353,149 @@ export class SunHubScene extends Phaser.Scene {
     this.player.unlock();
   }
 
+  // ---------- ボス戦の前のムービー（objects/BossIntro.js） ----------
+  // A：静寂 → 引きの暗転 → 太陽の全景 → 圧縮 →（白）→ 5. 闇の部屋。闇の部屋では操作が戻る
+  async playIntroA() {
+    this.busy = true;
+    this.player.lock();
+    this.inMovie = true;
+    this.hint.setVisible(false);
+    this.movie = new BossMovie(this);
+    await this.movie.partA({
+      stele: this.riddle.center,
+      player: this.player,
+      freeze: () => (this.riddle.frozen = true),
+      overlays: [this.fogL, this.fogR, this.noise, this.riddle.redLight, this.hint, ...this.blobs],
+    });
+    this.enterDarkRoom();
+    await this.movie.fadeFromWhite();
+    this.inMovie = false;
+    this.busy = false;
+    this.player.unlock();
+  }
+
+  // 5. 闇の部屋：もとの部屋の視点。赤はすべて消えて真っ暗（太陽が玉になったので）。
+  // 石碑の上に白く輝く小さな玉が浮かび、表面に小さな黒い点。まわりを8つの玉が小さな軌道で回る。
+  // 明かりはこの玉の光だけで、プレイヤーのまわりがうっすら照らされる
+  enterDarkRoom() {
+    const cam = this.cameras.main;
+    cam.setZoom(1);
+    cam.setBackgroundColor('#000000');
+    cam.setBounds(0, 0, WORLD_W, 540);
+    cam.startFollow(this.player, true, 0.12, 0.12);
+    cam.centerOn(this.player.x, this.player.y);
+    for (const r of this.floorRects) r.setFillStyle(0x141216, r.fillAlpha);
+    for (const o of [this.fogL, this.fogR, this.noise, this.riddle.redLight, ...this.blobs]) o.setAlpha(0);
+    this.riddle.hideForDarkRoom();
+    this.drawSteleBody(true);
+
+    const ox = STELE_X;
+    const oy = this.riddle.stele.top - 64;
+    const orb = this.add.container(ox, oy).setDepth(30);
+    const glow = this.add.graphics();
+    for (let k = 5; k >= 1; k--) glow.fillStyle(0xfff8e8, 0.05 * (6 - k)).fillCircle(0, 0, 14 + k * 9);
+    const core = this.add.circle(0, 0, 14, 0xfffdf4);
+    const eye = this.add.graphics(); // 表面の小さな黒い点（目が開くとここが目になる）
+    const lines = this.add.graphics();
+    lines.lineStyle(1, 0x8a8478, 0.6);
+    const minis = PLANET_ORDER.map((id, i) => {
+      const rx = 26 + i * 6;
+      const ry = rx * 0.35;
+      lines.strokeEllipse(0, 0, rx * 2, ry * 2);
+      const g = this.add.graphics();
+      drawOrb(g, id, 0, 0, i === 4 || i === 5 ? 2.6 : 1.8);
+      return { g, rx, ry, a: i * 0.8, speed: 1.6 / (1 + i * 0.4) };
+    });
+    orb.add([lines, glow, core, eye, ...minis.map((m) => m.g)]);
+    this.darkRoom = { x: ox, y: oy, orb, glow, eye, minis, frozen: false };
+    this.drawEye(0, 1);
+    this.tweens.add({ targets: glow, alpha: { from: 0.75, to: 1 }, scale: { from: 0.96, to: 1.04 }, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+
+    // 暗さ：画面全体を黒く塗り、玉の光（大きく）とプレイヤーのまわり（うっすら）だけ消して明るくする
+    this.darkRT = this.add.renderTexture(0, 0, 960, 540).setOrigin(0).setScrollFactor(0).setDepth(40);
+    ensureLightTextures(this);
+    this.updateDarkRoom(0);
+  }
+
+  // 目：t = 0 は小さな黒い点、1 で開ききった目。dir の向き（-1 左 / 1 右）にいるプレイヤーを見る
+  drawEye(t, dir) {
+    const g = this.darkRoom.eye;
+    const ex = -4;
+    const ey = -3;
+    g.clear();
+    if (t <= 0.02) {
+      g.fillStyle(0x000000).fillCircle(ex, ey, 2.4);
+      return;
+    }
+    const w = 5 + 15 * t;
+    const h = 2 + 9 * t;
+    g.fillStyle(0x000000).fillEllipse(ex, ey, w, h); // まぶたの開き
+    g.fillStyle(0x9a1a0c).fillCircle(ex + dir * 2.5 * t, ey, 3.8 * t); // 赤い虹彩（プレイヤーのほうへ寄る）
+    g.fillStyle(0x000000).fillEllipse(ex + dir * 3 * t, ey, 1.6 * t, 5 * t); // 縦長の瞳
+  }
+
+  updateDarkRoom(delta) {
+    const d = this.darkRoom;
+    if (!d.frozen) {
+      for (const m of d.minis) {
+        m.a += m.speed * (delta / 1000);
+        m.g.setPosition(Math.cos(m.a) * m.rx, Math.sin(m.a) * m.ry).setDepth(0);
+      }
+    }
+    const cam = this.cameras.main;
+    const sx = d.x - cam.scrollX;
+    const sy = d.y - cam.scrollY;
+    const px = this.player.x - cam.scrollX;
+    const py = this.player.y - 14 - cam.scrollY;
+    const rt = this.darkRT;
+    rt.clear();
+    rt.fill(0x000000, 0.97);
+    rt.erase('light-big', sx - 330, sy - 330);
+    rt.erase('light-small', px - 110, py - 110);
+  }
+
+  // 白く輝く玉に手を伸ばす → B：目が開く → 画面が割れる →「（ここからボス戦）」で止める
+  async reachForOrb() {
+    this.busy = true;
+    this.player.lock();
+    this.hint.setVisible(false);
+    const i = await this.dialog.choose('白く輝く玉', [{ label: '手を伸ばす' }, { label: 'やめる' }]);
+    if (i !== 0) {
+      this.busy = false;
+      this.player.unlock();
+      return;
+    }
+    const d = this.darkRoom;
+    await this.movie.partB({
+      orb: { x: d.x, y: d.y },
+      player: this.player,
+      freeze: () => {
+        d.frozen = true;
+        this.tweens.killTweensOf(d.glow);
+      },
+      openEye: (t, dir) => this.drawEye(t, dir),
+      hideWorld: () => this.darkRT.setVisible(false),
+    });
+    this.riddle.stopForBoss({ quiet: true });
+  }
+
   // ---------- デバッグ（src/debug/Debug.js から。npm run dev で ?debug のときだけ使われる） ----------
   // 'pedestal'：石碑の前へ。'elevator'：エレベーターの前へ
   debugWarp(target) {
     this.player.body.reset(target === 'pedestal' ? STELE_X - 60 : ELEV_X, FLOOR_Y);
     this.player.setVelocity(0, 0);
+  }
+
+  // F6：正解した直後からムービーを流す（玉は8個はまった状態にしてある）
+  async debugPlayIntro() {
+    if (this.busy || this.movie) return;
+    this.busy = true;
+    this.player.lock();
+    this.player.body.reset(STELE_X - 60, FLOOR_Y);
+    this.drawPlacedOrbs();
+    this.riddle.refresh();
+    await this.riddle.alignAnimation(() => this.orbGfx.clear());
+    await this.playIntroA();
   }
 
   // F1・F2 のあと：石碑の見た目をセーブに合わせる
@@ -330,6 +509,17 @@ export class SunHubScene extends Phaser.Scene {
     const p = this.player;
     p.update(time);
     this.riddle.update(time, delta);
+    if (this.darkRoom) {
+      // 闇の部屋：玉の光と暗さ。調べられるのは白く輝く玉だけ（石碑・エレベーター・端の測定はできない）
+      if (p.x < EDGE) p.x += (EDGE - p.x) * 0.15;
+      if (p.x > WORLD_W - EDGE) p.x -= (p.x - (WORLD_W - EDGE)) * 0.15;
+      this.updateDarkRoom(delta);
+      const atOrb = Math.abs(p.x - this.darkRoom.x) < 60;
+      this.hint.setVisible(!this.busy && p.onGround && atOrb).setPosition(p.x, p.y - 40).setDepth(45);
+      if (!this.busy && p.interactPressed() && p.onGround && atOrb) this.reachForOrb();
+      return;
+    }
+    if (this.inMovie) return; // ボス戦前のムービー中は、霧や↑の表示をいじらない（ムービーが消していく）
 
     // 見えない壁：端では押し戻される
     if (p.x < EDGE) p.x += (EDGE - p.x) * 0.15;
