@@ -30,6 +30,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.launchedUntil = 0;
     this.launchVX = 0;
     this.conveyX = 0; // 土星の輪（動く歩道）に運ばれる速さ。シーン側が毎フレーム決める
+    this.tailwind = null; // 木星の追い風 { dir, ground, air, against }。シーン側が毎フレーム決める
+    this.inUpdraft = false; // 木星の上昇気流の中にいるか（シーン側が決める）
+    this.canGlide = false; // 上昇気流に乗った後、着地するまで滑空できる
+    this.gliding = false;
     this.water = null; // 土星の水 { top }。シーン側が毎フレーム決める
     this.wasInWater = false;
     this.waterIgnoreUntil = 0;
@@ -208,11 +212,28 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.lastGrounded = -9999;
       this.jumpCut = false;
     }
-    // ボタンを早く離すと低いジャンプ
-    if (!jumpHeld && !this.jumpCut && this.body.velocity.y < -120) {
+    // ボタンを早く離すと低いジャンプ（上昇気流で持ち上げられている間は切らない）
+    if (!jumpHeld && !this.jumpCut && this.body.velocity.y < -120 && !this.inUpdraft) {
       this.setVelocityY(this.body.velocity.y * 0.45);
       this.jumpCut = true;
     }
+
+    // 追い風（木星）：tailwind = { dir, ground, air, against } はシーン側が毎フレーム決める。
+    //   地面：風の向きに走ると速く、向かいに走ると遅い。立ち止まっている間は押されない（止まって読める）
+    //   空中：風に運ばれる（ボタンを離していても前へ飛ぶ）。だから低いジャンプでも横には遠くまで飛べる
+    const tw = this.tailwind;
+    if (tw) {
+      let vx;
+      if (this.onGround) vx = dir === tw.dir ? dir * (WALK_SPEED + tw.ground) : dir * WALK_SPEED * (dir ? tw.against : 0);
+      else if (this.inUpdraft) vx = dir * WALK_SPEED * 0.4 + tw.dir * tw.air * 0.15; // 上昇気流の中では風に流されにくく、真上へ舞い上がる
+      else vx = dir * WALK_SPEED * (dir === -tw.dir ? tw.against : 1) + tw.dir * tw.air;
+      this.setVelocityX(vx + this.conveyX);
+    }
+
+    // 滑空（木星の上昇気流に乗った後）：着地するまで、ジャンプを押している間はゆっくり落ちる
+    if (this.onGround) this.canGlide = false;
+    this.gliding = this.canGlide && jumpHeld && !this.onGround && this.body.velocity.y > 60;
+    if (this.gliding) this.setVelocityY(60);
 
     // 歩きの揺れ（仮のアニメーション）
     this.setScale(1, this.onGround && dir !== 0 ? 1 + Math.sin(time / 45) * 0.04 : 1);

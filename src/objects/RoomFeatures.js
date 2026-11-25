@@ -63,11 +63,17 @@ export class RoomFeatures {
     // 地面より下（届かない空洞）を雲の色で塗る。巨大な部屋で、地面が宙に浮いて見えないように
     if (stage?.terrain) this.objects.push(drawTerrainUnderside(scene, cm, mapX, mapY, stage.terrain.thickness ?? 4));
 
-    // 上半分の嵐（木星）：ゆっくり流れる帯と、ときどき稲光
+    // 上半分の嵐（木星）：ゆっくり流れる帯。稲光は落雷（stage.lightning）があれば、その予告として光る
     if (stage?.storm) {
       this.objects.push(...drawStormBands(scene, rcx, rcy, cm.R * TILE));
-      this.nextLightning = scene.time.now + 4000;
+      this.nextLightning = stage.lightning ? null : scene.time.now + 4000;
     }
+
+    // 追い風・上昇気流・落雷（木星）
+    this.mapX = mapX;
+    this.mapY = mapY;
+    this.cm = cm;
+    if (stage?.tailwind) this.setupTailwind(stage, player);
 
     // 横風ゾーン（木星）
     this.windZones = (stage?.windZones ?? []).map((w) => ({ ...w, x0: this.toWorld(w.from, 0)[0], x1: this.toWorld(w.to + 1, 0)[0] }));
@@ -209,6 +215,170 @@ export class RoomFeatures {
       this.objects.push(lamp.post, lamp.light);
       this.checkpoint = { x, y, lamp, lit: false };
     }
+  }
+
+  // ---------- 追い風（木星） ----------
+  setupTailwind(stage, player) {
+    const scene = this.scene;
+    this.tail = stage.tailwind;
+    this.windDir = GameState.data.orbs[this.planet.id] ? -1 : 1; // 玉を取った後は帰り向き（左）
+    // 風の筋（画面に固定。追い風の向きに流れる）
+    this.tailStreaks = Array.from({ length: 64 }, () =>
+      scene.add
+        .rectangle(Math.random() * 960, Math.random() * 540, 14 + Math.random() * 46, 2, 0xf8e8c8)
+        .setScrollFactor(0)
+        .setDepth(51)
+        .setAlpha(0),
+    );
+    this.objects.push(...this.tailStreaks);
+
+    // 上昇気流：地面から top の高さまでの光る柱。中に入ると持ち上げられる
+    this.updrafts = (stage.updrafts ?? []).map((u) => {
+      const [x0, top] = this.toWorld(u.from, u.top);
+      const [x1] = this.toWorld(u.to + 1, 0);
+      const ground = this.mapY + Math.min(...Array.from({ length: u.to - u.from + 1 }, (_, i) => this.cm.terrainSurface[PAD + u.from + i])) * TILE;
+      const col = scene.add.rectangle(x0, top, x1 - x0, ground - top, 0xfff0c0, 0.12).setOrigin(0).setDepth(-0.5);
+      const parts = Array.from({ length: 10 }, (_, i) => {
+        const r = scene.add.rectangle(x0 + 4 + Math.random() * (x1 - x0 - 8), ground - Math.random() * (ground - top), 2, 10, 0xfff8e0, 0.7).setDepth(-0.4);
+        scene.tweens.add({ targets: r, y: top, duration: 700 + Math.random() * 500, repeat: -1, onRepeat: () => (r.y = ground), delay: i * 70 });
+        return r;
+      });
+      this.objects.push(col, ...parts);
+      return { x0, x1, top, ground };
+    });
+
+    // 落雷：設定と、いま落ちている（予告中・落ちた直後の）雷
+    this.lightning = stage.lightning ?? null;
+    this.strikes = [];
+    this.nextStrike = scene.time.now + 2500;
+    this.flashRect = scene.add.rectangle(0, 0, 960, 540, 0xfff6e0, 0).setOrigin(0).setScrollFactor(0).setDepth(52);
+    this.objects.push(this.flashRect);
+    player.tailwind = { dir: this.windDir, ...this.tail };
+  }
+
+  updateTailwind(time, delta, player, inRoom, paused) {
+    const scene = this.scene;
+    const dt = delta / 1000;
+    player.tailwind = inRoom ? { dir: this.windDir, ...this.tail } : null;
+
+    // カメラは進む方向の先を少し多めに見せる（部屋の外ではまっすぐ）
+    const cam = scene.cameras.main;
+    const want = inRoom ? -this.windDir * 180 : 0;
+    cam.followOffset.x += (want - cam.followOffset.x) * 0.04;
+
+    // 風の筋
+    const speed = (700 + 300 * Math.random()) * dt;
+    for (const s of this.tailStreaks) {
+      s.x += this.windDir * speed * (0.6 + s.width / 60);
+      if (this.windDir > 0 && s.x > 1000) s.x = -60;
+      if (this.windDir < 0 && s.x < -60) s.x = 1000;
+      s.setAlpha(inRoom ? 0.55 : 0);
+    }
+
+    // 上昇気流：中にいる間は持ち上げられ、そのあと着地するまで滑空できる
+    const cx = player.body.center.x;
+    const up = inRoom ? this.updrafts.find((u) => cx >= u.x0 && cx < u.x1 && player.body.bottom > u.top) : null;
+    player.inUpdraft = !!up;
+    if (up && !paused) {
+      player.body.setVelocityY(Math.max(player.body.velocity.y - 4200 * dt, -560));
+      player.canGlide = true;
+    }
+
+    if (this.lightning) this.updateLightning(time, player, inRoom, paused);
+  }
+
+  // 落雷：進む方向の少し先の地面が約1秒光り（画面も小さく光る）、そのあと雷が落ちる。落ちた瞬間の地面の近くにいたらミス
+  updateLightning(time, player, inRoom, paused) {
+    const L = this.lightning;
+    const scene = this.scene;
+    if (inRoom && !paused && time >= this.nextStrike && time >= (this.graceUntil ?? 0)) {
+      this.nextStrike = time + L.interval[0] + Math.random() * (L.interval[1] - L.interval[0]);
+      const x = player.x + this.windDir * (L.ahead[0] + Math.random() * (L.ahead[1] - L.ahead[0]));
+      const col = Math.floor((x - this.mapX) / TILE);
+      const relCol = col - PAD;
+      const surf = this.cm.terrainSurface[col];
+      const rs = this.stage.redSpot;
+      const cp = this.stage.checkpoint;
+      // 平らな地面の上だけ（前後6マスが同じ高さ）。谷の坂や跳び越えた先の着地点、上昇気流のそばには落とさない
+      // （坂を上り下りしている最中や、着地の瞬間に落ちると、走りながらではよけにくい）。
+      // 窪地（大赤斑）・チェックポイントのそば・扉の近くにも落とさない
+      const flat = Array.from({ length: 13 }, (_, i) => this.cm.terrainSurface[col - 6 + i]).every((v) => v === surf);
+      const nearUpdraft = this.updrafts.some((u) => x > u.x0 - 4 * TILE && x < u.x1 + 4 * TILE);
+      const ok =
+        surf > 0 &&
+        flat &&
+        !nearUpdraft &&
+        relCol >= (L.startCol ?? 0) &&
+        !(rs && relCol >= rs.from - 1 && relCol <= rs.to + 1) &&
+        !(cp && Math.abs(relCol - cp.col) < 4) &&
+        !this.strikes.some((s) => Math.abs(s.x - x) < 60);
+      if (ok) this.spawnStrike(x, this.mapY + surf * TILE, time);
+    }
+    for (const s of this.strikes) {
+      if (s.state === 'warn' && time >= s.at) this.fireStrike(s);
+      if (s.state === 'strike') {
+        const b = player.body;
+        const hit = b.right > s.x - L.width / 2 && b.left < s.x + L.width / 2 && b.bottom > s.ground - L.height && b.top < s.ground;
+        if (hit && !paused) this.onMiss?.();
+        if (time >= s.until) this.endStrike(s);
+      }
+    }
+    this.strikes = this.strikes.filter((s) => s.state !== 'done');
+  }
+
+  spawnStrike(x, ground, time) {
+    const scene = this.scene;
+    const L = this.lightning;
+    // 予告：地面の光と、空から細い光。画面も小さく光る（稲光）
+    const glow = scene.add.ellipse(x, ground, L.width * 1.6, 10, 0xfff2a0, 0.9).setDepth(9);
+    const beam = scene.add.rectangle(x, ground, 3, 520, 0xfff6d0, 0.25).setOrigin(0.5, 1).setDepth(8.5);
+    scene.tweens.add({ targets: glow, alpha: { from: 0.3, to: 1 }, scaleX: { from: 0.6, to: 1.2 }, duration: 160, yoyo: true, repeat: -1 });
+    this.flashRect.setAlpha(0.18);
+    scene.tweens.add({ targets: this.flashRect, alpha: 0, duration: 260 });
+    this.strikes.push({ x, ground, at: time + L.warn, until: 0, state: 'warn', glow, beam });
+  }
+
+  fireStrike(s) {
+    const scene = this.scene;
+    const L = this.lightning;
+    s.state = 'strike';
+    s.until = scene.time.now + L.strike;
+    scene.tweens.killTweensOf(s.glow);
+    s.glow.destroy();
+    s.beam.destroy();
+    // 稲妻（空から地面までのギザギザ）と、地面の閃光
+    const g = scene.add.graphics().setDepth(9.5);
+    g.lineStyle(5, 0xfffbe8, 1);
+    g.beginPath();
+    let y = s.ground - 560;
+    let x = s.x + (Math.random() - 0.5) * 40;
+    g.moveTo(x, y);
+    while (y < s.ground) {
+      y = Math.min(s.ground, y + 30 + Math.random() * 40);
+      x = s.x + (y >= s.ground ? 0 : (Math.random() - 0.5) * 36);
+      g.lineTo(x, y);
+    }
+    g.strokePath();
+    g.fillStyle(0xfff6c0, 0.9).fillEllipse(s.x, s.ground - 6, L.width * 2, L.height * 0.9);
+    s.bolt = g;
+    this.flashRect.setAlpha(0.42);
+    scene.tweens.add({ targets: this.flashRect, alpha: 0, duration: 380 });
+    scene.cameras.main.shake(160, 0.006);
+  }
+
+  endStrike(s) {
+    s.state = 'done';
+    const g = s.bolt;
+    this.scene.tweens.add({ targets: g, alpha: 0, duration: 200, onComplete: () => g.destroy() });
+  }
+
+  clearStrikes() {
+    for (const s of this.strikes ?? []) {
+      s.glow?.destroy();
+      s.beam?.destroy();
+      s.bolt?.destroy();
+    }
+    this.strikes = [];
   }
 
   setupSwim(stage, cm, rcx, rcy) {
@@ -453,6 +623,7 @@ export class RoomFeatures {
     for (const m of this.moons) m.update(time, delta, player);
     const inRoom = this.inRoom(player);
     if (this.windZones.length) this.updateWindZones(time, delta, player, inRoom);
+    if (this.tail) this.updateTailwind(time, delta, player, inRoom, this.isPaused());
     if (this.swim) this.updateSwim(time, delta, player, this.isPaused());
     if (this.waters.length) {
       const w = this.waters.find((ww) => player.x >= ww.x0 && player.x < ww.x1);
@@ -542,6 +713,11 @@ export class RoomFeatures {
     this.enemies.forEach((e) => e.reset());
     if (this.mz) this.mz.inside = null;
     if (this.swim) this.breath = this.breathMax; // 海王星：息は満タンから
+    if (this.tail) {
+      // 木星：落ちている雷を消し、やり直した直後の2秒は雷を落とさない
+      this.clearStrikes();
+      this.graceUntil = this.scene.time.now + 2000;
+    }
   }
 
   // 横風ゾーン：中にいる間だけ横風（強弱がゆっくり変わる突風）。画面に風の筋を流す
@@ -567,15 +743,24 @@ export class RoomFeatures {
     const t = this.layer.getTileAtWorldXY(b.center.x, b.bottom + 4);
     if (!t || t.index !== T.REDSPOT || !b.blocked.down) return;
     const { vx, vy } = this.redSpot.launch;
-    const dir = player.x < this.redSpot.centerX ? -1 : 1;
+    // forward：追い風の向き（前）へ。そうでなければ来た側（渦の中心より左なら左）へ
+    const dir = this.redSpot.forward && this.windDir ? this.windDir : player.x < this.redSpot.centerX ? -1 : 1;
     player.launch(dir * vx, vy);
     this.scene.cameras.main.shake(250, 0.006);
     this.scene.cameras.main.flash(150, 200, 60, 40);
   }
 
-  // 玉を取った：影は消えて、帰り道には出ない
+  // 玉を取った：影は消えて、帰り道には出ない。追い風は向きが反転して、帰りも追い風になる
   onOrbTaken() {
     this.enemies.forEach((e) => e.vanish());
+    if (this.tail && this.windDir !== -1) {
+      this.windDir = -1;
+      this.clearStrikes();
+      this.nextStrike = this.scene.time.now + 2500;
+      this.scene.cameras.main.shake(700, 0.012);
+      this.flashRect.setAlpha(0.35);
+      this.scene.tweens.add({ targets: this.flashRect, alpha: 0, duration: 600 });
+    }
   }
 
   // 触れているアイテム（なければ null）
@@ -648,6 +833,9 @@ export class RoomFeatures {
       player.mirrored = false;
       player.conveyX = 0;
       player.water = null;
+      player.tailwind = null;
+      player.inUpdraft = false;
+      player.canGlide = false;
       player.body.setAllowGravity(true);
     }
     if (this.blur) {
@@ -657,6 +845,10 @@ export class RoomFeatures {
     }
     this.colliders.forEach((c) => c.destroy());
     this.moon?.destroy();
+    if (this.tail) {
+      this.clearStrikes();
+      this.scene.cameras.main.setFollowOffset(0, 0); // 木星：先読みしていたカメラを戻す
+    }
     this.moons.forEach((m) => m.destroy());
     this.enemies.forEach((e) => e.destroy());
     this.objects.forEach((o) => o.destroy());

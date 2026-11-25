@@ -18,7 +18,28 @@ function checkPlanet(id) {
   const planet = PLANETS[id];
   const cm = buildCircleMap(planet, STAGES[id] ?? null);
   if (STAGES[id]?.swim) return checkSwim(id, cm);
+  if (!STAGES[id]?.tailwind) return analyze(id, planet, cm, { windDir: 0, from: 'door', goal: 'door' });
+
+  // 追い風の部屋（木星）：行き（右向きの風）と帰り（玉を取った後の左向きの風）を別々に調べる
+  //   行き：扉の前から出発。玉まで行けるか。行ける場所のどこからでも、玉か扉の前へ行けるか
+  //   帰り：台座の上から出発。扉の前まで戻れるか。行ける場所のどこからでも、扉の前へ戻れるか
+  const out = analyze(id, planet, cm, { windDir: 1, from: 'door', goal: 'orbOrDoor' });
+  const back = analyze(id, planet, cm, { windDir: -1, from: 'pedestal', goal: 'door' });
+  return {
+    id,
+    nodes: out.nodes + back.nodes,
+    trapped: [...out.trapped, ...back.trapped],
+    orbReached: out.orbReached && back.startCanReturn,
+    note: `  行き ${out.nodes}・帰り ${back.nodes}（追い風の向きを変えて2回）${back.startCanReturn ? '' : '  帰り：台座から扉へ戻れない'}`,
+  };
+}
+
+// プレイヤーの動きをシミュレーションして、行ける場所と、そこから goal へ行けるかを調べる
+//   windDir：追い風の向き（0 なら風なし）。from：'door'（扉の前）か 'pedestal'（台座の上）
+//   goal：'door'（扉の前）か 'orbOrDoor'（玉に届く所か扉の前）
+function analyze(id, planet, cm, { windDir, from, goal }) {
   const { data, cols, rows, floorRow, pedestal } = cm;
+  const tw = STAGES[id]?.tailwind;
   const solidCell = (c, r) => r < 0 || r >= rows || c < 0 || c >= cols || data[r][c] >= 0;
   const hit = (x, y) => {
     // x: 中心, y: 足元（px）
@@ -42,7 +63,9 @@ function checkPlanet(id) {
     let airborne = false;
     for (let f = 0; f < 600; f++) {
       const dir = f < switchFrame ? dirA : dirB;
-      const nx = x + dir * WALK_SPEED * DT;
+      // 空中の横の速さ。追い風があれば Player.js と同じく、風に運ばれ、向かいに押すと遅い
+      const vx = windDir ? dir * WALK_SPEED * (dir === -windDir ? tw.against : 1) + windDir * tw.air : dir * WALK_SPEED;
+      const nx = x + vx * DT;
       if (!hit(nx, y)) x = nx;
       vy = Math.min(vy + g * DT, MAX_FALL);
       const ny = y + vy * DT;
@@ -67,15 +90,19 @@ function checkPlanet(id) {
   for (const a of [-1, 0, 1]) for (const sw of [0, 8, 16, 24, 999]) for (const b of [-1, 0, 1]) plans.push([a, sw, b]);
 
   const keyOf = (x, y) => (x === -1 && y === -1 ? 'EXIT' : Math.round(x / 4) + ',' + Math.round(y));
-  // 出発点：ふつうは扉の前の床。てっぺんに扉がある部屋は、穴から落ちて着地した所
-  const start = topDoor
-    ? sim(((topDoor.col0 + topDoor.col1 + 1) / 2) * TILE, topDoor.interiorTop * TILE, false, 0, 0, 0)
-    : [2 * TILE + TILE / 2, floorRow * TILE];
+  // 出発点：ふつうは扉の前の床。てっぺんに扉がある部屋は、穴から落ちて着地した所。
+  // from === 'pedestal' なら台座の上（玉を取った直後）
+  const start =
+    from === 'pedestal'
+      ? [(pedestal.col + 1) * TILE, pedestal.row * TILE]
+      : topDoor
+        ? sim(((topDoor.col0 + topDoor.col1 + 1) / 2) * TILE, topDoor.interiorTop * TILE, false, 0, 0, 0)
+        : [2 * TILE + TILE / 2, floorRow * TILE];
   // 月などで運ばれて行く場所（アイテムの位置）からも出発させて、そこから戻れるかも調べる
   const itemSpots = (STAGES[id]?.items ?? [])
     .map((it) => sim((PAD + it.col) * TILE, (PAD + it.row) * TILE + 6, false, 0, 0, 0))
     .filter(Boolean);
-  const links = (STAGES[id]?.checkLinks ?? []).map((l) => ({
+  const links = (STAGES[id]?.checkLinks ?? []).filter((l) => l.windDir === undefined || l.windDir === windDir).map((l) => ({
     fy: (PAD + l.from.row) * TILE,
     x0: (PAD + l.from.col0) * TILE,
     x1: (PAD + l.from.col1 + 1) * TILE,
@@ -112,9 +139,14 @@ function checkPlanet(id) {
   for (const [a, outs] of edges) for (const b of outs) (rev.get(b) ?? rev.set(b, []).get(b)).push(a);
   const canReturn = new Set();
   const q2 = [];
+  // 台座の上に立てるか、台座の横から跳んで玉（台座の上 約14px）に触れられる高さまで行けるか
+  const pedL = pedestal.col * TILE;
+  const pedR = (pedestal.col + 2) * TILE;
+  const pedTopY = pedestal.row * TILE;
+  const nearOrb = (x, y) => x > pedL - 24 && x < pedR + 24 && y <= pedTopY + 2 * TILE;
   for (const [k, [x, y]] of nodes) {
     const atDoor = topDoor ? k === 'EXIT' : y === floorRow * TILE && x < (cm.ledgeEnd - 1) * TILE;
-    if (atDoor) {
+    if (atDoor || (goal === 'orbOrDoor' && nearOrb(x, y))) {
       canReturn.add(k);
       q2.push(k);
     }
@@ -129,13 +161,9 @@ function checkPlanet(id) {
   }
 
   const trapped = [...nodes].filter(([k]) => !canReturn.has(k) && k !== 'EXIT').map(([, p]) => p);
-  // 台座の上に立てるか、台座の横から跳んで玉（台座の上 約14px）に触れられる高さまで行けるか
-  const pedL = pedestal.col * TILE;
-  const pedR = (pedestal.col + 2) * TILE;
-  const pedTopY = pedestal.row * TILE;
-  const orbReached = [...nodes.values()].some(([x, y]) => x > pedL - 24 && x < pedR + 24 && y <= pedTopY + 2 * TILE);
+  const orbReached = [...nodes.values()].some(([x, y]) => nearOrb(x, y));
 
-  return { id, nodes: nodes.size, trapped, orbReached };
+  return { id, nodes: nodes.size, trapped, orbReached, startCanReturn: canReturn.has(keyOf(...start)) };
 }
 
 // 水の中の部屋（海王星）：どこへでも泳げるので、ジャンプのシミュレーションはしない。
