@@ -107,6 +107,7 @@ const ULT_CHARGE = 'よかろう。ならば、この部屋ごと灼き尽くし
 const ULT_NAME = '最終奥義――紅炎天墜';
 const ULT_ESCAPE = '逃がすものか……どこまでも追ってやる';
 const SKIP_HOLD_MS = 700;
+const SUBTITLE_CHAR_MS = 40; // ボスのセリフを1文字ずつ表示する間隔
 
 export class BossScene extends Phaser.Scene {
   constructor() {
@@ -836,7 +837,7 @@ export class BossScene extends Phaser.Scene {
     const quake = this.tweens.add({ targets: c, x: { from: W / 2 - 10, to: W / 2 + 10 }, duration: 50, repeat: -1, yoyo: true });
     this.ultObjs.push({ destroy: () => quake.stop() });
     for (let i = 1; i <= ULT_RAGE.length; i++) {
-      this.showSubtitle(ULT_RAGE.slice(0, i), { hold: true, big: true });
+      this.showSubtitle(ULT_RAGE.slice(0, i), { hold: true, big: true, type: false, shake: true });
       cam.shake(70, 0.006);
       if (ULT_RAGE[i - 1] !== '…') Sound.play('rageHit');
       if (!(await sw(55))) return false;
@@ -1028,7 +1029,7 @@ export class BossScene extends Phaser.Scene {
     this.hint.setVisible(false);
     p.setDepth(0.5); // 扉の奥へ
     await this.tweenP({ targets: p, x: ELEV_X, duration: 250 });
-    this.showSubtitle(ULT_ESCAPE, { hold: true });
+    this.showSubtitle(ULT_ESCAPE, { hold: true, shake: true });
     await this.wait(1600);
     // 効果音：扉が閉まる
     Sound.play('doorClose');
@@ -1099,7 +1100,9 @@ export class BossScene extends Phaser.Scene {
   }
 
   // ---------- セリフ（字幕。すべてボスの声：少し大きく、赤みのある色） ----------
-  showSubtitle(text, { hold = false, ms = 1500, big = false } = {}) {
+  // type：1文字ずつ表示する（ボスの声なので、文字送りの音は低い）。shake：怒ったセリフは文字を小刻みに震わせる
+  // ms（消えるまで）は、全部表示し終わってから数える
+  showSubtitle(text, { hold = false, ms = 1500, big = false, type = true, shake = false } = {}) {
     if (!this.subtitle) {
       this.subtitle = this.add
         .text(480, 492, '', { fontFamily: FONT, fontSize: '27px', color: '#ff9c84', stroke: '#1a0000', strokeThickness: 5 })
@@ -1109,12 +1112,36 @@ export class BossScene extends Phaser.Scene {
     const s = this.subtitle;
     this.tweens.killTweensOf(s);
     this.subtitleTimer?.remove();
-    s.setText(text).setAlpha(1).setFontSize(big ? 32 : 27);
-    if (!hold) this.subtitleTimer = this.time.delayedCall(ms, () => this.hideSubtitle());
+    this.subtitleTyping?.remove();
+    this.subtitleShake = shake;
+    s.setPosition(480, 492).setAlpha(1).setFontSize(big ? 32 : 27);
+    const chars = Array.from(text);
+    const done = () => {
+      s.setText(text);
+      if (!hold) this.subtitleTimer = this.time.delayedCall(ms, () => this.hideSubtitle());
+    };
+    if (!type || chars.length <= 1) {
+      done();
+      return;
+    }
+    let shown = 0;
+    s.setText('');
+    this.subtitleTyping = this.time.addEvent({
+      delay: SUBTITLE_CHAR_MS,
+      repeat: chars.length - 1,
+      callback: () => {
+        shown += 1;
+        s.setText(chars.slice(0, shown).join(''));
+        if (shown % 2 === 1 && !/[\s　、。…！？「」]/.test(chars[shown - 1])) Sound.play('text', { low: true });
+        if (shown >= chars.length) done();
+      },
+    });
   }
 
   hideSubtitle(now = false) {
     this.subtitleTimer?.remove();
+    this.subtitleTyping?.remove();
+    this.subtitleShake = false;
     const s = this.subtitle;
     if (!s) return;
     this.tweens.killTweensOf(s);
@@ -1210,6 +1237,10 @@ export class BossScene extends Phaser.Scene {
 
   // ---------- 毎フレーム ----------
   update(time, delta) {
+    if (this.subtitle) {
+      if (this.subtitleShake) this.subtitle.setPosition(480 + Phaser.Math.Between(-2, 2), 492 + Phaser.Math.Between(-1, 1));
+      else this.subtitle.setPosition(480, 492);
+    }
     if (this.__hitStop) return; // ヒットストップ中は、すべて止める
     const p = this.player;
     p.update(time);

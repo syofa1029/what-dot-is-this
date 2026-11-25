@@ -1,6 +1,8 @@
 import { FONT } from '../config/planets.js';
 import { Sound } from './Sound.js';
 
+const CHAR_MS = 32; // 1文字ずつ表示する間隔
+
 // メッセージウィンドウと選択肢。カメラに固定して表示する。
 // message() / choose() は Promise を返す。
 export class Dialog {
@@ -34,21 +36,45 @@ export class Dialog {
   }
 
   // opts.mirror: 鏡文字（左右反転して表示）
+  // 1文字ずつ表示する（小さな「ピッ」）。決定キーで一気に表示、もう一度押すと次へ
   message(text, opts = {}) {
     this.open = true;
     this._clearOptions();
     this.box.setVisible(true);
-    this.text.setText(text);
     this.text.setFlipX(!!opts.mirror);
-    this.cursor.setVisible(true);
-    Sound.play('text');
+    const chars = Array.from(text);
+    let shown = 0;
+    let typing = chars.length > 0;
+    this.text.setText('');
+    this.cursor.setVisible(false);
+    const finish = () => {
+      typing = false;
+      timer.remove();
+      this.text.setText(text);
+      this.cursor.setVisible(true);
+    };
+    const timer = this.scene.time.addEvent({
+      delay: CHAR_MS,
+      loop: true,
+      callback: () => {
+        shown += 1;
+        this.text.setText(chars.slice(0, shown).join(''));
+        // 文字送りの音（小さく。空白や句読点では鳴らさず、2文字に1回）
+        if (shown % 2 === 1 && !/[\s　、。，．・…！？「」（）]/.test(chars[shown - 1])) Sound.play('text');
+        if (shown >= chars.length) finish();
+      },
+    });
+    if (!typing) finish();
     return new Promise((resolve) => {
       const off = this._listen((e) => {
-        if (['KeyZ', 'Space', 'Enter', 'KeyX', 'Escape'].includes(e.code)) {
-          off();
-          this.close();
-          resolve();
+        if (!['KeyZ', 'Space', 'Enter', 'KeyX', 'Escape'].includes(e.code)) return;
+        if (typing) {
+          finish();
+          return;
         }
+        off();
+        this.close();
+        resolve();
       });
     });
   }
