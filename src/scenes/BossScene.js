@@ -30,6 +30,7 @@ const DARK_DEPTH = 20;
 const EYES_DEPTH = FX_DEPTH + 2; // 本体の目は暗闇の中でも見える
 const LOW_EYE_DEPTH = FX_DEPTH + 1;
 const START_X = 300;
+const EDGE_PAD = 40; // 画面が揺れても端が見えないよう、背景・暗闇・床は画面より少し大きく作る
 
 // 本体の大きな目の並び（フェーズ1・2は3つ、フェーズ3は5つ）
 const LAYOUT = {
@@ -59,8 +60,40 @@ const LOOK = {
   1: { rim: 0xff6a20, aura: null, dark: false, shake: false, heat: 0 },
   2: { rim: 0xffc850, aura: 0xffb040, dark: false, shake: true, heat: 0.14 },
   3: { rim: 0x8a1838, aura: 0xd02848, dark: true, shake: false, heat: 0 },
-  pinch: { rim: 0xff3010, aura: 0xff5020, dark: false, shake: true, heat: 0.2 },
+  // 最終奥義：フェーズ3の暗さのまま始まり、技名のあと（溶岩）は明るくなる（LIT）
+  pinch: { rim: 0xff3010, aura: 0xff5020, dark: true, shake: false, heat: 0 },
+  pinchLit: { rim: 0xff3010, aura: 0xff5020, dark: false, shake: true, heat: 0.2 },
 };
+
+// ---------- セリフ（boss-lines.md。すべてボスの声） ----------
+// 流れを止めないセリフ：字幕だけ1.5秒ほど出す（戦いは止めない）
+const START_LINES = {
+  1: '見抜いたところで、何が変わる',
+  2: '焦げ跡ひとつ残さず、消してやろう',
+  3: '闇の中で、本物の目を探してみろ',
+};
+// 踏まれたとき（踏んだ回数ごと。3回目はフェーズのあいだへ進むのでない）
+const STOMP_LINES = {
+  1: { 1: '……ほう', 2: '小さき者が、よく跳ねる' },
+  2: { 1: 'ぐ……熱いだろう？　もっと燃えろ', 2: 'なぜだ……なぜ見える' },
+  3: { 1: 'この姿を見せたのは、お前が初めてだ' },
+};
+const FAKE_LINE = 'はずれだ'; // 偽の目を踏んだ（そのフェーズの挑戦で最初の1回だけ）
+const TRICK_DODGED_LINE = '……よけた、だと？';
+// ミスしてやり直すときのあおり（同じフェーズで続けてミスした回数で変わる）
+const TAUNTS = [
+  { upTo: 2, lines: ['点は点のまま、消えるがいい', '遅い', '見えていないではないか'] },
+  { upTo: 5, lines: ['何度来ても同じだ', 'まだやるのか'] },
+  { upTo: Infinity, lines: ['……しぶといな', 'その執念だけは、認めてやろう'] },
+];
+// 流れを止めるセリフ（一度見たら飛ばす／短くする）
+const LINE_T12 = '……まだ、見えているのか';
+const LINE_T23 = 'ならば、すべての点を見よ';
+const ULT_RAGE = 'おのれ……おのれ、おのれおのれ……！';
+const ULT_CHARGE = 'よかろう。ならば、この部屋ごと灼き尽くしてくれる';
+const ULT_NAME = '最終奥義――紅炎天墜';
+const ULT_ESCAPE = '逃がすものか……どこまでも追ってやる';
+const SKIP_HOLD_MS = 700;
 
 export class BossScene extends Phaser.Scene {
   constructor() {
@@ -84,6 +117,13 @@ export class BossScene extends Phaser.Scene {
     this.nextBlink = 0;
     this.darkAlpha = 0;
     this.doorsOpen = false;
+    this.subtitle = null;
+    this.missCount = 0;
+    this.skipWaiters = new Set();
+    this.ultSkip = false;
+    this.ultObjs = [];
+    this.dripEvent = null;
+    this.events.once('shutdown', () => this.stopUltSkip());
 
     const cam = this.cameras.main;
     cam.setBackgroundColor('#2a0302');
@@ -93,7 +133,8 @@ export class BossScene extends Phaser.Scene {
     this.makeFloor();
     this.makeElevator();
     this.makeBoss();
-    this.darkRT = this.add.renderTexture(0, 0, W, 540).setOrigin(0).setDepth(DARK_DEPTH).setVisible(false);
+    this.bossGlow = this.add.graphics().setDepth(FX_DEPTH - 1); // 最終奥義で本体が内側から光る（暗闇の上に描く）
+    this.darkRT = this.add.renderTexture(-EDGE_PAD, -EDGE_PAD, W + EDGE_PAD * 2, 540 + EDGE_PAD * 2).setOrigin(0).setDepth(DARK_DEPTH).setVisible(false);
 
     const fromIntro = data?.from === 'intro';
     const startX = fromIntro ? Phaser.Math.Clamp(data?.px ?? START_X, 60, W - 60) : START_X;
@@ -109,23 +150,23 @@ export class BossScene extends Phaser.Scene {
   // ---------- 見た目 ----------
   makeBackground() {
     // 赤い炎の色がよみがえった巨大な空間（ムービーの最後の画面と同じ絵から始める）
-    this.add.image(W / 2, 270, 'intro-fire').setDisplaySize(W, 540).setDepth(-20);
-    const pulse = this.add.rectangle(0, 0, W, 540, 0xff8030, 0).setOrigin(0).setDepth(-19);
+    this.add.image(W / 2, 270, 'intro-fire').setDisplaySize(W + EDGE_PAD * 2, 540 + EDGE_PAD * 2).setDepth(-20);
+    const pulse = this.add.rectangle(-EDGE_PAD, -EDGE_PAD, W + EDGE_PAD * 2, 540 + EDGE_PAD * 2, 0xff8030, 0).setOrigin(0).setDepth(-19);
     this.tweens.add({ targets: pulse, fillAlpha: { from: 0, to: 0.12 }, duration: 1700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     for (let i = 0; i < 60; i++) {
       const e = this.add.circle(Math.random() * W, 540 + Math.random() * 200, 1 + Math.random() * 2.5, Math.random() < 0.5 ? 0xffd080 : 0xff7030, 0.85).setDepth(-18);
       this.tweens.add({ targets: e, y: -20, x: e.x + (Math.random() - 0.5) * 120, duration: 2800 + Math.random() * 3200, repeat: -1, delay: Math.random() * 3000 });
     }
     // 画面の熱さ（フェーズ2・ピンチで背景を明るくする。本体の黒さは変えない）
-    this.heat = this.add.rectangle(0, 0, W, 540, 0xffa040, 0).setOrigin(0).setDepth(-17).setBlendMode(Phaser.BlendModes.ADD);
+    this.heat = this.add.rectangle(-EDGE_PAD, -EDGE_PAD, W + EDGE_PAD * 2, 540 + EDGE_PAD * 2, 0xffa040, 0).setOrigin(0).setDepth(-17).setBlendMode(Phaser.BlendModes.ADD);
   }
 
   makeFloor() {
     // 黒い岩の床（ふちが炎の色に光る）
     this.floorGfx = this.add.graphics().setDepth(5);
-    this.floorGfx.fillStyle(0x120605).fillRect(0, FLOOR_Y, W, 540 - FLOOR_Y);
-    this.floorGfx.fillStyle(0xff7a2a, 0.75).fillRect(0, FLOOR_Y, W, 2);
-    this.floorGfx.fillStyle(0xff5a1a, 0.18).fillRect(0, FLOOR_Y + 2, W, 6);
+    this.floorGfx.fillStyle(0x120605).fillRect(-EDGE_PAD, FLOOR_Y, W + EDGE_PAD * 2, 540 + EDGE_PAD - FLOOR_Y);
+    this.floorGfx.fillStyle(0xff7a2a, 0.75).fillRect(-EDGE_PAD, FLOOR_Y, W + EDGE_PAD * 2, 2);
+    this.floorGfx.fillStyle(0xff5a1a, 0.18).fillRect(-EDGE_PAD, FLOOR_Y + 2, W + EDGE_PAD * 2, 6);
     this.floor = this.add.zone(W / 2, FLOOR_Y + 50, W, 100);
     this.physics.add.existing(this.floor, true);
   }
@@ -232,6 +273,12 @@ export class BossScene extends Phaser.Scene {
       if (e.state === 'out') {
         g.fillStyle(0x000000).fillEllipse(0, 0, 44 * s, 22 * s);
         g.lineStyle(2, 0xff6a20, 0.6).strokeEllipse(0, 0, 44 * s, 22 * s);
+      } else if (e.state === 'rage') {
+        // 真っ赤に見開いた目（最終奥義）
+        g.fillStyle(0x000000).fillEllipse(0, 0, 50 * s, 34 * s);
+        g.fillStyle(0xff2a10).fillEllipse(0, 0, 44 * s, 30 * s);
+        g.fillStyle(0x5a0000).fillCircle(dir * 5 * s, 0, 9 * s);
+        g.fillStyle(0xfff0c0).fillEllipse(dir * 5 * s, 0, 2.5 * s, 14 * s);
       } else if (e.state === 'open') A.drawEyeAt(g, 0, 0, s, dir, false, blinking ? 0 : 1);
       else if (e.state === 'squint') A.drawEyeAt(g, 0, 0, s, dir, false, 0.28);
       else {
@@ -295,9 +342,12 @@ export class BossScene extends Phaser.Scene {
   async beginPhase(phase, mode) {
     const gen = ++this.gen;
     const p = this.player;
+    if (mode !== 'retry') this.missCount = 0; // 同じフェーズで続けてミスした回数（あおりが変わる）
     this.phase = phase;
     this.stomps = 0;
     this.trickDone = false;
+    this.saidFake = false;
+    this.stopDrips();
     this.realSlot = null;
     this.ended = false;
     this.busy = true;
@@ -311,6 +361,7 @@ export class BossScene extends Phaser.Scene {
 
     if (phase === 'pinch') return this.runPinch(gen, mode);
 
+    this.setBossGlow(0);
     this.setEyeLayout(phase === 3 ? 5 : 3);
     for (const e of this.bodyEyes) e.state = phase === 3 ? 'open' : 'closed';
     if (mode === 'intro') {
@@ -322,9 +373,11 @@ export class BossScene extends Phaser.Scene {
       if (!(await this.w(gen, 400))) return;
     }
     if (phase !== 3) this.bodyEyes[0].state = 'open';
+    if (mode === 'retry') this.say(this.taunt()); // やり直し：あおり（戦いは止めない）
     if (!(await this.w(gen, mode === 'retry' ? 250 : 450))) return;
     this.busy = false;
     p.unlock();
+    if (mode !== 'retry') this.say(START_LINES[phase]); // 始まりのセリフ（戦いは止めない）
     this.fight(gen);
   }
 
@@ -524,8 +577,10 @@ export class BossScene extends Phaser.Scene {
       e.stompable = false;
     }
     if (stomped) {
-      // 踏まれた：目が閉じ、巨体がもだえる
+      // 踏まれた：目が閉じ、巨体がもだえる（セリフは戦いを止めない）
       // 効果音：低い悲鳴、ぶよっとした踏みごたえ
+      const line = STOMP_LINES[this.phase]?.[this.stomps + 1];
+      if (line) this.say(line);
       this.cameras.main.shake(400, 0.01);
       this.cameras.main.flash(180, 255, 80, 40);
       const c = this.boss.c;
@@ -553,6 +608,10 @@ export class BossScene extends Phaser.Scene {
     const gen = this.gen;
     e.stompable = false;
     e.low = false;
+    if (!this.saidFake) {
+      this.saidFake = true;
+      this.say(FAKE_LINE);
+    }
     // 効果音：ぶくっとふくらむ → 破裂「パン」
     this.tweens.add({
       targets: e,
@@ -589,7 +648,8 @@ export class BossScene extends Phaser.Scene {
     const dir = Math.sign(p.x - nx) || -d;
     A.eyeShot(this, { x: nx + dir * 16, y: A.STAND_BEAM_Y, dir });
     if (!(await this.w(gen, 900))) return;
-    // 観念して止まる（半分閉じた目のまま、踏まれるのを待つ）
+    // よけられた：観念して止まる（半分閉じた目のまま、踏まれるのを待つ）
+    this.say(TRICK_DODGED_LINE);
     e.resigned = true;
     await this.tweenP({ targets: e, y: EYE_LOW_Y, duration: 250 });
     if (gen !== this.gen) return;
@@ -604,7 +664,7 @@ export class BossScene extends Phaser.Scene {
     for (const e of this.bodyEyes) e.state = 'squint';
     this.boss.squint = true;
     if (!(await this.w(gen, 600))) return false;
-    if (!(await this.talk(gen, 't12', '……まだ、見えているのか'))) return false;
+    if (!(await this.talk(gen, 't12', LINE_T12))) return false;
     // 効果音：ボッと炎が燃え上がる
     this.cameras.main.flash(400, 255, 255, 255);
     this.applyLook(2);
@@ -627,7 +687,7 @@ export class BossScene extends Phaser.Scene {
     if (gen !== this.gen) return false;
     await Promise.all(spots.map((s, i) => this.tweenP({ targets: s, x: LAYOUT[5][i][0], y: LAYOUT[5][i][1], duration: 600, ease: 'Back.easeOut' })));
     if (gen !== this.gen) return false;
-    if (!(await this.talk(gen, 't23', 'ならば、すべての点を見よ'))) return false;
+    if (!(await this.talk(gen, 't23', LINE_T23))) return false;
     // 部屋の明かりが落ちる
     this.darkRT.setVisible(true);
     await this.tweenP({ targets: this, darkAlpha: { from: 0, to: 1 }, duration: 1000 });
@@ -635,9 +695,10 @@ export class BossScene extends Phaser.Scene {
     return gen === this.gen;
   }
 
-  // ---------- ピンチ（大技） ----------
-  // 「おのれ……」のあと、画面の左右の端から巨大な溶岩の波が迫る（約10秒で中央に届く）。
-  // 中央のエレベーターが光って扉が開く。↑で逃げ込むと逃走パートへ（まだないので止める）
+  // ---------- 最終奥義（ピンチ） ----------
+  // 1. 怒り（約2秒）→ 2. 力をためる（約3秒）→ 3. 技名（約2秒）→ 4. 溶岩：左右から巨大な波、天井からしずく。
+  //    中央のエレベーターが光って扉が開く → 5. 逃げ込むと「逃がすものか……」で扉が閉まる（逃走パートはまだないので止める）
+  // 1〜3 は一度見たら Enter 長押しで飛ばせる。ミスからのやり直しでは 1〜3 を飛ばして、すぐ溶岩から始める
   async runPinch(gen, mode) {
     const p = this.player;
     this.setEyeLayout(5);
@@ -649,19 +710,30 @@ export class BossScene extends Phaser.Scene {
     this.lamp.setFillStyle(0x5a1a10);
     this.tweens.killTweensOf(this.elevGlow);
     this.elevGlow.fillAlpha = 0;
-    if (mode === 'retry') this.cameras.main.fadeIn(200, 0, 0, 0);
-    else if (mode === 'resume') this.cameras.main.fadeIn(400, 0, 0, 0);
-    // 効果音：怒りのうなり
-    this.cameras.main.shake(1200, 0.008);
-    const c = this.boss.c;
-    this.tweens.add({ targets: c, x: { from: W / 2 - 14, to: W / 2 + 14 }, duration: 90, repeat: 8, yoyo: true, onComplete: () => (c.x = W / 2) });
-    if (!(await this.w(gen, mode === 'retry' ? 300 : 700))) return;
-    if (!(await this.talk(gen, 'pinch', 'おのれ……'))) return;
+    this.setBossGlow(0);
+    if (mode === 'retry') {
+      this.cameras.main.fadeIn(200, 0, 0, 0);
+      this.ultFinalState();
+      this.say(this.taunt()); // やり直し：あおり（流れは止めない）
+      if (!(await this.w(gen, 250))) return;
+    } else {
+      if (mode === 'resume') this.cameras.main.fadeIn(400, 0, 0, 0);
+      const seen = (GameState.data.bossTalkSeen ?? []).includes('ultimate');
+      this.ultSkip = false;
+      if (seen) this.allowUltSkip();
+      const ok = await this.ultIntro(gen);
+      this.stopUltSkip();
+      if (!ok) return;
+      if (!seen) GameState.set({ bossTalkSeen: [...(GameState.data.bossTalkSeen ?? []), 'ultimate'] });
+      this.ultFinalState();
+    }
+    // 4. 溶岩
     // 効果音：地鳴り、溶岩が押し寄せる音
     A.lavaWaves(this, PINCH_LAVA_SECONDS);
+    this.startDrips(gen);
     this.busy = false;
     p.unlock();
-    // エレベーターが光って、扉が開く
+    // 中央のエレベーターが光って、扉が開く
     // 効果音：「チン」
     this.lamp.setFillStyle(0xffe070);
     this.tweens.add({ targets: this.elevGlow, fillAlpha: { from: 0.1, to: 0.35 }, duration: 500, yoyo: true, repeat: -1 });
@@ -673,17 +745,211 @@ export class BossScene extends Phaser.Scene {
     this.doorsOpen = true;
   }
 
+  // 最終奥義の 1〜3。最後まで（またはスキップして）進んだら true、ミスなどで流れが変わったら false
+  async ultIntro(gen) {
+    const c = this.boss.c;
+    const cam = this.cameras.main;
+    const sw = (ms) => this.sw(gen, ms);
+    this.ultObjs = [];
+
+    // 1. 怒り：激しく震え、5つの目がすべて真っ赤に見開く。セリフは1文字ずつ速く出し、画面が揺れる
+    // 効果音：怒りのうなり（1文字ごとに「ゴッ」）
+    this.bossBob.pause();
+    for (const e of this.bodyEyes) e.state = 'rage';
+    this.boss.smallOpen = this.boss.small.map(() => 1);
+    const quake = this.tweens.add({ targets: c, x: { from: W / 2 - 10, to: W / 2 + 10 }, duration: 50, repeat: -1, yoyo: true });
+    this.ultObjs.push({ destroy: () => quake.stop() });
+    for (let i = 1; i <= ULT_RAGE.length; i++) {
+      this.showSubtitle(ULT_RAGE.slice(0, i), { hold: true, big: true });
+      cam.shake(70, 0.006);
+      if (!(await sw(55))) return false;
+      if (this.ultSkip) return this.ultSkipped(gen);
+    }
+    if (!(await sw(800))) return false;
+    if (this.ultSkip) return this.ultSkipped(gen);
+    quake.stop();
+    c.x = W / 2;
+
+    // 2. 力をためる：部屋がさらに暗くなり、画面じゅうの火の粉が本体の中心へ吸い込まれる。体が内側から 黒→赤→白 と光る
+    // 効果音：ごうごうと吸い込む音が、だんだん高くなる
+    this.hideSubtitle();
+    this.darkRT.setVisible(true);
+    this.tweens.add({ targets: this, darkAlpha: 1.05, duration: 800 });
+    for (let i = 0; i < 90; i++) {
+      const e = this.add.circle(Math.random() * W, 60 + Math.random() * 470, 1.5 + Math.random() * 2, Math.random() < 0.5 ? 0xffd080 : 0xff7030).setDepth(FX_DEPTH + 2);
+      this.ultObjs.push(e);
+      this.tweens.add({
+        targets: e,
+        x: c.x + (Math.random() - 0.5) * 40,
+        y: c.y + 20 + (Math.random() - 0.5) * 20,
+        alpha: { from: 1, to: 0.3 },
+        delay: Math.random() * 1800,
+        duration: 700 + Math.random() * 600,
+        ease: 'Cubic.easeIn',
+        onComplete: () => e.setVisible(false),
+      });
+    }
+    const glow = { k: 0 };
+    this.tweens.add({ targets: glow, k: 1, duration: 3000, ease: 'Sine.easeIn', onUpdate: () => this.setBossGlow(glow.k) });
+    this.ultObjs.push({ destroy: () => this.tweens.killTweensOf(glow) });
+    if (!(await sw(500))) return false;
+    if (this.ultSkip) return this.ultSkipped(gen);
+    this.showSubtitle(ULT_CHARGE, { hold: true });
+    if (!(await sw(2500))) return false;
+    if (this.ultSkip) return this.ultSkipped(gen);
+
+    // 3. 技名：一瞬すべてが止まり、画面が真っ白に光る。黒い帯が横切り、その上に白い大きな文字が少し斜めに勢いよく入ってきて止まる。
+    //    帯と文字は割れるように消える
+    this.hideSubtitle();
+    if (!(await sw(250))) return false; // 一瞬止まる（無音）
+    if (this.ultSkip) return this.ultSkipped(gen);
+    // 効果音：「キィン」と白く光る → 技名「ドンッ」
+    cam.flash(600, 255, 255, 255);
+    this.darkAlpha = 0;
+    this.darkRT.setVisible(false);
+    this.setBossGlow(1);
+    const banner = this.makeTitleBanner();
+    this.ultObjs.push(banner);
+    await banner.enter();
+    if (gen !== this.gen) return false;
+    cam.shake(250, 0.012);
+    if (!(await sw(1100))) return false;
+    if (this.ultSkip) return this.ultSkipped(gen);
+    // 効果音：「バリン」
+    await banner.shatter();
+    this.ultCleanup();
+    return gen === this.gen;
+  }
+
+  // スキップされた：途中の演出を片づけて、溶岩の直前の状態へ
+  ultSkipped(gen) {
+    this.ultCleanup();
+    this.hideSubtitle(true);
+    this.cameras.main.flash(250, 255, 255, 255);
+    return gen === this.gen;
+  }
+
+  ultCleanup() {
+    for (const o of this.ultObjs ?? []) o.destroy();
+    this.ultObjs = [];
+    this.boss.c.x = W / 2;
+  }
+
+  // 溶岩が始まるときの見た目：明るくなり、本体は内側から赤く灼けたまま、目は真っ赤に見開いたまま
+  ultFinalState() {
+    this.applyLook('pinchLit');
+    this.darkAlpha = 0;
+    this.darkRT.setVisible(false);
+    for (const e of this.bodyEyes) e.state = 'rage';
+    this.setBossGlow(0.62);
+    this.bossBob.resume();
+    this.hideSubtitle(true);
+  }
+
+  // 本体が内側から光る：k = 0 黒（光らない）→ 0.5 赤 → 1 白
+  setBossGlow(k) {
+    const g = this.bossGlow;
+    g.clear();
+    if (k <= 0) return;
+    const lerp = (a, b, t) => {
+      const c = Phaser.Display.Color.Interpolate.ColorWithColor(Phaser.Display.Color.ValueToColor(a), Phaser.Display.Color.ValueToColor(b), 100, Math.round(Phaser.Math.Clamp(t, 0, 1) * 100));
+      return Phaser.Display.Color.GetColor(c.r, c.g, c.b);
+    };
+    const at = (t) => (t < 0.5 ? lerp(0x0a0304, 0xd01808, t / 0.5) : lerp(0xd01808, 0xfff4e0, (t - 0.5) / 0.5));
+    const outer = at(k);
+    const inner = at(Math.min(1, k + 0.25)); // 内側ほど先に明るくなる
+    for (const [x, y, r] of this.boss.blobs) g.fillStyle(outer, 1).fillCircle(x, y, r);
+    for (const [x, y, r] of this.boss.blobs) g.fillStyle(inner, 1).fillCircle(x * 0.55, -10 + (y + 10) * 0.55, r * 0.55);
+  }
+
+  // 技名の帯：黒い帯が画面を横切り、白い大きな文字が斜めに入ってきて止まる。割れるときは、帯の中心線で上下に分かれて消える
+  makeTitleBanner() {
+    const y = 250;
+    const BAND_H = 112;
+    // 帯は上半分・下半分の2枚の長方形。文字は同じものを2つ作り、上半分・下半分だけを切り抜いて重ねる
+    // （割れるときは、帯の中心線で上下に分かれて消える）
+    const halves = [true, false].map((top) => {
+      const cont = this.add.container(0, 0).setDepth(70);
+      const band = this.add
+        .rectangle(0, top ? y - BAND_H / 2 : y, W, BAND_H / 2, 0x000000, 0.92)
+        .setOrigin(0, 0)
+        .setScale(0, 1);
+      const edge = this.add
+        .rectangle(0, top ? y - BAND_H / 2 : y + BAND_H / 2, W, 3, 0xff3010)
+        .setOrigin(0, 0.5)
+        .setScale(0, 1);
+      const text = this.add
+        .text(W + 400, y, ULT_NAME, { fontFamily: FONT, fontSize: '60px', color: '#ffffff', stroke: '#000000', strokeThickness: 4 })
+        .setOrigin(0.5)
+        .setAngle(-16);
+      const hw = text.width;
+      const hh = text.height;
+      if (top) text.setCrop(0, 0, hw, hh / 2);
+      else text.setCrop(0, hh / 2, hw, hh / 2);
+      cont.add([band, edge, text]);
+      return { cont, bars: [band, edge], text, top };
+    });
+    const bars = halves.flatMap((h) => h.bars);
+    const texts = halves.map((h) => h.text);
+    return {
+      enter: () =>
+        Promise.all([
+          this.tweenP({ targets: bars, scaleX: 1, duration: 160, ease: 'Quad.easeOut' }),
+          this.tweenP({ targets: texts, x: W / 2, angle: -6, duration: 300, delay: 90, ease: 'Back.easeOut' }),
+        ]),
+      shatter: () => {
+        const crack = this.add.rectangle(0, y, W, 3, 0xffffff).setOrigin(0, 0.5).setDepth(71);
+        this.tweens.add({ targets: crack, alpha: 0, duration: 300, onComplete: () => crack.destroy() });
+        return Promise.all(
+          halves.map((h) =>
+            this.tweenP({ targets: h.cont, y: h.top ? -70 : 70, x: h.top ? -40 : 40, alpha: 0, duration: 450, ease: 'Quad.easeIn' }),
+          ),
+        );
+      },
+      destroy: () => {
+        for (const h of halves) {
+          this.tweens.killTweensOf([h.cont, ...h.bars, h.text]);
+          h.cont.destroy();
+        }
+      },
+    };
+  }
+
+  // 天井から落ちる溶岩のしずく（半分はプレイヤーのあたりを狙う）
+  startDrips(gen) {
+    this.stopDrips();
+    this.dripEvent = this.time.addEvent({
+      delay: 850,
+      loop: true,
+      callback: () => {
+        if (gen !== this.gen || this.ended) return;
+        const x = Math.random() < 0.5 ? this.player.x + Phaser.Math.Between(-40, 40) : Phaser.Math.Between(20, W - 20);
+        A.lavaDrip(this, x);
+      },
+    });
+  }
+
+  stopDrips() {
+    this.dripEvent?.remove();
+    this.dripEvent = null;
+  }
+
+  // 5. 逃げ込んだ：扉が閉まる直前に「逃がすものか……どこまでも追ってやる」
   async enterElevator() {
     const p = this.player;
     this.ended = true;
     this.busy = true;
+    this.stopDrips();
     p.lock();
     this.hint.setVisible(false);
     p.setDepth(0.5); // 扉の奥へ
     await this.tweenP({ targets: p, x: ELEV_X, duration: 250 });
+    this.showSubtitle(ULT_ESCAPE, { hold: true });
+    await this.wait(1600);
     // 効果音：扉が閉まる
     this.tweens.add({ targets: this.doorL, x: this.doorClosedL, duration: 500, ease: 'Sine.easeInOut' });
     await this.tweenP({ targets: this.doorR, x: this.doorClosedR, duration: 500, ease: 'Sine.easeInOut' });
+    this.hideSubtitle();
     this.cameras.main.shake(600, 0.01);
     await this.wait(700);
     this.add
@@ -692,21 +958,106 @@ export class BossScene extends Phaser.Scene {
       .setDepth(100);
   }
 
-  // ---------- セリフ ----------
-  // 画面の下に字幕で出す（操作はいらない）。一度見たセリフは自動で飛ばす
+  // ---------- スキップ（最終奥義の 1〜3。一度見たら Enter 長押し） ----------
+  allowUltSkip() {
+    this.stopUltSkip();
+    let downSince = null;
+    const onDown = (e) => {
+      if (e.code === 'Enter' && downSince === null) downSince = performance.now(); // 押しっぱなしで始まっても、キーリピートで拾う
+    };
+    const onUp = (e) => {
+      if (e.code === 'Enter') downSince = null;
+    };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    this.skipHint = this.add
+      .text(W - 12, 528, 'Enter 長押しでスキップ', { fontFamily: FONT, fontSize: '12px', color: '#ffffff' })
+      .setOrigin(1, 1)
+      .setAlpha(0.7)
+      .setDepth(80);
+    const watch = this.time.addEvent({
+      delay: 50,
+      loop: true,
+      callback: () => {
+        if (downSince === null || performance.now() - downSince < SKIP_HOLD_MS) return;
+        this.ultSkip = true;
+        for (const done of [...this.skipWaiters]) done();
+        this.stopUltSkip();
+      },
+    });
+    this.skipOff = () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+      watch.remove();
+      this.skipHint?.destroy();
+      this.skipHint = null;
+    };
+  }
+
+  stopUltSkip() {
+    this.skipOff?.();
+    this.skipOff = null;
+  }
+
+  // スキップで途中でも終わる待ち時間。待ったあと、まだ同じ流れなら true
+  sw(gen, ms) {
+    if (this.ultSkip) return Promise.resolve(gen === this.gen);
+    return new Promise((resolve) => {
+      const done = () => {
+        this.skipWaiters.delete(done);
+        ev.remove();
+        resolve(gen === this.gen);
+      };
+      const ev = this.time.delayedCall(ms, done);
+      this.skipWaiters.add(done);
+    });
+  }
+
+  // ---------- セリフ（字幕。すべてボスの声：少し大きく、赤みのある色） ----------
+  showSubtitle(text, { hold = false, ms = 1500, big = false } = {}) {
+    if (!this.subtitle) {
+      this.subtitle = this.add
+        .text(480, 492, '', { fontFamily: FONT, fontSize: '27px', color: '#ff9c84', stroke: '#1a0000', strokeThickness: 5 })
+        .setOrigin(0.5)
+        .setDepth(60);
+    }
+    const s = this.subtitle;
+    this.tweens.killTweensOf(s);
+    this.subtitleTimer?.remove();
+    s.setText(text).setAlpha(1).setFontSize(big ? 32 : 27);
+    if (!hold) this.subtitleTimer = this.time.delayedCall(ms, () => this.hideSubtitle());
+  }
+
+  hideSubtitle(now = false) {
+    this.subtitleTimer?.remove();
+    const s = this.subtitle;
+    if (!s) return;
+    this.tweens.killTweensOf(s);
+    if (now) s.setAlpha(0);
+    else this.tweens.add({ targets: s, alpha: 0, duration: 200 });
+  }
+
+  // 流れを止めないセリフ：字幕だけ1.5秒ほど
+  say(text) {
+    if (text) this.showSubtitle(text, { ms: 1500 });
+  }
+
+  // やり直すときのあおり（同じフェーズで続けてミスするほど変わる）
+  taunt() {
+    const n = this.missCount ?? 1;
+    const tier = TAUNTS.find((t) => n <= t.upTo);
+    return Phaser.Utils.Array.GetRandom(tier.lines);
+  }
+
+  // 流れを止めるセリフ（フェーズのあいだ）。一度見たら自動で飛ばす
   async talk(gen, key, text) {
     const seen = GameState.data.bossTalkSeen ?? [];
     if (seen.includes(key)) return gen === this.gen;
     GameState.set({ bossTalkSeen: [...seen, key] });
-    const t = this.add
-      .text(480, 492, text, { fontFamily: FONT, fontSize: '24px', color: '#ffe8d8', stroke: '#000000', strokeThickness: 5 })
-      .setOrigin(0.5)
-      .setDepth(60)
-      .setAlpha(0);
     // 効果音：低くひびく声
-    this.tweens.add({ targets: t, alpha: 1, duration: 250 });
+    this.showSubtitle(text, { hold: true });
     const ok = await this.w(gen, 2300);
-    this.tweens.add({ targets: t, alpha: 0, duration: 250, onComplete: () => t.destroy() });
+    this.hideSubtitle();
     if (!ok) return false;
     return this.w(gen, 250);
   }
@@ -753,8 +1104,10 @@ export class BossScene extends Phaser.Scene {
     await this.wait(260);
     this.cameras.main.fadeOut(120, 0, 0, 0);
     await this.wait(140);
+    this.missCount = (this.missCount ?? 0) + 1;
     this.eyeResolve = null;
     this.eyeHold = false;
+    this.stopDrips();
     this.clearHazards();
     this.clearLowEyes();
     p.clearTint();
@@ -774,6 +1127,7 @@ export class BossScene extends Phaser.Scene {
     const dt = Math.min(delta, 50) / 1000;
     for (const h of [...this.hazards]) if (h.update(dt) === false) this.removeHazard(h);
     this.boss.eyesC.setPosition(this.boss.c.x, this.boss.c.y);
+    this.bossGlow.setPosition(this.boss.c.x, this.boss.c.y);
     if (this.phase === 3 && this.realSlot !== null && time > this.nextBlink) {
       this.blinkUntil = time + 150; // 本物の目だけ、ときどきまばたきする
       this.nextBlink = time + Phaser.Math.Between(900, 1700);
@@ -842,8 +1196,8 @@ export class BossScene extends Phaser.Scene {
     const rt = this.darkRT;
     const p = this.player;
     rt.clear();
-    rt.fill(0x000000, 0.94 * this.darkAlpha);
-    rt.erase('boss-light', p.x - 90, p.y - 14 - 90);
+    rt.fill(0x000000, Math.min(1, 0.94 * this.darkAlpha));
+    rt.erase('boss-light', p.x - 90 + EDGE_PAD, p.y - 14 - 90 + EDGE_PAD);
   }
 
   // ピンチ：エレベーターの前で↑

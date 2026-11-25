@@ -468,6 +468,42 @@ export function lavaWaves(scene, duration = 10) {
   });
 }
 
+// ---------- 天井から落ちる溶岩のしずく（最終奥義） ----------
+// 予告：天井にしずくがふくらみ、落ちる場所の床が光る（0.6秒）。そのあと真下へ落ちる。当たるとミス
+export function lavaDrip(scene, x, { preview = 0.6, speed = 520 } = {}) {
+  x = Phaser.Math.Clamp(x, 16, W - 16);
+  const g = scene.add.graphics().setDepth(FX_DEPTH + 3);
+  let t = 0;
+  let y = 6;
+  return add(scene, {
+    kind: 'drip',
+    update(dt) {
+      t += dt;
+      g.clear();
+      if (t < preview) {
+        const k = t / preview;
+        const fl = 0.75 + 0.25 * Math.sin(t * 40);
+        g.fillStyle(0xff5a10, 0.9).fillEllipse(x, 2, 10 + 6 * k, 6 + 10 * k);
+        g.fillStyle(0xffe090, fl).fillCircle(x, 4 + 5 * k, 2 + 3 * k);
+        g.fillStyle(0xff7a30, (0.25 + 0.5 * k) * fl).fillEllipse(x, FLOOR_Y, 20 + 20 * k, 8);
+        return true;
+      }
+      // 効果音：ぽたっ…じゅっ
+      y += speed * dt;
+      if (y >= FLOOR_Y - 6) {
+        sparks(scene, x, FLOOR_Y - 4);
+        return false;
+      }
+      g.fillStyle(0xff5a10, 0.5).fillCircle(x, y, 11);
+      g.fillStyle(0xff7a20).fillEllipse(x, y, 12, 16);
+      g.fillStyle(0xffe090).fillCircle(x, y + 2, 4);
+      return true;
+    },
+    hit: (r) => t >= preview && Phaser.Geom.Intersects.CircleToRectangle(new Phaser.Geom.Circle(x, y, 6), r),
+    destroy: () => g.destroy(),
+  });
+}
+
 // ---------- 小物 ----------
 export function drawStalk(s, x0, y0, x1, y1, now) {
   s.clear();
