@@ -9,7 +9,7 @@ const EARTH_KM = 12742;
 // frame: [主色, 副色]  style: 'solid' | 'patches'（まだら） | 'stripes'（縞）
 const RAW = {
   mercury: { name: '水星', hiddenName: '灰色の部屋', orbName: '灰色の玉', km: 4879, gravity: 0.38, frame: [0x9a9a9a, 0x6f6f6f], style: 'solid', interior: 0x17171b },
-  venus: { name: '金星', hiddenName: '霧の部屋', orbName: '雲の玉', km: 12104, gravity: 0.9, frame: [0xf2e7bf, 0xd8c78e], style: 'solid', interior: 0x221d10 },
+  venus: { name: '金星', hiddenName: '霧の部屋', orbName: '雲の玉', km: 12104, gravity: 0.9, frame: [0xf2e7bf, 0xd8c78e], style: 'solid', interior: 0x4a3e22 }, // 霧の中の見える円が黒い穴に見えないよう、少し明るい黄土色
   earth: { name: '地球', hiddenName: '居間', orbName: '青い玉', km: 12742, gravity: 1.0, frame: [0x2f6fd8, 0x3fa858], style: 'patches', interior: 0x0c1830 },
   mars: { name: '火星', hiddenName: '赤錆の部屋', orbName: '赤い玉', km: 6779, gravity: 0.38, frame: [0xa5502c, 0x7e3a1e], style: 'solid', interior: 0x230f09 },
   jupiter: { name: '木星', hiddenName: '嵐の部屋', orbName: '縞模様の玉', km: 139820, gravity: 1.8, frame: [0xd9893b, 0x8a5a2b], style: 'stripes', stripe: 6, interior: 0x20140a },

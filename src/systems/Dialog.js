@@ -32,11 +32,13 @@ export class Dialog {
     return () => kb.off('keydown', handler);
   }
 
-  message(text) {
+  // opts.mirror: 鏡文字（左右反転して表示）
+  message(text, opts = {}) {
     this.open = true;
     this._clearOptions();
     this.box.setVisible(true);
     this.text.setText(text);
+    this.text.setFlipX(!!opts.mirror);
     this.cursor.setVisible(true);
     return new Promise((resolve) => {
       const off = this._listen((e) => {
@@ -55,6 +57,7 @@ export class Dialog {
     this.box.setVisible(true);
     this.cursor.setVisible(false);
     this.text.setText(prompt);
+    this.text.setFlipX(false);
     this._clearOptions();
     const startY = prompt ? 52 : 18;
     this.optionTexts = options.map((o, i) =>

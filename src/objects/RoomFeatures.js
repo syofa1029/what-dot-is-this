@@ -55,6 +55,7 @@ export class RoomFeatures {
       if (n.kind === 'calendar') this.objects.push(drawCalendar(scene, x, y));
       if (n.kind === 'envelope') this.objects.push(drawEnvelope(scene, x, y));
       if (n.kind === 'memo') this.objects.push(drawMemo(scene, x, y));
+      if (n.kind === 'mirrorNote') this.objects.push(drawMirrorWriting(scene, x, y));
       return { ...n, x, y };
     });
 
@@ -87,6 +88,141 @@ export class RoomFeatures {
       );
       this.objects.push(...this.sandStreaks);
     }
+
+    // 霧（金星）：プレイヤーのまわりだけ円形に見える
+    if (stage?.fog) {
+      const key = ensureFogTexture(scene, stage.fog.radius * TILE);
+      this.fog = scene.add.image(0, 0, key).setScrollFactor(0).setDepth(9.6).setAlpha(0);
+      this.objects.push(this.fog);
+    }
+
+    // 鏡ゾーン（金星）
+    if (stage?.mirrorZone) this.setupMirrorZone(stage.mirrorZone, cm, rcx, rcy, player);
+
+    // 背景の時計（金星：逆回り）
+    if (stage?.clock) {
+      const [x, y] = this.toWorld(stage.clock.col, stage.clock.row);
+      this.clock = drawClock(scene, x, y);
+      this.objects.push(this.clock.face, this.clock.hands);
+    }
+
+    // チェックポイント（触れると灯り、ミスしたらそこから）
+    this.checkpoint = null;
+    if (stage?.checkpoint) {
+      const [x, y] = this.toWorld(stage.checkpoint.col, stage.checkpoint.row);
+      const lamp = drawCheckpoint(scene, x, y);
+      this.objects.push(lamp.post, lamp.light);
+      this.checkpoint = { x, y, lamp, lit: false };
+    }
+  }
+
+  // 鏡ゾーン：境目を入る前に見て分かるようにし（鏡の床・金色の縁・⇄の札・薄紫の色）、
+  // 入りきったら入ってきた側の鏡を閉じる（反対側からしか出られない）。中では左右の操作が反転する。
+  setupMirrorZone(mz, cm, rcx, rcy, player) {
+    const scene = this.scene;
+    const [L] = this.toWorld(mz.from, 0);
+    const [R] = this.toWorld(mz.to + 1, 0);
+    const roomR = cm.R * TILE;
+    const innerR = (cm.R - 1.5) * TILE;
+    this.mz = { L, R, mid: (L + R) / 2, inside: null };
+
+    // 中はうっすら薄紫
+    this.objects.push(scene.add.rectangle(L, rcy - roomR, R - L, roomR * 2, 0xb8a8ff, 0.1).setOrigin(0).setDepth(-4));
+
+    // 両端の金色の鏡の縁と「⇄」の札。霧（9.6）より手前に描くので遠くからでも見える
+    const frames = scene.add.graphics().setDepth(9.8);
+    for (const x of [L, R]) {
+      const dx = x - rcx;
+      const half = Math.sqrt(Math.max(0, innerR * innerR - dx * dx));
+      const top = rcy - half;
+      const bottom = rcy + half;
+      frames.fillStyle(0xe8c860, 0.95).fillRect(x - 3, top, 6, bottom - top);
+      frames.fillStyle(0xfff0b0, 0.9).fillRect(x - 1, top, 1, bottom - top);
+      frames.fillStyle(0xc8ccff, 0.18).fillRect(x - 12, top, 24, bottom - top); // 鏡面のきらめき
+      frames.fillStyle(0xe8c860).fillCircle(x, bottom - 52, 9);
+      const sign = scene.add
+        .text(x, bottom - 52, '⇄', { fontFamily: 'sans-serif', fontSize: '14px', color: '#5a3a8a' })
+        .setOrigin(0.5)
+        .setDepth(9.85);
+      this.objects.push(sign);
+    }
+    this.objects.push(frames);
+    this.mzFrames = frames;
+
+    // 閉じる鏡（入りきった後、入ってきた側だけ有効にする見えない壁）
+    const h = roomR * 2;
+    this.mzWalls = {
+      left: scene.add.zone(L - 2, rcy, 4, h),
+      right: scene.add.zone(R + 2, rcy, 4, h),
+    };
+    for (const z of Object.values(this.mzWalls)) {
+      scene.physics.add.existing(z, true);
+      z.body.enable = false;
+      this.colliders.push(scene.physics.add.collider(player, z));
+      this.objects.push(z);
+    }
+
+    // 鏡に映る自分（一拍遅れて動く）。霧より手前
+    this.ghost = scene.add.sprite(0, 0, 'player').setOrigin(0.5, 1).setTint(0xc8b8ff).setAlpha(0).setDepth(9.9);
+    this.objects.push(this.ghost);
+    this.history = [];
+
+    // 入ったときに画面がにじむぼかし。にじむ間だけカメラに付ける（onEnterMirror）。
+    // 付けっぱなしにすると、霧の下の足場や枠が透けて見えてしまうため
+    this.blur = null;
+  }
+
+  updateMirrorZone(time, player) {
+    const m = this.mz;
+    const b = player.body;
+    if (!m.inside) {
+      // 入りきったら、入ってきた側の鏡を閉じる
+      if (b.left > m.L + 2 && b.right < m.R - 2) {
+        m.inside = player.x - m.L < m.R - player.x ? 'left' : 'right';
+        this.onEnterMirror();
+      }
+    } else if ((m.inside === 'left' && b.left > m.R) || (m.inside === 'right' && b.right < m.L)) {
+      m.inside = null; // 反対側から出た
+    }
+    this.mzWalls.left.body.enable = m.inside === 'left';
+    this.mzWalls.right.body.enable = m.inside === 'right';
+    player.mirrored = !!m.inside;
+
+    // 鏡に映る自分：0.3秒前の自分を、ゾーンの真ん中で左右反転した位置に
+    this.history.push({ t: time, x: player.x, y: player.y, flip: player.flipX });
+    while (this.history.length > 2 && this.history[1].t < time - 300) this.history.shift();
+    const past = this.history[0];
+    this.ghost.setPosition(2 * m.mid - past.x, past.y).setFlipX(!past.flip);
+    this.ghost.setAlpha(m.inside ? 0.45 : Math.max(0, this.ghost.alpha - 0.05));
+  }
+
+  onEnterMirror() {
+    const scene = this.scene;
+    const cam = scene.cameras.main;
+    cam.flash(180, 200, 190, 255);
+    // 画面がにじむ（WebGL のときだけ）。終わったらぼかしを外す
+    if (this.blur || !cam.postFX) return;
+    try {
+      this.blur = cam.postFX.addBlur(1, 2, 2, 0);
+    } catch {
+      this.blur = null;
+      return;
+    }
+    scene.tweens.add({
+      targets: this.blur,
+      strength: { from: 0, to: 1.6 },
+      duration: 350,
+      yoyo: true,
+      hold: 250,
+      onComplete: () => {
+        cam.postFX.remove(this.blur);
+        this.blur = null;
+      },
+    });
+  }
+
+  respawnPoint() {
+    return this.checkpoint?.lit ? [this.checkpoint.x, this.checkpoint.y] : null;
   }
 
   screenRect(color, depth) {
@@ -106,6 +242,21 @@ export class RoomFeatures {
     for (const e of this.enemies) if (!e.gone) e.update(player, inRoom && !paused);
     if (this.darkTiles) this.updateDark(time, inRoom);
     if (this.sandOverlay) this.updateSandstorm(time, delta, player, inRoom);
+    if (this.mz) this.updateMirrorZone(time, player);
+    if (this.clock) this.clock.hands.rotation = -(time / 1000) * 0.9; // 逆回り
+    if (this.fog) {
+      const cam = this.scene.cameras.main;
+      this.fog.setPosition(player.x - cam.scrollX, player.y - 14 - cam.scrollY);
+      const target = inRoom ? 1 : 0;
+      const a = this.fog.alpha + (target - this.fog.alpha) * 0.15;
+      this.fog.setAlpha(Math.abs(target - a) < 0.02 ? target : a); // 近づいたら合わせる（0.97 などで止まると足場が透ける）
+    }
+    const cp = this.checkpoint;
+    if (cp && !cp.lit && Math.abs(player.x - cp.x) < 14 && Math.abs(player.y - cp.y) < 24) {
+      cp.lit = true;
+      cp.lamp.light.setFillStyle(0xffe080, 1);
+      this.scene.tweens.add({ targets: cp.lamp.light, scale: { from: 1.8, to: 1 }, duration: 400 });
+    }
   }
 
   // 明 → ちらつき（予告） → 暗 → 明 …
@@ -151,9 +302,10 @@ export class RoomFeatures {
     }
   }
 
-  // ミスした後：敵を最初の位置に戻す
+  // ミスした後：敵を最初の位置に戻す。鏡ゾーンの中からやり直すことはないので、鏡は開けておく
   reset() {
     this.enemies.forEach((e) => e.reset());
+    if (this.mz) this.mz.inside = null;
   }
 
   // 玉を取った：影は消えて、帰り道には出ない
@@ -209,7 +361,15 @@ export class RoomFeatures {
   }
 
   destroy(player) {
-    if (player) player.windX = 0;
+    if (player) {
+      player.windX = 0;
+      player.mirrored = false;
+    }
+    if (this.blur) {
+      this.scene.tweens.killTweensOf(this.blur);
+      this.scene.cameras.main.postFX.remove(this.blur);
+      this.blur = null;
+    }
     this.colliders.forEach((c) => c.destroy());
     this.moon?.destroy();
     this.enemies.forEach((e) => e.destroy());
@@ -259,6 +419,66 @@ function drawEnvelope(scene, x, y) {
   g.fillStyle(0xf2eee2).fillRect(-8, -1, 16, 7);
   g.lineStyle(1, 0xb8b2a0).lineBetween(-8, -1, 0, 3).lineBetween(8, -1, 0, 3);
   g.fillStyle(0xc84a3a).fillRect(-1, 2, 2, 2); // 封蝋
+  return g;
+}
+
+// 霧のテクスチャ：画面の2倍の大きさの黄色い霧に、真ん中だけ円い穴（ふちはぼかす）
+function ensureFogTexture(scene, radius) {
+  const key = `fog-hole-${radius}`;
+  if (scene.textures.exists(key)) return key;
+  const w = 1920;
+  const h = 1080;
+  const tex = scene.textures.createCanvas(key, w, h);
+  const ctx = tex.getContext();
+  ctx.fillStyle = 'rgba(214,188,92,1)'; // 不透明（足場や枠の影が透けないように）
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = 'destination-out';
+  const g = ctx.createRadialGradient(w / 2, h / 2, radius * 0.7, w / 2, h / 2, radius * 1.35);
+  g.addColorStop(0, 'rgba(0,0,0,1)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(w / 2, h / 2, radius * 1.35, 0, Math.PI * 2);
+  ctx.fill();
+  tex.refresh();
+  return key;
+}
+
+// 背景の時計（針は update で逆回りに回す）
+function drawClock(scene, x, y) {
+  const face = scene.add.graphics({ x, y }).setDepth(-1);
+  face.fillStyle(0x3a3020).fillCircle(0, 0, 17);
+  face.fillStyle(0xefe6c8).fillCircle(0, 0, 14);
+  face.fillStyle(0x3a3020);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    face.fillRect(Math.cos(a) * 11 - 1, Math.sin(a) * 11 - 1, 2, 2);
+  }
+  const hands = scene.add.graphics({ x, y }).setDepth(-1);
+  hands.fillStyle(0x2a2010).fillRect(-1, -11, 2, 11).fillRect(-1, -1, 8, 2);
+  hands.fillStyle(0xc84a3a).fillCircle(0, 0, 2);
+  return { face, hands };
+}
+
+// チェックポイントの灯り（触れると点く）。y は足元
+function drawCheckpoint(scene, x, y) {
+  const post = scene.add.graphics({ x, y }).setDepth(1);
+  post.fillStyle(0x4a4038).fillRect(-1, -26, 3, 26).fillRect(-5, -2, 11, 2);
+  post.fillStyle(0x6a5a48).fillRect(-4, -32, 9, 7);
+  const light = scene.add.circle(x + 0.5, y - 28.5, 3, 0x5a5048).setDepth(1);
+  return { post, light };
+}
+
+// 壁の鏡文字（金星）：裏返しの文字らしい落書き
+function drawMirrorWriting(scene, x, y) {
+  const g = scene.add.graphics({ x, y }).setDepth(-1);
+  g.lineStyle(1, 0x6a5a9a, 0.9);
+  for (let i = 0; i < 4; i++) {
+    const cx = 12 - i * 8;
+    g.strokeRect(cx - 3, -8, 6, 6);
+    g.lineBetween(cx + 3, -2, cx - 3, 3);
+    g.lineBetween(cx, -10, cx, 4);
+  }
   return g;
 }
 

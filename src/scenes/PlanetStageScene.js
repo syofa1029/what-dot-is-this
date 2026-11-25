@@ -247,7 +247,11 @@ export class PlanetStageScene extends Phaser.Scene {
   async say(text) {
     this.busy = true;
     this.player.lock();
-    for (const page of Array.isArray(text) ? text : [text]) await this.dialog.message(page);
+    // ページは文字列か { text, mirror }（鏡文字）
+    for (const page of Array.isArray(text) ? text : [text]) {
+      if (typeof page === 'string') await this.dialog.message(page);
+      else await this.dialog.message(page.text, { mirror: page.mirror });
+    }
     this.busy = false;
     this.player.unlock();
   }
@@ -269,7 +273,9 @@ export class PlanetStageScene extends Phaser.Scene {
     await this.wait(300);
     p.clearTint();
     p.body.setAllowGravity(true);
-    p.body.reset(ELEV.MAP_X + 2 * TILE, 0); // 扉の前の床
+    // 触れたチェックポイントがあればそこから、なければ扉の前の床から
+    const [sx, sy] = this.room.features.respawnPoint() ?? [ELEV.MAP_X + 2 * TILE, 0];
+    p.body.reset(sx, sy);
     p.setFlipX(false);
     this.room.features.reset();
     cam.fadeIn(300, 0, 0, 0);

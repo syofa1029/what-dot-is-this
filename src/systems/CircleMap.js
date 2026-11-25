@@ -20,8 +20,9 @@ export const T = {
   STONE: 8,
   PEDESTAL: 9,
   CRACKED: 10, // ひびの入った岩（探索中はふさがっている。逃走パートで崩れる上ルートの伏線）
+  MIRROR: 11, // 鏡の床（金星の鏡ゾーン。操作が反転する範囲を見て分かるように）
 };
-export const TILE_NAMES = { wood: T.WOOD, fabric: T.FABRIC, shelf: T.SHELF, tv: T.TV, stone: T.STONE, metal: T.METAL, cracked: T.CRACKED };
+export const TILE_NAMES = { wood: T.WOOD, fabric: T.FABRIC, shelf: T.SHELF, tv: T.TV, stone: T.STONE, metal: T.METAL, cracked: T.CRACKED, mirror: T.MIRROR };
 
 export const PAD = 3; // 枠の外の暗黒の厚み（エレベーターまでの通路の長さにもなる）
 const FRAME_THICKNESS = 1.5;
@@ -150,6 +151,17 @@ export function buildCircleMap(planet, stage = null) {
     }
   }
   const pedestal = { col: pedCol, row: pedTop }; // 台座の左上（グリッド座標）
+
+  // --- 鏡ゾーン：範囲の中の、下半分の枠（床と壁）を鏡の床にする ---
+  const mz = stage?.mirrorZone;
+  if (mz) {
+    for (let c = PAD + mz.from; c <= PAD + mz.to; c++) {
+      for (let r = Math.ceil(cy); r < rows; r++) {
+        const v = grid[idx(c, r)];
+        if (v === T.FRAME_A || v === T.FRAME_B) grid[idx(c, r)] = T.MIRROR;
+      }
+    }
+  }
 
   // Phaser の tilemap 用に2次元配列へ
   const data = new Array(rows);

@@ -75,7 +75,7 @@ export function redrawNoise(tex) {
 }
 
 // 惑星ごとのタイルセット。margin 1 / spacing 2 で、にじみ防止に1px外側まで塗る。
-export const TILESET = { size: 16, margin: 1, spacing: 2, count: 11 };
+export const TILESET = { size: 16, margin: 1, spacing: 2, count: 12 };
 
 export function ensureTileset(scene, planet) {
   const key = 'tiles-' + planet.id;
@@ -152,6 +152,14 @@ export function ensureTileset(scene, planet) {
     p(dark, 8, 7, 1, 4);
     p(dark, 9, 11, 1, 4);
     p(dark, 3, 9, 3, 1);
+  });
+  // 鏡の床（銀色に薄紫の映り込み。金色の縁取り）
+  draw(T.MIRROR, 0xb8bccc, (x, y, p) => {
+    p(0xe8c860, 0, 0, 16, 2); // 金の縁
+    p(0xdcdff0, 2, 3, 12, 1);
+    p(0xa8a0d0, 2, 6, 12, 5); // 映り込み
+    p(0xf4f4ff, 3, 7, 3, 1);
+    p(0x8a8eaa, 0, 14, 16, 2);
   });
 
   tex.refresh();
