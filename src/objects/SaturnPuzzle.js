@@ -16,7 +16,21 @@
 //   land   歩道の上の端の平らな所（puzzle.flat）に置かれている。押せる。西へ押すと歩道に戻る（また上へ運ばれる）
 //   pipe   平らな所の格子（puzzle.grate）に押すと、下の管に落ちる。少しして、東の水たまりの上の管の口（puzzle.pipeMouth）から出てくる
 //   fall   落ちている（管の口から、歩道の下の端から）。水面に着いたら water
+//   plug   水門の穴（puzzle.drain）の上へ押した鉄球は、穴に沈んで栓になる（1つだけ。そのあとの鉄球は穴の上に浮くだけ）
+//
+// 帰りのパズル（水門と、輪の水車）
+//   - 高い壁の足元の水の底に、水が吸い込まれていく穴（渦と、ごぼごぼという音）。鉄球を1つ穴の上へ押すと栓になり、
+//     水面が rise.rows 行（64px）ゆっくり上がる（rise.ms）。水位は戻らない（上がると道が増えるだけ）
+//   - 壁に沿って、止まった水車（wheel）。水が満ちると、羽根の先が水に浸かって回り始め、ふちの板（4枚）が開く。
+//     止まっている間は板が畳まれていて乗れない（壁の上から板を伝って桟橋へ降りる近道を作らないため）
+//   - 大事な数字（W2 = 上がった後の水面）：いちばん下の板の上面は W2−76。
+//       水に浮いたまま跳ぶと足は W2−47.5 まで → 届かない（28.5px 足りない）
+//       鉄球の上から跳ぶと足は W2−99.6〜W2−105.6 まで → 届く（23.6px 余る）
+//       上がる前の水面（W1 = W2+64）では、鉄球の上からでも W2−35.6〜W2−41.6 まで → 届かない
+//     だから鉄球は2つ必要（1つは栓、1つは足場）。この数字を変えるときは、この3つの関係を確かめること
+//   - いちばん上の板の上面は、壁の上の面の12px上。板の位置は壁の面から128px離れている（ジャンプで横に約160px飛べる）
 import { Sound } from '../systems/Sound.js';
+import { Moon } from './Moon.js';
 import { sparkle } from '../systems/Feel.js';
 
 const FLOAT_DY = 2; // 鉄球の中心は水面の何px下か
@@ -65,6 +79,171 @@ export class SaturnPuzzle {
     this.warns = [];
     this.nextDebris = scene.time.now + 2000;
     if (this.belt) this.drawBeltParts();
+    // 水門の穴と、水位
+    if (P.drain) {
+      this.drain = { x0: xAt(P.drain.from), x1: xAt(P.drain.to + 1), floor: yAt(P.drain.floorRow) };
+      this.drawDrain();
+      this.drainSound = Sound.start('drainLoop');
+    }
+    this.plugged = false;
+    this.riseTo = P.rise ? this.water.top - P.rise.rows * 16 : null;
+    if (P.wheel) this.makeWheel(P.wheel);
+  }
+
+  // ---------- 水門の穴（渦） ----------
+  drawDrain() {
+    const scene = this.scene;
+    const D = this.drain;
+    const cx = (D.x0 + D.x1) / 2;
+    // 水の底の穴（暗い）と、水面の渦
+    const hole = scene.add.graphics().setDepth(1.3);
+    hole.fillStyle(0x050608, 1).fillEllipse(cx, D.floor + 2, D.x1 - D.x0, 10);
+    hole.lineStyle(2, 0x4a4030, 1).strokeEllipse(cx, D.floor + 2, D.x1 - D.x0 + 4, 12);
+    this.vortex = scene.add.graphics({ x: cx, y: this.water.top + 3 }).setDepth(10.65);
+    this.vortexA = 0;
+    this.drawVortex();
+    // 渦のまわりから吸い込まれていく泡
+    this.drainBubbles = Array.from({ length: 10 }, (_, i) => ({ a: (i / 10) * Math.PI * 2, r: 10 + Math.random() * 30, g: scene.add.circle(0, 0, 1.5, 0xe8f4ff, 0.8).setDepth(10.65) }));
+    this.objects.push(hole, this.vortex, ...this.drainBubbles.map((b) => b.g));
+  }
+
+  // 水面の渦：3本の腕のうずまき（上から見た渦を、平たくつぶして描く）
+  drawVortex() {
+    const g = this.vortex;
+    g.clear();
+    for (let k = 0; k < 3; k++) {
+      g.lineStyle(2, 0xe8f4ff, 0.55 - k * 0.12);
+      g.beginPath();
+      for (let i = 0; i <= 20; i++) {
+        const t = i / 20;
+        const a = this.vortexA + k * 2.1 + t * Math.PI * 2.4;
+        const r = 4 + t * 20;
+        if (i === 0) g.moveTo(Math.cos(a) * r, Math.sin(a) * r * 0.3);
+        else g.lineTo(Math.cos(a) * r, Math.sin(a) * r * 0.3);
+      }
+      g.strokePath();
+    }
+  }
+
+  updateDrain(delta, player) {
+    if (this.plugged) return;
+    const D = this.drain;
+    const cx = (D.x0 + D.x1) / 2;
+    const dt = delta / 1000;
+    // 渦は平たく回る（上下にはつぶれて見える）
+    this.vortex.y = this.water.top + 3;
+    this.vortexA += dt * 2.5;
+    this.drawVortex();
+    for (const b of this.drainBubbles) {
+      b.a += dt * (1.5 + 30 / b.r);
+      b.r -= dt * 14;
+      if (b.r < 3) b.r = 30 + Math.random() * 10;
+      b.g.setPosition(cx + Math.cos(b.a) * b.r, this.water.top + 3 + Math.sin(b.a) * b.r * 0.3);
+    }
+    // 音：穴に近いほど大きい
+    const d = Math.hypot(player.x - cx, player.y - this.water.top);
+    this.drainSound?.setLevel(Math.max(0, 1 - d / 520));
+  }
+
+  // 鉄球が穴の上に来た：沈んで栓になり、水位が上がり始める
+  plug(b) {
+    const s = b.sprite;
+    const scene = this.scene;
+    const D = this.drain;
+    this.plugged = true;
+    b.mode = 'plug';
+    s.body.setVelocity(0, 0);
+    s.body.enable = false;
+    const cx = (D.x0 + D.x1) / 2;
+    scene.tweens.add({ targets: s, x: cx, y: D.floor - 10, rotation: 3, duration: 1100, ease: 'Sine.easeIn' });
+    scene.tweens.add({ targets: [this.vortex, ...this.drainBubbles.map((o) => o.g)], alpha: 0, duration: 900 });
+    this.drainSound?.stop(1.2);
+    this.drainSound = null;
+    Sound.play('plug');
+    scene.time.delayedCall(1100, () => {
+      scene.cameras.main.shake(300, 0.004);
+      this.splash(cx, this.water.top);
+      this.riseFrom = this.water.top;
+      this.riseAt = scene.time.now;
+    });
+  }
+
+  // 水位が上がる（rise.ms かけて rise.rows 行）。水の絵と、プレイヤー・鉄球が浮く高さが一緒に上がる
+  updateRise(time) {
+    if (this.riseAt === undefined || this.riseDone) return;
+    const P = this.cfg.rise;
+    const k = Math.min(1, (time - this.riseAt) / P.ms);
+    const top = this.riseFrom + (this.riseTo - this.riseFrom) * k;
+    const w = this.water;
+    w.top = top;
+    w.body.setPosition(w.body.x, top);
+    w.body.setSize(w.body.width, w.bottom - top);
+    w.surface.setPosition(w.surface.x, top);
+    if (k < 1) return;
+    this.riseDone = true;
+    // 歩道のいちばん下の段も水に沈むので、水の絵を広げる
+    if (P.extendTo !== undefined) {
+      const x1 = this.toWorld(P.extendTo + 1, 0)[0];
+      w.x1 = x1;
+      w.body.setSize(x1 - w.x0, w.bottom - top);
+      w.surface.setSize(x1 - w.x0, 2);
+    }
+    this.startWheel();
+  }
+
+  // ---------- 輪の水車 ----------
+  makeWheel(W) {
+    const scene = this.scene;
+    ensureWheelTextures(scene);
+    const [cx, cy] = this.toWorld(W.col, W.row);
+    const R = W.radius * 16;
+    const RIM = W.rim * 16;
+    this.wheel = { cx, cy, R, RIM, period: W.period, turning: false };
+    // 水車の絵：軸・腕・羽根（羽根の先は板の円より外。水が満ちると先が水に浸かる）。壁の中に入る所は壁の後ろに隠れる
+    const g = scene.add.graphics({ x: cx, y: cy }).setDepth(-0.8);
+    const arms = 8;
+    for (let i = 0; i < arms; i++) {
+      const a = (i / arms) * Math.PI * 2;
+      g.lineStyle(4, 0x8a7a58, 0.9).lineBetween(Math.cos(a) * 8, Math.sin(a) * 8, Math.cos(a) * RIM, Math.sin(a) * RIM);
+      g.fillStyle(0xa89868, 0.95).fillCircle(Math.cos(a) * (RIM - 10), Math.sin(a) * (RIM - 10), 9); // 羽根
+    }
+    g.lineStyle(3, 0xc8b574, 0.7).strokeCircle(0, 0, R);
+    g.lineStyle(2, 0xc8b574, 0.4).strokeCircle(0, 0, RIM - 22);
+    g.fillStyle(0xe8d9a0, 1).fillCircle(0, 0, 9);
+    g.fillStyle(0x5a4a30, 1).fillCircle(0, 0, 4);
+    this.wheel.g = g;
+    this.objects.push(g);
+    // ふちの板（月と同じ一方通行の足場）。止まっている間は畳まれていて乗れない
+    const p = this.player;
+    this.wheel.pads = Array.from({ length: W.pads }, (_, i) => {
+      const m = new Moon(scene, { cx, cy, radius: R, period: W.period, clockwise: true, startAngle: Math.PI / 2 + (i / W.pads) * Math.PI * 2, texture: 'wheel-pad', body: { w: 40, h: 8, ox: 0, oy: 2 } });
+      m.omega = 0;
+      m.sprite.body.enable = false;
+      m.sprite.setAlpha(0.25).setScale(0.5, 1); // 畳まれている
+      this.colliders.push(m.addRider(p));
+      return m;
+    });
+  }
+
+  startWheel() {
+    const W = this.wheel;
+    if (!W || W.turning) return;
+    W.turning = true;
+    const scene = this.scene;
+    Sound.play('wheelStart');
+    scene.cameras.main.shake(400, 0.003);
+    for (const m of W.pads) {
+      m.omega = (Math.PI * 2) / W.period; // 時計回り：左側を上へ運ばれる
+      m.sprite.body.enable = true;
+      scene.tweens.add({ targets: m.sprite, alpha: 1, scaleX: 1, duration: 600, ease: 'Back.easeOut' });
+    }
+    this.splash(W.cx, this.water.top);
+  }
+
+  updateWheel(time, delta, player) {
+    const W = this.wheel;
+    for (const m of W.pads) m.update(time, delta, player);
+    W.g.rotation = W.pads[0].angle - Math.PI / 2;
   }
 
   makeBall(x, i) {
@@ -133,6 +312,12 @@ export class SaturnPuzzle {
       if (o === b || o.mode !== 'water') continue;
       if (o.sprite.x < s.x) lo = Math.max(lo, o.sprite.x + BALL_GAP);
       else hi = Math.min(hi, o.sprite.x - BALL_GAP);
+    }
+    // 水門の穴の上に来た：沈んで栓になる（1つだけ）
+    const D = this.drain;
+    if (D && !this.plugged && s.x > D.x0 && s.x < D.x1) {
+      this.plug(b);
+      return;
     }
     // 東の端（歩道の下の端）まで押された：歩道に乗る
     if (this.belt && b.vx > 0 && s.x >= this.hi - 1 && hi === this.hi) {
@@ -386,6 +571,9 @@ export class SaturnPuzzle {
       else if (b.mode === 'fall') this.updateFallBall(b, delta);
     }
     if (this.belt) this.drawBeltMarks(time);
+    if (this.drain) this.updateDrain(delta, player);
+    this.updateRise(time);
+    if (this.wheel) this.updateWheel(time, delta, player);
     if (this.belt && this.debrisCfg) this.updateDebris(time, delta, player, paused);
   }
 
@@ -404,5 +592,18 @@ export class SaturnPuzzle {
 
   destroy() {
     this.reset();
+    this.drainSound?.stop(0.3);
+    this.drainSound = null;
+    for (const m of this.wheel?.pads ?? []) m.destroy();
   }
+}
+
+function ensureWheelTextures(scene) {
+  if (scene.textures.exists('wheel-pad')) return;
+  const g = scene.make.graphics({ x: 0, y: 0 }, false);
+  g.fillStyle(0xc8b574).fillRect(0, 2, 40, 8);
+  g.fillStyle(0xf4ecc8).fillRect(0, 2, 40, 2);
+  g.fillStyle(0x8a7a48).fillRect(0, 9, 40, 1);
+  g.generateTexture('wheel-pad', 40, 12);
+  g.destroy();
 }

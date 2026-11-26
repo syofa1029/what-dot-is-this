@@ -390,7 +390,10 @@ export class Observer {
       if (isRequestDone('venus')) return this.after();
       return this.narr(this.data.lines.listen);
     }
-    if (isRequestDone(id)) return this.after();
+    if (isRequestDone(id)) {
+      if (id === 'saturn') await this.sayHint(); // 頼みが済んだあとに初めて話しても、ヒントは言う
+      return this.after();
+    }
     const L = this.data.lines;
     const items = GameState.data.items;
     const first = !progress(id).met;
@@ -432,6 +435,7 @@ export class Observer {
       return this.after();
     }
     if (id === 'saturn') {
+      await this.sayHint();
       if (GameState.data.clues.includes('saturnDiagram')) {
         // 鍵で台座を開けたあと（頼みは、開けたときに済んでいる）
         await this.say(L.opened);
@@ -499,6 +503,13 @@ export class Observer {
   async before() {
     rememberClue(`obs-${this.id}-a`);
     await this.say(this.data.before);
+  }
+
+  // 時の番人：帰りのパズル（水門と水車）のヒントの一言。まだ言っていなければ言う（記録帳に残る）
+  async sayHint() {
+    if (GameState.data.clues.includes('obs-saturn-h')) return;
+    rememberClue('obs-saturn-h');
+    await this.say(this.data.lines.hint);
   }
 
   async after() {

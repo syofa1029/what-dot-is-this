@@ -197,6 +197,16 @@ const SFX = {
   },
   // フレアの雨の予告：こもった雨音
   rain: () => noise({ dur: 1.2, vol: 0.05, filter: 'lowpass', f0: 1000, attack: 0.3 }),
+  // 土星：鉄球が穴にはまって栓になる「ゴトン」と、水の流れが止まる音
+  plug: () => {
+    tone({ type: 'triangle', f0: 140, f1: 60, dur: 0.35, vol: 0.22 });
+    noise({ dur: 0.6, vol: 0.1, filter: 'lowpass', f0: 600, f1: 150 });
+  },
+  // 土星：水車が回り始める「ギギギ…」
+  wheelStart: () => {
+    tone({ type: 'sawtooth', f0: 70, f1: 110, dur: 1.2, vol: 0.05, vib: { rate: 14, depth: 8 } });
+    noise({ dur: 1.0, vol: 0.06, filter: 'bandpass', f0: 500, q: 2 });
+  },
   // 土星：鉄球が水に落ちた「ちゃぷん」
   splash: () => {
     noise({ dur: 0.3, vol: 0.09, filter: 'bandpass', f0: 700, f1: 300, q: 1 });
@@ -384,6 +394,30 @@ const LOOPS = {
     src.start();
     g.gain.linearRampToValueAtTime(0.07, now() + 1.0);
     return { gain: g, nodes: [src] };
+  },
+  // 土星：水が穴へ吸い込まれていく、ごぼごぼという低い音（鳴り続ける）。音量は setLevel(0〜1)（穴に近いほど大きい）
+  drainLoop: () => {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 320;
+    f.Q.value = 1.4;
+    // ごぼごぼ：ゆっくり揺れる音量
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 3.2;
+    const lg = ctx.createGain();
+    lg.gain.value = 0.5;
+    const wob = ctx.createGain();
+    wob.gain.value = 0.6;
+    lfo.connect(lg).connect(wob.gain);
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    src.connect(f).connect(wob).connect(g).connect(sfxBus);
+    src.start();
+    lfo.start();
+    return { gain: g, nodes: [src, lfo], max: 0.16 };
   },
   // 逃走パートのマグマの低いうなり。音量は setLevel(0〜1) で変える（マグマが近いほど大きい）
   magmaHum: () => {

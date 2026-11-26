@@ -16,7 +16,7 @@ const ENTRIES = {
   venus: [...obs('venus'), 'venusMirror', 'measure-venus'],
   mars: [...obs('mars'), 'marsMemo', 'measure-mars'],
   jupiter: [...obs('jupiter'), 'jupiterGalileo', 'jupiterSpot', 'jupiterDoor', 'measure-jupiter'],
-  saturn: [...obs('saturn'), 'saturnHourglass', 'saturnDiagram', 'measure-saturn'],
+  saturn: [...obs('saturn'), 'obs-saturn-h', 'saturnHourglass', 'saturnDiagram', 'saturnWheelMemo', 'measure-saturn'],
   uranus: [...obs('uranus'), 'uranusTelescope', 'uranusMemo', 'measure-uranus'],
   neptune: [...obs('neptune'), 'neptuneMemo', 'neptuneEmblem', 'measure-neptune'],
 };
@@ -37,7 +37,7 @@ export function entryText(id) {
   if (id.startsWith('obs-')) {
     const [, room, part] = id.split('-');
     const o = OBSERVERS[room];
-    const text = part === 'a' ? o.before : o.after;
+    const text = part === 'a' ? o.before : part === 'h' ? o.lines.hint : o.after; // 'h'：ヒントの一言（時の番人）
     return text.startsWith('（') ? `${o.name}${text}` : `${o.name}「${text.replace(/\n/g, '')}」`;
   }
   if (id === 'saturnDiagram') return CLUES.saturnOpened; // 図そのものは JournalScene が文の下に小さく描く

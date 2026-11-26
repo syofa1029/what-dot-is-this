@@ -21,6 +21,7 @@ function checkPlanet(id) {
   const planet = PLANETS[id];
   const cm = buildCircleMap(planet, STAGES[id] ?? null);
   if (STAGES[id]?.swim) return checkSwim(id, cm);
+  if (STAGES[id]?.checkStates) return checkStates(id, planet, cm, STAGES[id].checkStates);
   if (!STAGES[id]?.tailwind) return analyze(id, planet, cm, { windDir: 0, from: 'door', goal: 'door', spots: spotsOf(id) });
 
   // 追い風の部屋（木星）：行き（右向きの風）と帰り（玉を取った後の左向きの風）を別々に調べる
@@ -41,7 +42,7 @@ function checkPlanet(id) {
 // プレイヤーの動きをシミュレーションして、行ける場所と、そこから goal へ行けるかを調べる
 //   windDir：追い風の向き（0 なら風なし）。from：'door'（扉の前）か 'pedestal'（台座の上）
 //   goal：'door'（扉の前）か 'orbOrDoor'（玉に届く所か扉の前）
-function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [], useItems = true, waterTop = null, links: linkList = null, starts = [] }) {
+function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [], useItems = true, waterTop = null, waterTo = null, links: linkList = null, starts = [], deadBelowY = null }) {
   const { data, cols, rows, floorRow, pedestal } = cm;
   const tw = STAGES[id]?.tailwind;
   const solidCell = (c, r) => r < 0 || r >= rows || c < 0 || c >= cols || data[r][c] >= 0;
@@ -68,7 +69,7 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
   // waterTop：水面の行（水位が上がった後を調べるとき）
   const waters = (STAGES[id]?.water ?? []).map((w) => ({
     x0: (PAD + w.from) * TILE,
-    x1: (PAD + w.to + 1) * TILE,
+    x1: (PAD + (waterTo ?? w.to) + 1) * TILE,
     float: (PAD + (waterTop ?? w.top)) * TILE + 4,
   }));
   const floatAt = (x) => waters.find((w) => x >= w.x0 && x < w.x1)?.float ?? null;
@@ -102,7 +103,8 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
       } else {
         // 水に落ちた：水面に浮く
         const fl = floatAt(x);
-        if (fl !== null && vy > 0 && ny >= fl && y <= fl) return [x, fl];
+        // （水面より下にいたら浮き上がる）
+        if (fl !== null && ny >= fl) return [x, fl];
         y = ny;
         airborne = true;
         if (exitY !== null && y < exitY && x > topDoor.col0 * TILE && x < (topDoor.col1 + 1) * TILE) return EXIT;
@@ -146,7 +148,8 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
       out.add(k);
       if (!nodes.has(k)) {
         nodes.set(k, p);
-        if (p !== EXIT) queue.push(p);
+        // deadBelowY：これより下（逃走パートの溶岩の中）に着いたら、そこから先へは進めない（入り口へ戻される）
+        if (p !== EXIT && !(deadBelowY !== null && p[1] > deadBelowY)) queue.push(p);
       }
     };
     for (const dx of [-8, 8]) {
@@ -193,6 +196,39 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
   const stand = [...nodes.values()].filter((p) => p !== EXIT);
   const missed = spots.filter((sp) => !stand.some(([x, y]) => sp.test(x, y))).map((sp) => sp.label);
   return { id, nodes: nodes.size, trapped, orbReached, goalReached, missed, startCanReturn: canReturn.has(keyOf(...start)) };
+}
+
+// 仕掛けで地形が変わる部屋（土星の水門：水位が上がる前と後）を、状態ごとに調べる（stage.checkStates）。
+//   goalWater：{ col0, col1 }  その列の水面に浮いていれば「行けた」とみなす（そこで仕掛けを動かして、次の状態へ進める）
+//   waterTop：水面の行（上がった後）、links：その状態の checkLinks、start：{ col, row } 出発点を足す
+// 最初の状態で、玉に届くか・アイテムや観測者に届くかも調べる
+function checkStates(id, planet, cm, states) {
+  const results = states.map((st, i) => {
+    const floatY = (PAD + (st.waterTop ?? STAGES[id].water[0].top)) * TILE + 4;
+    const gw = st.goalWater;
+    const goalFn = gw ? (x, y) => y === floatY && x >= (PAD + gw.col0) * TILE && x < (PAD + gw.col1 + 1) * TILE : null;
+    const starts = st.start ? [[(PAD + st.start.col) * TILE, (PAD + st.start.row) * TILE]] : [];
+    return analyze(id, planet, cm, {
+      windDir: 0,
+      from: 'door',
+      goal: gw ? 'fn' : 'door',
+      goalFn,
+      spots: i === 0 ? spotsOf(id) : [],
+      waterTop: st.waterTop ?? null,
+      waterTo: st.waterTo ?? null,
+      links: st.links ?? null,
+      starts,
+    });
+  });
+  const first = results[0];
+  return {
+    id,
+    nodes: results.reduce((a, r) => a + r.nodes, 0),
+    trapped: results.flatMap((r) => r.trapped),
+    orbReached: first.orbReached,
+    missed: first.missed,
+    note: '  ' + states.map((st, i) => `${st.label} ${results[i].nodes}${results[i].trapped.length ? `（戻れない ${results[i].trapped.length}）` : ''}`).join('・'),
+  };
 }
 
 // 拾うアイテム・調べる物・観測者・舞っているページの場所と、立っている足元 (x, y) から届くかの判定（ゲームと同じ範囲）
@@ -266,7 +302,7 @@ function checkEscapeClimb(id) {
   const goalX = (climb.shelfCol + (climb.shelfW ?? 3)) * TILE; // 棚の上に立てたら（棚の左端の穴へ入る）
   // goal 'fn'：棚（か入り口）へたどり着ける場所を集める。たどり着けない場所のうち、溶岩が満ちきる高さより上にあるものは詰み
   // （溶岩より下の場所は、溶岩に触れると部屋の入り口へ戻されるので詰みにならない）
-  const r = analyze(id, planet, { ...cm, data }, { windDir: 0, from: 'door', goal: 'fn', useItems: false, goalFn: (x, y) => y === goalY && x < goalX });
+  const r = analyze(id, planet, { ...cm, data }, { windDir: 0, from: 'door', goal: 'fn', useItems: false, deadBelowY: escapeLavaRow(cm, stage) * TILE, goalFn: (x, y) => y === goalY && x < goalX });
   const lavaY = escapeLavaRow(cm, stage) * TILE;
   const stuck = r.trapped.filter(([, y]) => y <= lavaY);
   const below = r.trapped.length - stuck.length;
