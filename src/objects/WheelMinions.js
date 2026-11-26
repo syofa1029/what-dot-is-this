@@ -40,6 +40,8 @@ const PLAN = {
     rain: { f: 0.36 },
   },
   saturn: { arms: { every: [1500, 2300] } },
+  // 天王星：ボスの腕・火の玉の群れ・マグマが同時に来る。手下は出ない（ボス本体が全部やる）。ときどき画面が乱れる
+  uranus: { arms: { every: [2100, 3000] }, swarms: [{ f: 0.2, band: 'high', n: 4 }, { f: 0.42, band: 'low', n: 4 }, { f: 0.68, band: 'high', n: 5 }], glitch: true },
 };
 
 export class WheelMinions {
