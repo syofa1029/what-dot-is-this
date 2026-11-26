@@ -4,6 +4,7 @@ import { CLUES, ITEMS, measureText } from '../config/clues.js';
 import { GameState } from '../systems/GameState.js';
 import { Moon } from './Moon.js';
 import { Shadow } from './Shadow.js';
+import { TiltedRoom } from './TiltedRoom.js';
 import { Sound } from '../systems/Sound.js';
 import { isRequestDone, markRequestDone } from './Observer.js';
 import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
@@ -128,6 +129,21 @@ export class RoomFeatures {
         this.objects.push(belt);
         return belt;
       });
+
+    // 傾いた部屋（天王星）：横向きの風・回る足場・落ちてくる氷塊・横倒しの家具の模様（逃走パートでは模様だけ）
+    if (stage?.crossWinds || stage?.tiltDecor) {
+      this.tilted = new TiltedRoom(scene, {
+        stage,
+        toWorld: this.toWorld,
+        layer,
+        player,
+        onHit: this.onHit,
+        isPaused: this.isPaused,
+        objects: this.objects,
+        colliders: this.colliders,
+        explore: !!stage.crossWinds,
+      });
+    }
 
     // 上の空洞に見える巨大な輪（土星）
     if (stage?.skyRings) this.objects.push(...drawSkyRings(scene, rcx, rcy));
@@ -646,6 +662,7 @@ export class RoomFeatures {
       for (const belt of this.belts) belt.tilePositionX -= this.ringSpeed * (delta / 1000);
     }
     if (this.redSpot) this.updateRedSpot(player);
+    this.tilted?.update(time, delta, player, this.isPaused());
     if (this.nextLightning && inRoom && time > this.nextLightning) {
       this.scene.cameras.main.flash(140, 255, 236, 200);
       this.nextLightning = time + 6000 + Math.random() * 6000;
@@ -719,6 +736,7 @@ export class RoomFeatures {
     this.enemies.forEach((e) => e.reset());
     if (this.mz) this.mz.inside = null;
     if (this.swim) this.breath = this.breathMax; // 海王星：息は満タンから
+    this.tilted?.reset();
     if (this.tail) {
       // 木星：落ちている雷を消し、やり直した直後の2秒は雷を落とさない
       this.clearStrikes();
@@ -863,6 +881,7 @@ export class RoomFeatures {
       this.scene.cameras.main.setFollowOffset(0, 0); // 木星：先読みしていたカメラを戻す
     }
     this.moons.forEach((m) => m.destroy());
+    this.tilted?.destroy();
     this.enemies.forEach((e) => e.destroy());
     this.objects.forEach((o) => o.destroy());
   }

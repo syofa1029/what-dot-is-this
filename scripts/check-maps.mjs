@@ -55,6 +55,15 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
     return false;
   };
   const g = BASE_GRAVITY * planet.gravity;
+  // 横向きの風（天王星 stage.crossWinds）：空中で、ゾーンの中なら横へ押される（ゲームと同じ）
+  const winds = (STAGES[id]?.crossWinds ?? []).map((w) => ({
+    top: (PAD + w.from) * TILE,
+    bottom: (PAD + w.to + 1) * TILE,
+    x0: (PAD + w.colFrom) * TILE,
+    x1: (PAD + w.colTo + 1) * TILE,
+    v: w.dir * w.speed,
+  }));
+  const crossWind = (x, y) => winds.find((w) => y - 13 > w.top && y - 13 < w.bottom && x > w.x0 && x < w.x1)?.v ?? 0;
 
   // 天王星のように扉が円のてっぺんにある部屋：足がてっぺんの穴（内側の上端より上）に入ったら、エレベーターに戻れたことにする
   const topDoor = cm.topDoor;
@@ -68,7 +77,7 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
     for (let f = 0; f < 600; f++) {
       const dir = f < switchFrame ? dirA : dirB;
       // 空中の横の速さ。追い風があれば Player.js と同じく、風に運ばれ、向かいに押すと遅い
-      const vx = windDir ? dir * WALK_SPEED * (dir === -windDir ? tw.against : 1) + windDir * tw.air : dir * WALK_SPEED;
+      const vx = (windDir ? dir * WALK_SPEED * (dir === -windDir ? tw.against : 1) + windDir * tw.air : dir * WALK_SPEED) + crossWind(x, y);
       const nx = x + vx * DT;
       if (!hit(nx, y)) x = nx;
       vy = Math.min(vy + g * DT, MAX_FALL);

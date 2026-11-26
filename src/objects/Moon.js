@@ -2,8 +2,9 @@
 // 当たり判定は球の上の部分だけ（下をくぐる・横を通るときに押し出さない）。
 // 中身のない円軌道なので、ステージ側で家具と重ならない半径を選ぶ（stages/earth.js）。
 // 木星の4つの衛星も、同じ軌道を時計回りに回るこの足場（clockwise: true、tint で色を変える）。
+// 天王星の回る足場（棒の両端の板）も、この足場（texture: 'spin-pad'）。
 export class Moon {
-  constructor(scene, { cx, cy, radius, period, startAngle = Math.PI / 2, clockwise = false, tint = null, scale = 1 }) {
+  constructor(scene, { cx, cy, radius, period, startAngle = Math.PI / 2, clockwise = false, tint = null, scale = 1, texture = 'moon', body = null }) {
     this.scene = scene;
     this.cx = cx;
     this.cy = cy;
@@ -12,9 +13,11 @@ export class Moon {
     this.omega = ((Math.PI * 2) / period) * (clockwise ? 1 : -1); // 既定は反時計回り（下 → 右 → 上 → 左）
     this.angle = startAngle;
     const [x, y] = this.pointAt(this.angle);
-    this.sprite = scene.physics.add.sprite(x, y, 'moon').setDepth(8).setImmovable(true);
+    this.sprite = scene.physics.add.sprite(x, y, texture).setDepth(8).setImmovable(true);
     this.sprite.body.setAllowGravity(false);
-    this.sprite.body.setSize(30, 10).setOffset(5, 1);
+    // body：当たり判定 { w, h, ox, oy }（天王星の回る足場の板など、月以外の絵のとき）
+    if (body) this.sprite.body.setSize(body.w, body.h).setOffset(body.ox, body.oy);
+    else this.sprite.body.setSize(30, 10).setOffset(5, 1);
     if (tint !== null) this.sprite.setTint(tint);
     if (scale !== 1) this.sprite.setScale(scale); // 当たり判定（上の部分）も一緒に大きくなる
     this.lastRide = -9999;

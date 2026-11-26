@@ -43,6 +43,42 @@ export default {
   ledgeLength: 0,
   platforms,
 
+  // ---- 横倒しの部屋の仕掛け（objects/TiltedRoom.js）。中ほどの広い棚（row 128）のまわりと、逃走パートで使う上のほう（row 8〜40）にはかけない ----
+  // 横向きの風の流れ：この高さの範囲（from〜to 行、colFrom〜colTo 列）では、空中にいると dir の向きへ speed px/秒で押される。
+  // 左右交互なので、降りるときは流されながら足場を狙い、登るときは流れに逆らう（足場の上に立っていれば流されない）
+  crossWinds: [
+    { from: 45, to: 57, colFrom: 98, colTo: 156, dir: 1, speed: 70 },
+    { from: 78, to: 90, colFrom: 98, colTo: 156, dir: -1, speed: 70 },
+    { from: 150, to: 162, colFrom: 98, colTo: 156, dir: 1, speed: 70 },
+    { from: 185, to: 197, colFrom: 98, colTo: 156, dir: -1, speed: 70 },
+    { from: 218, to: 230, colFrom: 98, colTo: 156, dir: 1, speed: 70 },
+  ],
+  // 回る足場：中心（col, row）のまわりを、半径 radius 行の棒が period 秒で逆回り（反時計回り）に1周。両端の板に乗れる。
+  // レーンの外側に置く（通らなくても進めるが、乗ると高さを稼げる）
+  spinners: [
+    { col: 143, row: 100, radius: 4, period: 9 },
+    { col: 143, row: 168, radius: 4, period: 9, phase: 1.2 },
+    { col: 111, row: 205, radius: 4, period: 10, phase: 2.4 },
+  ],
+  // 落ちてくる氷塊：interval ミリ秒おきに、プレイヤーの左右 spread px 以内の真上から。warn ミリ秒前に画面の上のふちが光る。
+  // 足場の上に落ちると stay ミリ秒だけ乗れる足場になる
+  ice: { interval: [2600, 4600], warn: 600, speed: 520, spread: 90, stay: 4000 },
+  // 横倒しの家具の模様（背景。angle は傾き）
+  tiltDecor: [
+    { kind: 'bookshelf', col: 104, row: 24 },
+    { kind: 'frame', col: 146, row: 34, angle: 80 },
+    { kind: 'clock', col: 106, row: 62, angle: 90 },
+    { kind: 'door', col: 150, row: 70 },
+    { kind: 'sign', col: 103, row: 110, angle: 95 },
+    { kind: 'lamp', col: 152, row: 118 },
+    { kind: 'frame', col: 105, row: 142, angle: 100 },
+    { kind: 'bookshelf', col: 150, row: 150, angle: -90 },
+    { kind: 'clock', col: 104, row: 178, angle: 85 },
+    { kind: 'sign', col: 152, row: 206, angle: -90 },
+    { kind: 'door', col: 103, row: 230, angle: -90 },
+    { kind: 'frame', col: 150, row: 240, angle: 75 },
+  ],
+
   // 玉の台座：いちばん下の床の真ん中
   pedestal: { col: 126, row: 252 }, // 床（row 253）の上
 
