@@ -12,6 +12,7 @@ export class TitleScene extends Phaser.Scene {
   }
 
   create() {
+    this.newStory = false;
     this.cameras.main.setBackgroundColor('#000000');
     this.leaving = false;
     Music.play('title');
@@ -87,6 +88,7 @@ export class TitleScene extends Phaser.Scene {
             GameState.use('story');
             GameState.reset();
             if (cleared) GameState.set({ cleared: true });
+            this.newStory = true; // 赤い部屋に入る前に、短い導入（プロローグ）を入れる
           }),
       },
       {
@@ -175,7 +177,7 @@ export class TitleScene extends Phaser.Scene {
       const ph = GameState.data.phase;
       if (ph === 'boss') this.scene.start('Boss', { from: 'title' });
       else if (ph === 'escape' || ph === 'finale') this.scene.start('PlanetStage', { entry: 'resume' });
-      else this.scene.start('SunHub', { from: 'title' });
+      else this.scene.start('SunHub', { from: 'title', prologue: !!this.newStory });
     });
   }
 

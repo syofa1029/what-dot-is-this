@@ -10,6 +10,7 @@ import { SteleRiddle } from '../objects/SteleRiddle.js';
 import { BossMovie } from '../objects/BossIntro.js';
 import { Sound } from '../systems/Sound.js';
 import { Music } from '../systems/Music.js';
+import { holdSkip } from '../systems/Cutscene.js';
 
 // 闇の部屋の明かり：中心が透明で、ふちへ向かって黒が残る（RenderTexture の erase に使う）
 function ensureLightTextures(scene) {
@@ -29,6 +30,22 @@ function ensureLightTextures(scene) {
   mk('light-small', 110, 0.45); // プレイヤーのまわり（うっすら）
 }
 
+// 導入の赤：画面の2倍の大きさの赤に、真ん中だけ円い穴（ふちはぼかす）。縮めると、赤が画面の端からにじんでくる
+function ensurePrologueTexture(scene) {
+  if (scene.textures.exists('prologue-red')) return;
+  const w = 1920;
+  const h = 1080;
+  const t = scene.textures.createCanvas('prologue-red', w, h);
+  const c = t.getContext();
+  const g = c.createRadialGradient(w / 2, h / 2, 190, w / 2, h / 2, 430);
+  g.addColorStop(0, 'rgba(179,20,12,0)');
+  g.addColorStop(0.6, 'rgba(179,20,12,0.75)');
+  g.addColorStop(1, 'rgba(179,20,12,1)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, w, h);
+  t.refresh();
+}
+
 // 太陽の部屋（ハブ）。枠のない真っ赤な空間。左右に見えない壁があり、約1.5画面分しか動けない。
 const WORLD_W = 1440;
 const FLOOR_Y = 440;
@@ -42,7 +59,10 @@ export class SunHubScene extends Phaser.Scene {
   }
 
   create(data) {
-    Music.play('hub'); // 赤い部屋：低くうなる持続音と、心臓の鼓動
+    // ストーリーモードの「はじめから」：赤い部屋に入る前に、短い導入（プロローグ）。チャレンジでは出さない
+    const prologue = !!data?.prologue && GameState.mode === 'story';
+    if (prologue) Music.stop(0.3);
+    else Music.play('hub'); // 赤い部屋：低くうなる持続音と、心臓の鼓動
     // シーンを開き直しても同じインスタンスが使われるので、前回のムービー・闇の部屋の状態を消しておく
     this.movie = null;
     this.darkRoom = null;
@@ -73,7 +93,8 @@ export class SunHubScene extends Phaser.Scene {
       .setVisible(false);
 
     this.busy = false;
-    cam.fadeIn(500, 0, 0, 0);
+    if (prologue) this.playPrologue();
+    else cam.fadeIn(500, 0, 0, 0);
     if (data?.from === 'elevator') this.redBloom();
 
     if (data?.from === 'elevator') {
@@ -96,6 +117,94 @@ export class SunHubScene extends Phaser.Scene {
 
     // デバッグ（F6）：正解した直後からムービーを流す
     if (data?.debugIntro) this.time.delayedCall(400, () => this.debugPlayIntro());
+  }
+
+  // ---------- 導入（プロローグ） ----------
+  // 文字は使わない。1. 真っ暗。遠くでくぐもった振動音が3回と、心臓の鼓動 → 2. 画面の端から赤がにじむ →
+  // 3. 床に横たわっていた主人公がゆっくり起き上がる → 4. 石碑の8つの穴が一瞬だけかすかに光る → 5. 操作できるようになる。
+  // 一度最後まで見たら（meta.seenPrologue）、Enter 長押しで飛ばせる
+  async playPrologue() {
+    const p = this.player;
+    const cam = this.cameras.main;
+    this.busy = true;
+    p.lock();
+    p.body.enable = false;
+    const restX = p.x;
+    this.registry.set('hudHidden', true); // 導入のあいだは、被弾数も出さない
+    // 横たわる：足元を軸に左へ倒す（頭が左）
+    p.setAngle(-90).setY(FLOOR_Y - 7);
+    cam.centerOn(p.x, p.y);
+    ensurePrologueTexture(this);
+    const black = this.add.rectangle(0, 0, 960, 540, 0x000000, 1).setOrigin(0).setScrollFactor(0).setDepth(950);
+    const red = this.add.image(480, 270, 'prologue-red').setScrollFactor(0).setDepth(951).setAlpha(0).setScale(3);
+    const glints = [];
+    let done = false;
+    let beat = null;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      skip?.stop();
+      beat?.remove();
+      this.tweens.killTweensOf([black, red, p, ...glints]);
+      black.destroy();
+      red.destroy();
+      glints.forEach((g) => g.destroy());
+      Music.play('hub');
+      p.setAngle(0).setAlpha(1);
+      p.body.enable = true;
+      p.body.reset(restX, FLOOR_Y);
+      GameState.setMeta({ seenPrologue: true });
+      this.registry.set('hudHidden', false);
+      this.busy = false;
+      p.unlock();
+    };
+    const skip = GameState.meta.seenPrologue ? holdSkip(this, finish) : null;
+    const wait = (ms) => new Promise((r) => this.time.delayedCall(ms, r));
+
+    // 1. 真っ暗。遠くで、くぐもった振動音が3回。心臓の鼓動
+    await wait(900);
+    if (done) return;
+    beat = this.time.addEvent({ delay: 1150, loop: true, callback: () => Sound.play('heartbeat') });
+    for (let i = 0; i < 3; i++) {
+      if (done) return;
+      Sound.play('buzz');
+      await wait(1000);
+    }
+    await wait(500);
+    if (done) return;
+
+    // 2. 画面の端から、赤がにじむように広がっていく
+    this.tweens.add({ targets: red, alpha: 1, duration: 600 });
+    await new Promise((r) => this.tweens.add({ targets: red, scale: 0.5, duration: 3400, ease: 'Sine.easeIn', onComplete: r }));
+    if (done) return;
+
+    // 3. 赤い部屋の床に、主人公が横たわっている（黒と赤が晴れる）
+    Music.play('hub');
+    this.tweens.add({ targets: [black, red], alpha: 0, duration: 1400, ease: 'Sine.easeOut' });
+    await wait(1900);
+    if (done) return;
+    beat.remove();
+    beat = null;
+    // ゆっくり起き上がる（一度少し起きかけて、止まって、それから）
+    await new Promise((r) => this.tweens.add({ targets: p, angle: -55, y: FLOOR_Y - 5, duration: 700, ease: 'Sine.easeOut', onComplete: r }));
+    await wait(450);
+    if (done) return;
+    await new Promise((r) => this.tweens.add({ targets: p, angle: 0, y: FLOOR_Y, duration: 1100, ease: 'Sine.easeInOut', onComplete: r }));
+    await wait(500);
+    if (done) return;
+
+    // 4. 石碑の8つの穴が、一瞬だけかすかに光って消える
+    Sound.play('glint');
+    PLANET_ORDER.forEach((id, i) => {
+      const h = this.holes[id];
+      const g = this.add.circle(h.x, h.y, h.r + 2, 0xffd8c0, 0).setDepth(3).setBlendMode(Phaser.BlendModes.ADD);
+      glints.push(g);
+      this.tweens.add({ targets: g, fillAlpha: { from: 0, to: 0.45 }, duration: 260, delay: i * 40, yoyo: true, hold: 120, ease: 'Sine.easeInOut' });
+    });
+    await wait(1100);
+
+    // 5. 操作できるようになる
+    finish();
   }
 
   // エレベーターから戻ったとき：エレベーターのあたりから、赤がふわっと広がるように明るくなる（見た目だけ）

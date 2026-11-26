@@ -116,6 +116,30 @@ const SFX = {
     tone({ type: 'sine', f0: 70, f1: 40, dur: 0.18, vol: 0.4 });
     tone({ type: 'sine', f0: 62, f1: 36, dur: 0.22, vol: 0.32, at: 0.2 });
   },
+  // 導入：遠くで、くぐもった振動音（ブーッ）。布団ごしの低い唸り
+  buzz: () => {
+    tone({ type: 'square', f0: 92, dur: 0.55, vol: 0.06, attack: 0.03, vib: { rate: 34, depth: 6 } });
+    noise({ dur: 0.55, vol: 0.05, f0: 260, attack: 0.03 });
+  },
+  // 導入：石碑の穴が一瞬かすかに光る
+  glint: () => [1320, 1980].forEach((f, i) => tone({ type: 'sine', f0: f, dur: 0.5, vol: 0.025, at: i * 0.05 })),
+  // 赤い部屋のささやき：ざらついたノイズ
+  whisper: () => {
+    noise({ dur: 1.1, vol: 0.07, filter: 'bandpass', f0: 700, f1: 1500, q: 3, swell: true });
+    tone({ type: 'sine', f0: 55, f1: 48, dur: 1.2, vol: 0.12 });
+  },
+  // 観測者：玉を覆う膜がほどける
+  membrane: () => [880, 1100, 1320, 1760].forEach((f, i) => tone({ type: 'sine', f0: f, dur: 0.35, vol: 0.05, at: i * 0.07 })),
+  // 嵐の部屋：舞っているページを拾った
+  page: () => {
+    noise({ dur: 0.16, vol: 0.1, filter: 'highpass', f0: 2600 });
+    tone({ type: 'triangle', f0: 990, f1: 1320, dur: 0.1, vol: 0.06, at: 0.05 });
+  },
+  // 霧の部屋：鏡の向こうの歌声（短いひとふし）。o.step で音を変える
+  sing: (o = {}) => {
+    const phrases = [[523, 587, 659], [659, 587, 494], [440, 494, 523], [587, 523, 440]];
+    phrases[(o.step ?? 0) % phrases.length].forEach((f, i) => tone({ type: 'sine', f0: f, dur: 0.5, vol: 0.035, at: i * 0.42, attack: 0.12, vib: { rate: 5, depth: 4 } }));
+  },
   hurt: () => {
     tone({ f0: 320, f1: 110, dur: 0.16, vol: 0.13 });
     noise({ dur: 0.1, vol: 0.12, f0: 900, f1: 300 });

@@ -48,6 +48,7 @@ const defaults = () => ({
 const metaDefaults = () => ({
   storyCleared: false, // ストーリーモードをクリアしたか（チャレンジモードを選べる）
   soundOn: true, // 音のオン／オフ（M キー）。BGM も一緒に消える
+  seenPrologue: false, // ストーリーの導入（プロローグ）を最後まで見たか（見たら Enter 長押しで飛ばせる）
 });
 
 function storage() {
