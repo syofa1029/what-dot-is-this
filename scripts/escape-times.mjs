@@ -97,8 +97,9 @@ function run(id, { useDoor = false } = {}) {
     t += DT;
   }
   t += HESITATE[id] ?? 0;
-  // マグマ：2秒後に入り口から magmaSpeed で。ゴールの位置に着くまで
-  const magmaAt = 2 + exit / w.magmaSpeed;
+  // マグマ：スタートの位置（80）の 3.5 秒ぶん後ろから、着地した瞬間に magmaSpeed で動き出す。ゴールの位置に着くまで
+  //（見積もりの t は着地してから数えるので、そのまま比べられる）
+  const magmaAt = 3.5 + (exit - 80) / w.magmaSpeed;
   return { id, t, margin: magmaAt - t };
 }
 

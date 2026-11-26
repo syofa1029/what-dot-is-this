@@ -19,9 +19,10 @@ import { dust, hitStop, sparkle } from '../systems/Feel.js';
 const FLOOR = 20000; // 物理の床の上面の y（画面には映らない所で計算する）
 const START_S = 80; // 入り口の縦穴（s = 0〜64）のすぐ前
 const SHAFT_W = 64; // 入り口の縦穴（部屋の棚の奥の穴から、ここへ落ちてくる）
-const GRACE_MS = 2000; // 走り出してから、マグマが出てくるまで
-const RETRY_GRACE_MS = 1000; // 星珠を取った後のミスで、星珠の位置からやり直すときの猶予
-const ORB_RETRY_BACK = 3.2; // そのとき、マグマを星珠の何秒ぶん後ろに戻すか
+// マグマは最初から、プレイヤーの後ろ（LEAD 秒ぶん後ろ）に見えている。速さは変えずに、スタートの距離に余裕を持たせる。
+// 着地して走り出せる瞬間から動き出す。星珠の位置からやり直すときも同じだけ空ける
+const LEAD = 3.5;
+const ARROW_MS = 1000; // 最初の1回だけ出す、進む向きの大きな矢印
 const T = 16; // タイル
 const FLOOR_ROWS = 2; // 床のタイルの段数（その下は星の外側の光）
 const CEIL_ROWS = 2;
@@ -89,7 +90,7 @@ export class EscapeWheelScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor('#000000');
     this.FLOOR = FLOOR;
     this.viewS = START_S;
-    this.magma = 0;
+    this.magma = START_S - this.cfg.magmaSpeed * LEAD;
     this.features = new WheelFeatures(this, id, cfg);
     this.buildPhysics();
 
@@ -108,9 +109,10 @@ export class EscapeWheelScene extends Phaser.Scene {
       .setAlpha(0);
     this.hud = [{ obj: this.hudText, sx: 480, sy: 40 }];
 
-    // マグマ：入り口（s = 0）から湧き出し、コース上を一定の速さで追ってくる
-    this.magma = 0;
-    this.magmaAt = this.time.now + GRACE_MS;
+    // マグマ：最初からプレイヤーの後ろ（LEAD 秒ぶん）にあり、着地して走り出せる瞬間から、コース上を一定の速さで追ってくる
+    this.magmaRunning = false;
+    this.arrowAt = null;
+    this.arrowShown = false;
     this.hum = Sound.start('magmaHum');
     this.events.once('shutdown', () => this.cleanup());
 
@@ -354,18 +356,20 @@ export class EscapeWheelScene extends Phaser.Scene {
 
     // マグマ：入り口から追ってくる。先端は泡立つ
     const m = this.magma;
-    if (m > 0 || time > this.magmaAt - 600) {
-      const fall = Math.min(1, Math.max(0, (time - (this.magmaAt - 600)) / 600));
-      // 入り口の縦穴から流れ落ちる
-      this.sector(g, 6, SHAFT_W - 6, -10, H + CEIL_BAND, LAVA, 0.85 * fall);
-      if (m > 0) {
+    {
+      // 先端が入り口の縦穴を越えたら、縦穴からも流れ落ちる（部屋の溶岩があとから注ぎ込む）
+      const fall = Math.min(1, Math.max(0, m / SHAFT_W));
+      if (fall > 0) this.sector(g, 6, SHAFT_W - 6, -10, H + CEIL_BAND, LAVA, 0.85 * fall);
+      // 溶岩の後ろの端（1周の継ぎ目より後ろは、コースの終わりの側に重なるので、長さを半周ちょっとまでにする）
+      const tail = Math.max(START_S - this.cfg.magmaSpeed * LEAD - 400, m - L * 0.55);
+      {
         // 先端の前の、熱い光（床に近いほど明るい）
         for (let k = 1; k <= 4; k++) this.sector(g, m, m + k * 26, 0, H * (0.35 + k * 0.1), LAVA_HI, 0.06);
-        this.sector(g, 0, m, -1, H, LAVA);
+        this.sector(g, tail, m, -1, H, LAVA);
         // 表面の黒っぽい流れ（ゆっくり動く筋）
         for (let k = 0; k < 4; k++) {
           const hh = H * (0.15 + 0.2 * k) + 6 * Math.sin(time / 400 + k * 2);
-          this.sector(g, 0, Math.max(0, m - 20 - k * 14), hh, hh + 5, 0x9a2008, 0.55);
+          this.sector(g, tail, Math.max(tail, m - 20 - k * 14), hh, hh + 5, 0x9a2008, 0.55);
         }
         // 先端は泡立つ
         for (let k = 0; k < 7; k++) {
@@ -400,8 +404,9 @@ export class EscapeWheelScene extends Phaser.Scene {
     // マグマとの距離が分かる赤い光（画面の後ろ側の端）。近いほど強い
     const e = this.edge;
     e.clear();
-    const dist = this.magmaActive() ? p.x - this.magma : 9999;
-    const k = Math.min(1, Math.max(0, 1 - dist / 520));
+    // 光り始める距離は、マグマの速さで 5 秒ぶん（スタートの瞬間から、後ろがうっすら赤い）
+    const dist = p.x - this.magma;
+    const k = Math.min(1, Math.max(0, 1 - dist / (this.cfg.magmaSpeed * 5)));
     this.edgeK = k;
     if (k > 0.01) {
       const v = this.visRect;
@@ -411,6 +416,21 @@ export class EscapeWheelScene extends Phaser.Scene {
       for (let j = 0; j < 10; j++) {
         const x = back + dir * j * 14;
         e.fillStyle(0xff2a08, k * flick * 0.5 * (1 - j / 10)).fillRect(dir > 0 ? x : x - 14, v.minY - 20, 14, v.maxY - v.minY + 40);
+      }
+    }
+    // 最初の1回だけ：進む向きの大きな矢印（コースに沿って描くので、逆回り・傾いた星でも前を指す）
+    if (this.arrowAt !== null) {
+      const t = (time - this.arrowAt) / ARROW_MS;
+      if (t >= 1) this.arrowAt = null;
+      else {
+        const a = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
+        const s0 = p.x + 40 + 16 * Math.sin(t * Math.PI * 2);
+        const hm = Math.min(H * 0.5, 90);
+        this.quad(e, s0, s0 + 80, hm - 12, hm + 12, 0xffffff, 0.9 * a);
+        const tip = this.toScreen(s0 + 130, hm);
+        const up = this.toScreen(s0 + 76, hm + 34);
+        const dn = this.toScreen(s0 + 76, hm - 34);
+        e.fillStyle(0xffffff, 0.9 * a).fillTriangle(tip.x, tip.y, up.x, up.y, dn.x, dn.y);
       }
     }
     this.placeHud();
@@ -433,7 +453,7 @@ export class EscapeWheelScene extends Phaser.Scene {
   }
 
   magmaActive() {
-    return this.magma > 0;
+    return this.magmaRunning;
   }
 
   invincible() {
@@ -466,8 +486,15 @@ export class EscapeWheelScene extends Phaser.Scene {
     p.update(time);
 
     if (!paused) {
-      // マグマ：猶予のあと、コース上を一定の速さで進む
-      if (time >= this.magmaAt) this.magma = Math.min(this.L, this.magma + this.cfg.magmaSpeed * dt);
+      // マグマ：着地して走り出せる瞬間から、コース上を一定の速さで進む
+      if (!this.magmaRunning && p.onGround) {
+        this.magmaRunning = true;
+        if (!this.arrowShown) {
+          this.arrowShown = true;
+          this.arrowAt = time;
+        }
+      }
+      if (this.magmaRunning) this.magma = Math.min(this.L, this.magma + this.cfg.magmaSpeed * dt);
       if (this.magmaActive() && p.body.left < this.magma && !this.invincible()) this.miss();
 
       // 星珠を取る
@@ -517,16 +544,11 @@ export class EscapeWheelScene extends Phaser.Scene {
     await this.wait(300);
     p.clearTint();
     p.body.setAllowGravity(true);
-    // 星珠を取った後なら星珠の位置から（マグマは一定の距離だけ後ろに戻す）。取る前なら入り口から
-    if (this.orbTaken) {
-      p.body.reset(this.orbS, FLOOR);
-      this.magma = Math.max(0, this.orbS - this.cfg.magmaSpeed * ORB_RETRY_BACK);
-      this.magmaAt = this.time.now + RETRY_GRACE_MS;
-    } else {
-      p.body.reset(START_S, FLOOR - this.H + 30);
-      this.magma = 0;
-      this.magmaAt = this.time.now + GRACE_MS;
-    }
+    // 星珠を取った後なら星珠の位置から、取る前なら入り口から。どちらもマグマは LEAD 秒ぶん後ろに戻し、着地したら動き出す
+    const from = this.orbTaken ? this.orbS : START_S;
+    p.body.reset(from, this.orbTaken ? FLOOR : FLOOR - this.H + 30);
+    this.magma = from - this.cfg.magmaSpeed * LEAD;
+    this.magmaRunning = false;
     p.setVelocity(0, 0);
     p.setFlipX(false);
     this.features.reset();
@@ -579,7 +601,6 @@ export class EscapeWheelScene extends Phaser.Scene {
     Sound.play('slam');
     cam.shake(380, 0.012);
     await new Promise((r) => this.tweens.add({ targets: cam, rotation: Math.PI / 2, duration: 520, ease: 'Back.easeOut', onComplete: r }));
-    this.magmaAt = this.time.now + GRACE_MS;
     this.busy = false;
     p.unlock();
   }

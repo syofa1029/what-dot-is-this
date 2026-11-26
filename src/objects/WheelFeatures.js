@@ -219,7 +219,7 @@ export class WheelFeatures {
     const L = this.c.lightning;
     const scene = this.scene;
     const c = this.c;
-    if (!paused && time >= this.nextStrike && scene.magma > 0) {
+    if (!paused && time >= this.nextStrike && scene.magmaActive()) {
       this.nextStrike = time + L.interval[0] + Math.random() * (L.interval[1] - L.interval[0]);
       const x = pb.x + L.ahead[0] + Math.random() * (L.ahead[1] - L.ahead[0]);
       const near = (a, b, m) => x > a - m && x < b + m;
@@ -461,9 +461,8 @@ export class WheelFeatures {
           t.fillStyle(0x5a3a8a, 1).fillTriangle(m.x - 5, m.y, m.x - 1, m.y - 4, m.x - 1, m.y + 4).fillTriangle(m.x + 5, m.y, m.x + 1, m.y - 4, m.x + 1, m.y + 4);
         }
       }
-      if (scene.magma > 0) {
-        for (let k = 0; k < 5; k++) scene.sector(t, Math.max(0, scene.magma - 80), scene.magma + k * 30, 0, scene.H, 0xff3a10, 0.09);
-      }
+      // マグマの赤い光（スタートの瞬間から、霧の向こうに見える）
+      for (let k = 0; k < 5; k++) scene.sector(t, scene.magma - 80, scene.magma + k * 30, 0, scene.H, 0xff3a10, 0.09);
     }
   }
 
