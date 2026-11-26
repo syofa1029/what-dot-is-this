@@ -39,6 +39,7 @@ const PLAN = {
     magmaGolems: true,
     rain: { f: 0.36 },
   },
+  saturn: { arms: { every: [1500, 2300] } },
 };
 
 export class WheelMinions {
@@ -216,7 +217,7 @@ export class WheelMinions {
       else if (el < ARM.warn + ARM.down + ARM.stay + ARM.up) a.state = 'up';
       else a.state = 'gone';
       const tip = this.armTip(a, time);
-      if ((a.state === 'down' || a.state === 'stay') && f.hits(pb, a.s - ARM_W / 2 + 3, a.s + ARM_W / 2 - 3, tip, scene.H)) hit();
+      if (!a.wet && (a.state === 'down' || a.state === 'stay') && f.hits(pb, a.s - ARM_W / 2 + 3, a.s + ARM_W / 2 - 3, tip, scene.H)) hit();
     }
 
     // 偽物の影（金星の鏡ゾーン）：0.7秒前のプレイヤーの動きをなぞる
