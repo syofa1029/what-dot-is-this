@@ -25,8 +25,27 @@ export class Dialog {
       wordWrap: { width: w - 48, useAdvancedWrap: true },
     });
     this.cursor = scene.add.text(w - 34, h - 32, '▼', { fontFamily: FONT, fontSize: '16px', color: '#f4ece6' });
-    this.box.add([bg, this.text, this.cursor]);
+    // 話し手の名前の欄（ウィンドウの左上に重ねる小さな札）と、顔の小さな絵（ウィンドウの左）
+    this.nameBg = scene.add.rectangle(14, -16, 10, 28, 0x000000, 0.92).setOrigin(0).setStrokeStyle(2, 0xd8c8c0).setVisible(false);
+    this.nameText = scene.add.text(28, -12, '', { fontFamily: FONT, fontSize: '17px', color: '#e8dcc8' }).setVisible(false);
+    this.portraitFrame = scene.add.rectangle(18, 18, 96, 96, 0x0a0a10).setOrigin(0).setStrokeStyle(1, 0x6a6058).setVisible(false);
+    this.portrait = scene.add.image(66, 66, '__DEFAULT').setVisible(false);
+    this.box.add([bg, this.portraitFrame, this.portrait, this.text, this.cursor, this.nameBg, this.nameText]);
+    this.wrapW = w - 48;
     this.optionTexts = [];
+  }
+
+  // 名前の欄と顔の絵。name / portrait（テクスチャの名前）がなければ隠す
+  _speaker({ name = null, portrait = null } = {}) {
+    this.nameBg.setVisible(!!name);
+    this.nameText.setVisible(!!name).setText(name ?? '');
+    if (name) this.nameBg.setSize(this.nameText.width + 28, 28);
+    const pic = !!portrait && this.scene.textures.exists(portrait);
+    this.portraitFrame.setVisible(pic);
+    this.portrait.setVisible(pic);
+    if (pic) this.portrait.setTexture(portrait).setDisplaySize(92, 92);
+    this.text.setX(pic ? 132 : 24);
+    this.text.setWordWrapWidth(pic ? this.wrapW - 108 : this.wrapW, true);
   }
 
   _listen(handler) {
@@ -36,10 +55,12 @@ export class Dialog {
   }
 
   // opts.mirror: 鏡文字（左右反転して表示）
+  // opts.name: 話し手の名前（名前の欄に出す）、opts.portrait: 顔の絵のテクスチャ（ウィンドウの左に出す）
   // 1文字ずつ表示する（小さな「ピッ」）。決定キーで一気に表示、もう一度押すと次へ
   message(text, opts = {}) {
     this.open = true;
     this._clearOptions();
+    this._speaker(opts);
     this.box.setVisible(true);
     this.text.setFlipX(!!opts.mirror);
     const chars = Array.from(text);
@@ -84,6 +105,7 @@ export class Dialog {
     this.open = true;
     this.box.setVisible(true);
     this.cursor.setVisible(false);
+    this._speaker();
     this.text.setText(prompt);
     this.text.setFlipX(false);
     this._clearOptions();

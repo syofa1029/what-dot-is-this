@@ -5,6 +5,8 @@ import { GameState } from '../systems/GameState.js';
 import { Moon } from './Moon.js';
 import { Shadow } from './Shadow.js';
 import { Sound } from '../systems/Sound.js';
+import { isRequestDone, markRequestDone } from './Observer.js';
+import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
 
 // 惑星の部屋の中身のうち、タイル以外のもの。stages/*.js の次の項目を読んで置く。
 //   moon      月の足場（地球）
@@ -811,6 +813,12 @@ export class RoomFeatures {
     } else if (GameState.data.items.includes('rustyKey')) {
       remember('saturnDiagram');
       pages.push(CLUES.saturnUnlock, { diagram: 'orbit' });
+      // 時の番人の頼み（砂時計の台座を開けてくれ）が済む：玉の台座を覆っていた膜が消える
+      if (!isRequestDone('saturn')) {
+        markRequestDone('saturn');
+        pages.push(OBSERVERS.saturn.lines.nod);
+        if (this.scene.dissolveMembrane?.()) pages.push(OBSERVER_TEXT.unveiled);
+      }
     } else {
       pages.push(CLUES.saturnLocked);
     }

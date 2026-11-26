@@ -17,6 +17,8 @@ import { RoomFeatures } from '../objects/RoomFeatures.js';
 import { Sound } from '../systems/Sound.js';
 import { Music } from '../systems/Music.js';
 import { dust, hitStop, sparkle } from '../systems/Feel.js';
+import { Observer, isRequestDone } from '../objects/Observer.js';
+import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
 
 const BANNER_Y = 60; // 部屋の名前の表示の高さ（画面に固定）
 
@@ -129,6 +131,11 @@ export class PlanetStageScene extends Phaser.Scene {
     this.room.map.destroy();
     this.room.bg.destroy();
     this.room.orb?.destroy();
+    this.room.observer?.destroy();
+    if (this.room.membrane) {
+      this.tweens.killTweensOf(this.room.membrane);
+      this.room.membrane.destroy();
+    }
     this.room.features.destroy(this.player);
     this.room.stub?.forEach((o) => o.destroy());
     this.room.escapeObjs?.forEach((o) => {
@@ -224,7 +231,48 @@ export class PlanetStageScene extends Phaser.Scene {
     }
     if (mode === 'escape') this.setupEscapeRoom(opts.done);
     if (mode === 'finale') this.setupFinaleRoom();
+    // 観測者（探索と、逃走パートの部屋。海王星のフィナーレにはいない）。頼みを聞くまでは、玉の台座を薄い膜が覆う
+    if (OBSERVERS[planetId] && (mode === 'explore' || (mode === 'escape' && this.room.shelf))) {
+      this.room.observer = new Observer(this, { id: planetId, mode, toWorld: features.toWorld, features, shelf: this.room.shelf });
+    }
+    if (orb && mode === 'explore' && !isRequestDone(planetId)) this.room.membrane = this.makeMembrane(orb.x, orb.y);
     this.updateBounds();
+  }
+
+  // 玉を覆う薄い膜（観測者の頼みを聞くまで、玉を取れない）。ゆっくり揺らめく
+  makeMembrane(x, y) {
+    const g = this.add.graphics({ x, y }).setDepth(12);
+    g.fillStyle(0xe8f0ff, 0.16).fillCircle(0, -2, 17);
+    g.lineStyle(1.5, 0xf4f8ff, 0.6).strokeCircle(0, -2, 17);
+    g.fillStyle(0xffffff, 0.35).fillEllipse(-6, -10, 6, 3);
+    this.tweens.add({ targets: g, alpha: { from: 0.55, to: 1 }, scale: { from: 0.97, to: 1.03 }, duration: 1300, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    return g;
+  }
+
+  // 観測者の頼みが済んだ：膜がほどけて消える。膜があったら true
+  dissolveMembrane() {
+    const m = this.room?.membrane;
+    if (!m) return false;
+    this.room.membrane = null;
+    this.tweens.killTweensOf(m);
+    Sound.play('membrane');
+    sparkle(this, m.x, m.y - 2, { count: 10, color: 0xe8f0ff, depth: 13 });
+    this.tweens.add({ targets: m, scale: 1.6, alpha: 0, duration: 700, ease: 'Sine.easeOut', onComplete: () => m.destroy() });
+    return true;
+  }
+
+  // 観測者と話す（fn はメッセージを出す async 関数）。終わるまで操作を止める
+  async talkObserver(fn) {
+    if (this.busy) return;
+    this.busy = true;
+    this.player.lock();
+    this.hint.setVisible(false);
+    try {
+      await fn();
+    } finally {
+      this.busy = false;
+      this.player.unlock();
+    }
   }
 
   // 枠の外の光（星の外側がその惑星の色で光る）と、ゆっくり回る枠の模様。逃走パートの部屋と、海王星のフィナーレ
@@ -436,6 +484,8 @@ export class PlanetStageScene extends Phaser.Scene {
       climb.fill.filter((_, i) => i % 3 === 0).forEach(([c, r]) => dust(this, mapX + c * TILE + 8, mapY + r * TILE, { count: 4, depth: 9 }));
     }
     if (room.hole) this.tweens.add({ targets: room.hole, alpha: 1, duration: instant ? 0 : 500 });
+    // 包帯を外した観測者が、棚のそばでそっと指さす
+    if (!instant) this.time.delayedCall(900, () => this.room === room && room.observer?.urge());
   }
 
   // 溶岩を描く（円の内側の、溶岩の高さより下の部分）。表面は小さく波打つ
@@ -751,9 +801,10 @@ export class PlanetStageScene extends Phaser.Scene {
     this.updateBounds();
   }
 
-  // F1 で玉を持った：台座の上の玉を消す
+  // F1 で玉を持った：台座の上の玉を消す（頼みごとも済んだ扱いなので、膜も消す）
   debugRefresh() {
     const room = this.room;
+    if (room?.membrane && isRequestDone(room.planet.id)) this.dissolveMembrane();
     if (room?.orb && GameState.data.orbs[room.planet.id]) {
       room.orb.destroy();
       room.orb = null;
@@ -994,12 +1045,16 @@ export class PlanetStageScene extends Phaser.Scene {
     const atPanel = this.elevator.isAtPanel(p) && p.onGround;
     const emblem = room?.mode === 'finale' ? room.features.notes.find((n) => n.kind === 'emblem') : null;
     const atEmblem = !!emblem && Math.abs(p.x - emblem.x) < emblem.rangeX && Math.abs(p.y - 14 - emblem.y) < emblem.rangeY;
-    const action = !atPanel && room && !this.busy ? room.features.nearbyAction(p) : null;
+    const obs = room?.observer;
+    obs?.update(time, delta, p, this.busy);
+    const atObserver = !atPanel && !!obs && !this.busy && obs.nearby(p);
+    const action = !atPanel && !atObserver && room && !this.busy ? room.features.nearbyAction(p) : null;
     this.elevator.hint.setVisible(atPanel && !this.busy);
-    this.hint.setVisible(!!action && !this.busy).setPosition(p.x, p.y - 40);
+    this.hint.setVisible((!!action || atObserver) && !this.busy).setPosition(p.x, p.y - 40);
     if (!this.busy && p.interactPressed()) {
       if (atPanel) this.usePanel();
       else if (atEmblem) this.startFinale(emblem);
+      else if (atObserver) this.talkObserver(() => obs.talk(this.dialog));
       else if (action) this.say(action());
     }
 
@@ -1014,9 +1069,15 @@ export class PlanetStageScene extends Phaser.Scene {
       this.showBanner(displayRoomName(room.planet.id, GameState.data.phase));
     }
 
-    // 玉に触れたら取る
-    if (room?.orb && !this.busy && Phaser.Math.Distance.Between(p.x, p.y - 14, room.orb.x, room.orb.y) < 20) {
-      this.pickUpOrb(room);
+    // 玉に触れたら取る。膜に覆われているあいだは取れない（一度離れるまで、知らせは1回だけ）
+    if (room?.orb && !this.busy) {
+      const d = Phaser.Math.Distance.Between(p.x, p.y - 14, room.orb.x, room.orb.y);
+      if (room.membrane) {
+        if (d < 24 && !room.membraneWarned) {
+          room.membraneWarned = true;
+          this.say(OBSERVER_TEXT.membrane);
+        } else if (d > 70) room.membraneWarned = false;
+      } else if (d < 20) this.pickUpOrb(room);
     }
 
     // 縦の部屋（天王星）：扉をくぐったら画面が傾いて部屋へ。部屋のてっぺんの穴まで登ったらエレベーターへ

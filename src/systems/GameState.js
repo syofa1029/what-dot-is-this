@@ -22,8 +22,10 @@ const defaults = () => ({
   lastRoom: null, // 最後にいた惑星（「途中の部屋に戻る」用）
   orbs: {}, // { mercury: 'carried' | 'placed' }
   starOrbs: [],
-  clues: [],
+  clues: [], // 読んだメモと、観測者の言葉（'obs-earth-a' など）のid。手に入れた順（記録帳の並び）
   items: [],
+  requests: [], // 観測者の頼みごとが済んだ部屋（玉の台座の膜が消える）
+  obs: {}, // 観測者ごとの進み具合（{ earth: { met: true }, mercury: { catches: 2 }, jupiter: { pages: [0, 2] }, … }）
   wrongAnswers: 0,
   // エレベーターのカウンター（画面では明かされるまで「回転数」）。「出発してから何回回したか」：
   // 「最初の部屋に入る」で0、「回す」で+1。ミスでは変わらず、「途中の部屋に戻る」では最後の数のまま

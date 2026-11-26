@@ -22,7 +22,6 @@ export default {
   // 明暗の周期（ミリ秒）。暗くなる前に warn の間ちらつく
   darkCycle: { light: 3500, warn: 700, dark: 2200 },
 
-  notes: [
-    { kind: 'envelope', clue: 'mercuryEnvelope', col: 10.5, row: 22.6 }, // 床の封筒
-  ],
+  // 床の封筒は、観測者の「伝令」が持っている（config/story.js。明るいうちに3回つかまえると渡してくれる）
+  notes: [],
 };

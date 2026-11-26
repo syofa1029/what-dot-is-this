@@ -74,8 +74,15 @@ export default {
     { col: 5, row: 345, w: 1, toCeiling: true, tile: 'cracked' },
   ],
 
+  // 観測者の「最初の観測者」の頼みごと：嵐で飛ばされた手記のページ（追い風の中で舞っている。触れると拾う）。
+  // 3枚集めて渡すと、1枚がガリレオの手記の切れ端になる。row は地面の1.4行上（走りながら触れる高さ）
+  pages: [
+    { col: 140, row: 353.6 },
+    { col: 290, row: 354.6 },
+    { col: 470, row: 360.6 },
+  ],
+
   notes: [
-    { kind: 'memo', clue: 'jupiterGalileo', col: 70.5, row: 359.6 }, // 平地の手記の切れ端
     { kind: 'sealedDoor', clue: 'jupiterDoor', col: 250, row: 351.5, rangeX: 30, rangeY: 40 }, // 近道の扉（逃走時だけ開く）
     { kind: 'memo', clue: 'jupiterSpot', col: 316.5, row: 355.6 }, // 窪地の手前のメモ
   ],

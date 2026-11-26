@@ -1,0 +1,494 @@
+// 観測者（DESIGN.md「観測者」）。各部屋に1人ずつ閉じ込められている、目を焼かれた者。
+// 半透明の人影で、目に包帯を巻いている（深海の部屋の「目のない者」だけは包帯がなく、最初から目がない）。
+//
+//   new Observer(scene, { id, mode, toWorld, features, shelf })
+//     mode 'explore'：探索。近くで ↑ で話す。頼みを聞くと、玉の台座を覆う膜が消える（scene.dissolveMembrane）
+//     mode 'escape' ：逃走パートの部屋。包帯を外して上ルートの棚のそばに立ち、穴のほうをそっと指さす（urge() で「行け。振り返るな」）
+//   update(time, delta, player, paused) / nearby(player) / talk(dialog) / destroy()
+//
+// 頼みごとの進み具合はセーブの obs[id]、済んだ頼みは requests（isRequestDone）。話した言葉は clues に 'obs-<id>-a'（聞く前）/
+// 'obs-<id>-b'（聞いたあと）として残し、記録帳に出す。
+import Phaser from 'phaser';
+import { FONT } from '../config/planets.js';
+import { CLUES } from '../config/clues.js';
+import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
+import { GameState } from '../systems/GameState.js';
+import { Sound } from '../systems/Sound.js';
+import { subtitle } from '../systems/Cutscene.js';
+import { sparkle } from '../systems/Feel.js';
+
+const BODY = 0xd4dcee; // 半透明の人影の色
+const SKIN = 0xe8e2d8;
+const CLOTH = 0xf6f2e6; // 包帯
+
+export function isRequestDone(id) {
+  return (GameState.data.requests ?? []).includes(id);
+}
+
+export function markRequestDone(id) {
+  if (!isRequestDone(id)) GameState.set({ requests: [...(GameState.data.requests ?? []), id] });
+}
+
+export function rememberClue(id) {
+  if (!GameState.data.clues.includes(id)) GameState.set({ clues: [...GameState.data.clues, id] });
+}
+
+function progress(id) {
+  return GameState.data.obs?.[id] ?? {};
+}
+
+function setProgress(id, patch) {
+  GameState.set({ obs: { ...(GameState.data.obs ?? {}), [id]: { ...progress(id), ...patch } } });
+}
+
+// ---------- 絵 ----------
+// 立ち姿（足元が (0,0)、高さ約30px）。o.bandage：包帯（0 = なし、1 = きっちり、0〜1 の間はほどけかけ）、
+// o.eyeless：目がない、o.eyes：包帯を外した、焼かれた目（閉じた赤い線）、o.arm：腕（'down' | 'point' | 'clasp' | 'wave'）
+function drawStanding(g, o = {}) {
+  const lean = o.lean ?? 0;
+  g.fillStyle(BODY, 1).fillPoints(
+    [
+      { x: -5 + lean, y: -20 },
+      { x: 5 + lean, y: -20 },
+      { x: 8, y: 0 },
+      { x: -8, y: 0 },
+    ],
+    true,
+  );
+  g.fillStyle(0xb8c2d8, 1).fillRect(-7, -2, 14, 2); // すその影
+  drawArms(g, o.arm ?? 'down', lean, o.wave ?? 0);
+  drawHead(g, lean, -25, o);
+}
+
+function drawArms(g, arm, lean, wave) {
+  g.lineStyle(2.5, BODY, 1);
+  if (arm === 'point') {
+    g.lineBetween(-3 + lean, -18, -15 + lean, -21); // 左（穴のほう）を指さす
+    g.lineBetween(4 + lean, -18, 6, -9);
+  } else if (arm === 'clasp') {
+    g.lineBetween(-4 + lean, -18, 0 + lean, -13).lineBetween(4 + lean, -18, 0 + lean, -13);
+  } else if (arm === 'wave') {
+    const a = -1.9 + Math.sin(wave) * 0.45; // 小さく手を振る
+    g.lineBetween(4 + lean, -18, 4 + lean + Math.cos(a) * 9, -18 + Math.sin(a) * 9);
+    g.lineBetween(-4 + lean, -18, -6, -9);
+  } else {
+    g.lineBetween(-4 + lean, -18, -6, -9).lineBetween(4 + lean, -18, 6, -9);
+  }
+}
+
+function drawHead(g, x, y, o = {}) {
+  g.fillStyle(SKIN, 1).fillCircle(x, y, 4.6);
+  g.fillStyle(0xb4b4bc, 1).fillRect(x - 4.6, y - 4.6, 9.2, 2.4); // 白髪まじりの髪
+  if (o.eyeless) {
+    // 目のない顔：目のあるはずの所が、なめらかにくぼんでいるだけ
+    g.fillStyle(0xd2cabe, 1).fillEllipse(x - 1.8, y - 0.4, 2.4, 1.4).fillEllipse(x + 1.8, y - 0.4, 2.4, 1.4);
+    return;
+  }
+  if (o.eyes) {
+    g.lineStyle(1, 0x8a2a20, 1).lineBetween(x - 3, y - 0.5, x - 1, y - 0.5).lineBetween(x + 1, y - 0.5, x + 3, y - 0.5);
+    return;
+  }
+  const b = o.bandage ?? 1;
+  if (b <= 0) return;
+  g.fillStyle(CLOTH, 1).fillRect(x - 5.2, y - 2, 10.4, 3);
+  // 結び目から垂れる端。ほどけるほど長く、ゆらぐ
+  const len = 3 + (1 - b) * 16;
+  const sway = Math.sin((o.t ?? 0) / 300) * (1 - b) * 4;
+  g.lineStyle(1.6, CLOTH, 1).lineBetween(x + 5, y - 1, x + 7 + sway * 0.5, y + len * 0.5).lineBetween(x + 7 + sway * 0.5, y + len * 0.5, x + 6 + sway, y + len);
+}
+
+// 姿勢ごとに描く（足元が (0,0)）
+export function drawObserverPose(g, pose, o = {}) {
+  g.clear();
+  if (pose === 'chair') {
+    // 揺り椅子に座っている
+    g.lineStyle(2, 0x8a6a48, 0.9);
+    g.lineBetween(-9, -26, -7, -6).lineBetween(-7, -8, 8, -8).lineBetween(7, -8, 6, -1).lineBetween(-7, -8, -6, -1);
+    g.beginPath().arc(0, -22, 14, 1.15, 1.95).strokePath(); // 揺り木
+    g.fillStyle(BODY, 1).fillRoundedRect(-6, -19, 10, 12, 3); // 胴
+    g.fillRect(2, -10, 7, 3).fillRect(7, -10, 2.5, 8); // 脚
+    g.lineStyle(2.5, BODY, 1).lineBetween(-1, -16, 5, -11);
+    drawHead(g, -1, -23, o);
+  } else if (pose === 'crouch') {
+    // 岩陰でうずくまっている
+    g.fillStyle(BODY, 1).fillEllipse(0, -7, 17, 13);
+    g.lineStyle(2.5, BODY, 1).lineBetween(-5, -9, 4, -4);
+    g.fillStyle(0x8a8478, 1).fillRect(-7, -12, 3, 9); // 背負った古い盾
+    drawHead(g, 3, -14, o);
+  } else if (pose === 'lying') {
+    // 横倒しのまま寝ている（頭が左）
+    g.fillStyle(BODY, 1).fillPoints(
+      [
+        { x: -20, y: -9 },
+        { x: 6, y: -9 },
+        { x: 8, y: 0 },
+        { x: -20, y: 0 },
+      ],
+      true,
+    );
+    g.lineStyle(2.5, BODY, 1).lineBetween(-14, -4, -4, -2);
+    drawHead(g, -25, -5, o);
+  } else if (pose === 'telescope') {
+    drawStanding(g, { ...o, arm: 'clasp' });
+    // 壊れた望遠鏡を抱えている（筒が途中で折れている）
+    g.fillStyle(0xb88a40, 0.95).fillPoints([{ x: -6, y: -13 }, { x: 1, y: -18 }, { x: 3, y: -16 }, { x: -4, y: -11 }], true);
+    g.fillPoints([{ x: 3, y: -19 }, { x: 10, y: -26 }, { x: 12, y: -24 }, { x: 5, y: -17 }], true);
+  } else if (pose === 'runner') {
+    drawStanding(g, { ...o, lean: 2 });
+    g.lineStyle(1.5, 0x8a7458, 1).lineBetween(-4, -20, 6, -8); // 肩かけかばんの紐
+    g.fillStyle(0x8a7458, 1).fillRect(4, -10, 6, 5);
+  } else if (pose === 'singer') {
+    drawStanding(g, { ...o, arm: 'clasp' });
+    g.fillStyle(0xb4b4bc, 1).fillRect(-5, -27, 2.5, 10).fillRect(2.5, -27, 2.5, 10); // 長い髪
+  } else if (pose === 'keeper') {
+    drawStanding(g, { ...o, lean: -1 });
+    g.lineStyle(1.5, 0x8a7458, 1).lineBetween(9, -24, 9, 0); // 杖
+    g.fillStyle(0xd8d8de, 1).fillTriangle(-3, -21, 3, -21, 0, -14); // 白いひげ
+  } else if (pose === 'eyeless') {
+    drawStanding(g, { ...o, eyeless: true, arm: o.arm ?? 'down' });
+  } else {
+    drawStanding(g, o);
+  }
+}
+
+// 顔の小さな絵（メッセージの左）。包帯を巻いた顔と、目のない顔
+export function ensurePortraits(scene) {
+  if (scene.textures.exists('portrait-bandage')) return;
+  const make = (key, eyeless) => {
+    const g = scene.make.graphics({ x: 0, y: 0 }, false);
+    g.fillStyle(0x10121a).fillRect(0, 0, 48, 48);
+    g.fillStyle(0x6a7490, 0.5).fillRect(8, 36, 32, 12); // 肩
+    g.fillStyle(SKIN).fillCircle(24, 24, 14);
+    g.fillStyle(0xa8a8b2).fillRect(10, 9, 28, 7).fillRect(10, 9, 4, 16).fillRect(34, 9, 4, 16); // 髪
+    if (eyeless) {
+      g.fillStyle(0xd0c8bc).fillEllipse(19, 24, 7, 3).fillEllipse(29, 24, 7, 3);
+    } else {
+      g.fillStyle(CLOTH).fillRect(9, 20, 30, 7);
+      g.fillStyle(0xd8d2c4).fillRect(9, 23, 30, 1);
+      g.fillStyle(CLOTH).fillRect(36, 26, 3, 7).fillRect(38, 31, 3, 6); // 垂れた端
+    }
+    g.fillStyle(0xb89a88).fillRect(21, 33, 6, 1); // 口
+    g.generateTexture(key, 48, 48);
+    g.destroy();
+  };
+  make('portrait-bandage', false);
+  make('portrait-eyeless', true);
+}
+
+export class Observer {
+  constructor(scene, { id, mode, toWorld, features, shelf = null }) {
+    this.scene = scene;
+    this.id = id;
+    this.mode = mode;
+    this.features = features;
+    this.data = OBSERVERS[id];
+    this.toWorld = toWorld;
+    ensurePortraits(scene);
+    this.objects = [];
+    const d = this.data;
+    const escape = mode === 'escape';
+    this.pose = escape ? 'stand' : d.pose;
+    this.look = escape ? { eyes: true, arm: 'point' } : {};
+
+    let x;
+    let y;
+    if (escape && shelf) {
+      // 逃走パート：上ルートの棚の上の、穴から少し離れた所に立つ
+      x = Math.min(shelf.right - 10, shelf.left + 56);
+      y = shelf.top;
+    } else if (d.spots) {
+      this.spot = 0;
+      [x, y] = toWorld(d.spots[0].col, d.spots[0].row);
+    } else {
+      [x, y] = toWorld(d.at.col, d.at.row);
+    }
+    this.x = x;
+    this.y = y;
+    this.baseY = y;
+    this.g = scene.add.graphics({ x, y }).setDepth(id === 'venus' ? 9.9 : 9).setAlpha(id === 'venus' || id === 'mercury' ? 0 : 0.62);
+    this.objects.push(this.g);
+    drawObserverPose(this.g, this.pose, this.look);
+
+    if (escape) return;
+    if (id === 'jupiter') this.setupPages();
+    if (id === 'venus') {
+      this.still = 0;
+      this.nextNote = 0;
+      this.step = 0;
+    }
+    if (id === 'mercury') this.lastPhase = 'light';
+  }
+
+  get name() {
+    return this.data.name;
+  }
+
+  get portrait() {
+    return this.data.pose === 'eyeless' ? 'portrait-eyeless' : 'portrait-bandage';
+  }
+
+  // ---------- 毎フレーム ----------
+  update(time, delta, player, paused) {
+    const t = time;
+    if (this.mode === 'escape') {
+      this.g.y = this.baseY + Math.sin(t / 700) * 0.6;
+      return;
+    }
+    if (this.id === 'earth') this.g.setAngle(Math.sin(t / 650) * 5); // 揺り椅子
+    else if (this.id === 'neptune') this.g.y = this.baseY + Math.sin(t / 900) * 3; // 水の中で浮かぶ
+    else if (this.id !== 'mercury') this.g.y = this.baseY + Math.sin(t / 1100) * 0.8;
+    if (this.id === 'mercury') this.updateMessenger(player);
+    if (this.id === 'venus') this.updateSinger(time, delta, player, paused);
+    if (this.id === 'jupiter') this.updatePages(time, player, paused);
+  }
+
+  // 伝令：明るいときにだけ見える。暗くなるたびに、次の場所へ移る（つかまえた直後は、次に移るまで姿を消す）
+  updateMessenger() {
+    const phase = this.features.darkPhase ?? 'light';
+    if (phase === 'dark' && this.lastPhase !== 'dark' && !isRequestDone('mercury')) {
+      const spots = this.data.spots;
+      this.spot = (this.spot + 1) % spots.length;
+      [this.x, this.y] = this.toWorld(spots[this.spot].col, spots[this.spot].row);
+      this.g.setPosition(this.x, this.y);
+      this.fled = false;
+    }
+    this.lastPhase = phase;
+    this.visible = phase !== 'dark' && !this.fled;
+    const target = this.visible ? 0.62 : 0;
+    this.g.setAlpha(this.g.alpha + (target - this.g.alpha) * 0.25);
+  }
+
+  // 歌い手：鏡ゾーンの中にいるときだけ、鏡の向こうに見える。中でしばらく動かずにいると、歌い終わる
+  updateSinger(time, delta, player, paused) {
+    const inside = !!this.features.mz?.inside;
+    this.visible = inside;
+    const target = inside ? 0.55 : 0;
+    this.g.setAlpha(this.g.alpha + (target - this.g.alpha) * 0.12);
+    this.g.setScale(-1, 1); // 鏡の向こう（左右反転）
+    if (isRequestDone('venus') || !inside || paused) {
+      this.still = 0;
+      return;
+    }
+    rememberClue('obs-venus-a'); // （鏡の向こうから、歌声だけ）
+    if (time > this.nextNote) {
+      this.nextNote = time + 1700;
+      Sound.play('sing', { step: this.step++ });
+      this.floatNote();
+    }
+    const b = player.body;
+    const quiet = Math.abs(b.velocity.x) < 4 && b.blocked.down && !player.locked;
+    this.still = quiet ? this.still + delta : 0;
+    if (this.still > 3600 && !this.scene.busy) {
+      this.still = 0;
+      this.scene.talkObserver?.(() => this.songEnds());
+    }
+  }
+
+  floatNote() {
+    const n = this.scene.add
+      .text(this.x + (Math.random() - 0.5) * 10, this.y - 30, '♪', { fontFamily: FONT, fontSize: '13px', color: '#e8dcff' })
+      .setOrigin(0.5)
+      .setDepth(9.95)
+      .setAlpha(0.9);
+    this.scene.tweens.add({ targets: n, y: n.y - 26, x: n.x + (Math.random() - 0.5) * 16, alpha: 0, duration: 1500, onComplete: () => n.destroy() });
+  }
+
+  // 嵐の部屋：追い風の中を舞っている手記のページ（3枚）。触れると拾う
+  setupPages() {
+    const got = progress('jupiter').pages ?? [];
+    const pages = this.features.stage?.pages ?? [];
+    this.pages = pages
+      .map((p, i) => {
+        if (got.includes(i) || isRequestDone('jupiter')) return null;
+        const [x, y] = this.toWorld(p.col, p.row);
+        const g = this.scene.add.graphics({ x, y }).setDepth(9);
+        g.fillStyle(0xf0e6cc, 1).fillRect(-5, -6, 10, 12);
+        g.lineStyle(1, 0x8a7458, 0.9).lineBetween(-3, -3, 3, -3).lineBetween(-3, 0, 3, 0).lineBetween(-3, 3, 2, 3);
+        this.objects.push(g);
+        return { i, x, y, g, ph: i * 1.9 };
+      })
+      .filter(Boolean);
+  }
+
+  updatePages(time, player, paused) {
+    for (const p of this.pages) {
+      if (p.got) continue;
+      // ひらひら舞う（風に流されては戻る）
+      p.g.setPosition(p.x + Math.sin(time / 260 + p.ph) * 5, p.y + Math.sin(time / 410 + p.ph) * 4);
+      p.g.setAngle(Math.sin(time / 180 + p.ph) * 35);
+      if (paused) continue;
+      if (Math.abs(player.x - p.g.x) < 14 && Math.abs(player.y - 14 - p.g.y) < 20) {
+        p.got = true;
+        const got = [...(progress('jupiter').pages ?? []), p.i];
+        setProgress('jupiter', { pages: got });
+        Sound.play('page');
+        sparkle(this.scene, p.g.x, p.g.y, { count: 6, color: 0xfff4d0 });
+        this.scene.tweens.add({ targets: p.g, y: p.g.y - 20, alpha: 0, duration: 400, onComplete: () => p.g.destroy() });
+        this.toast(this.data.lines.picked(got.length));
+      }
+    }
+  }
+
+  toast(text) {
+    const t = this.scene.add
+      .text(480, 108, text, { fontFamily: FONT, fontSize: '18px', color: '#fff4d8', stroke: '#000000', strokeThickness: 4 })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(950);
+    this.scene.tweens.add({ targets: t, alpha: 0, y: 96, delay: 1200, duration: 500, onComplete: () => t.destroy() });
+  }
+
+  // ---------- 話す ----------
+  nearby(player) {
+    if (this.mode !== 'explore') return false;
+    if ((this.id === 'mercury' || this.id === 'venus') && !this.visible) return false;
+    const rx = this.id === 'neptune' ? 40 : this.id === 'uranus' ? 34 : 26;
+    const ry = this.id === 'neptune' ? 48 : 34;
+    return Math.abs(player.x - this.x) < rx && Math.abs(player.y - this.y) < ry;
+  }
+
+  async talk(dialog) {
+    this.dialog = dialog;
+    const id = this.id;
+    if (id === 'mercury') return this.talkMessenger();
+    if (id === 'venus') {
+      if (isRequestDone('venus')) return this.after();
+      return this.narr(this.data.lines.listen);
+    }
+    if (isRequestDone(id)) return this.after();
+    const L = this.data.lines;
+    const items = GameState.data.items;
+    const first = !progress(id).met;
+    if (first) {
+      setProgress(id, { met: true });
+      await this.before();
+    }
+    if (id === 'earth') {
+      if (!GameState.data.clues.includes('calendar')) return this.say(L.ask);
+      if (first) await this.say(L.ask);
+      await this.narr(L.tell);
+      await this.say(L.reply);
+      await this.complete();
+      await this.say(items.includes('tape') ? L.tapeHave : L.tape);
+      return this.after();
+    }
+    if (id === 'mars') {
+      if (!items.includes('rustyKey')) return this.say(L.ask);
+      await this.narr(L.show);
+      await this.say(L.reply);
+      await this.complete();
+      return this.after();
+    }
+    if (id === 'uranus') {
+      if (!items.includes('solarFilter')) return this.say(L.ask);
+      await this.narr(L.show);
+      await this.say(L.reply);
+      await this.complete();
+      return this.after();
+    }
+    if (id === 'jupiter') {
+      const n = (progress('jupiter').pages ?? []).length;
+      if (n < 3) return this.say(`${L.ask}\n${L.left(3 - n)}`);
+      await this.narr(L.give);
+      await this.say(L.reply);
+      rememberClue('jupiterGalileo');
+      for (const page of CLUES.jupiterGalileo) await this.dialog.message(page);
+      await this.complete();
+      return this.after();
+    }
+    if (id === 'saturn') {
+      if (GameState.data.clues.includes('saturnDiagram')) {
+        // 鍵で台座を開けたあと（頼みは、開けたときに済んでいる）
+        await this.say(L.opened);
+        return this.after();
+      }
+      const talks = (progress('saturn').talks ?? 0) + 1;
+      setProgress('saturn', { talks });
+      if (talks === 1) return this.say(L.ask);
+      if (talks === 2) return this.say(L.ask2);
+      await this.say(L.giveUp);
+      await this.complete();
+      return this.after();
+    }
+    if (id === 'neptune') {
+      // 頼みごとはない。話すだけで膜が消える
+      await this.complete();
+      return this.after();
+    }
+    return null;
+  }
+
+  // 伝令：明るいうちに3回つかまえると、封筒を渡してくれる
+  async talkMessenger() {
+    if (isRequestDone('mercury')) return this.after();
+    const L = this.data.lines;
+    const n = (progress('mercury').catches ?? 0) + 1;
+    setProgress('mercury', { catches: n });
+    if (n === 1) {
+      await this.before();
+      await this.say(L.catch1);
+    } else if (n === 2) {
+      await this.say(L.catch2);
+    } else {
+      await this.say(L.catch3);
+      rememberClue('mercuryEnvelope');
+      for (const page of CLUES.mercuryEnvelope) await this.dialog.message(page);
+      await this.complete();
+      return this.after();
+    }
+    // 走り去る（次に暗くなって、別の場所に移るまで姿を消す）
+    this.fled = true;
+    Sound.play('dodge');
+    return null;
+  }
+
+  // 歌い手：歌い終わると、鏡文字と同じ言葉を教えてくれる
+  async songEnds() {
+    this.dialog = this.scene.dialog;
+    const L = this.data.lines;
+    await this.narr(L.end);
+    await this.say(L.clue);
+    rememberClue('venusMirror');
+    await this.complete();
+    return this.after();
+  }
+
+  say(text) {
+    return this.dialog.message(text, { name: this.name, portrait: this.portrait });
+  }
+
+  narr(text) {
+    return this.dialog.message(text);
+  }
+
+  async before() {
+    rememberClue(`obs-${this.id}-a`);
+    await this.say(this.data.before);
+  }
+
+  async after() {
+    rememberClue(`obs-${this.id}-b`);
+    await this.say(this.data.after);
+  }
+
+  // 頼みが済んだ：玉の台座を覆っていた膜が消える
+  async complete() {
+    markRequestDone(this.id);
+    if (this.scene.dissolveMembrane?.()) await this.narr(OBSERVER_TEXT.unveiled);
+  }
+
+  // 逃走パート：崩れた岩の橋がかかったら、そっと指さして「行け。振り返るな」
+  urge() {
+    if (this.mode !== 'escape') return;
+    this.scene.tweens.add({ targets: this.g, alpha: { from: 0.62, to: 0.85 }, duration: 500, yoyo: true });
+    subtitle(this.scene, OBSERVER_TEXT.go, { voice: 'plain', hold: 1800, y: 440 });
+  }
+
+  destroy() {
+    this.objects.forEach((o) => {
+      this.scene.tweens.killTweensOf(o);
+      o.destroy();
+    });
+    this.objects = [];
+  }
+}

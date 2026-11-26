@@ -45,7 +45,9 @@ export default {
   checkpoint: { col: 132.5, row: LEDGE_ROW },
 
   items: [
-    { id: 'solarFilter', col: 140, row: LEDGE_ROW - 0.4 }, // 遮光フィルター（最終盤のキーアイテム）
+    // 遮光フィルター（最終盤のキーアイテム）。観測者の「横たわる者」が落とした黒いガラス：
+    // 中ほどの棚より下の、右のレーンの足場（row 178）。拾ったら棚まで登って見せる
+    { id: 'solarFilter', col: 130, row: 177.6 },
   ],
 
   notes: [

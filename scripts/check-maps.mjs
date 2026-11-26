@@ -1,7 +1,8 @@
 // 全惑星の円形マップを生成し、プレイヤーの動きを簡易シミュレーションして確かめる。
 //   1. 扉の前から、右端の台座（玉）まで行けるか
 //   2. 行ける場所のどこからでも、扉の前（エレベーター）に戻れるか（抜け出せない穴がないか）
-//   3. 逃走パート：ひびの岩が崩れたあと、扉の前（天王星は穴の下の着地場所）から、崩れた岩の階段で棚の奥の穴まで行けるか
+//   3. 拾うアイテム・調べる物・観測者・舞っているページ（嵐の部屋）のそばまで行けるか
+//   4. 逃走パート：ひびの岩が崩れたあと、扉の前（天王星は穴の下の着地場所）から、崩れた岩の階段で棚の奥の穴まで行けるか
 // 使い方: npm run check     （特定の惑星だけ: node scripts/check-maps.mjs earth mars）
 //
 // ジャンプ・歩行・重力はゲームと同じ値。空中で向きを変える操作もいくつか試す。
@@ -9,6 +10,7 @@
 import { buildCircleMap, escapeClimb, PAD } from '../src/systems/CircleMap.js';
 import { PLANETS, BASE_GRAVITY, WALK_SPEED, JUMP_VELOCITY, TILE } from '../src/config/planets.js';
 import { STAGES } from '../src/stages/index.js';
+import { OBSERVERS } from '../src/config/story.js';
 
 const BODY_W = 12;
 const BODY_H = 26;
@@ -19,18 +21,19 @@ function checkPlanet(id) {
   const planet = PLANETS[id];
   const cm = buildCircleMap(planet, STAGES[id] ?? null);
   if (STAGES[id]?.swim) return checkSwim(id, cm);
-  if (!STAGES[id]?.tailwind) return analyze(id, planet, cm, { windDir: 0, from: 'door', goal: 'door' });
+  if (!STAGES[id]?.tailwind) return analyze(id, planet, cm, { windDir: 0, from: 'door', goal: 'door', spots: spotsOf(id) });
 
   // 追い風の部屋（木星）：行き（右向きの風）と帰り（玉を取った後の左向きの風）を別々に調べる
   //   行き：扉の前から出発。玉まで行けるか。行ける場所のどこからでも、玉か扉の前へ行けるか
   //   帰り：台座の上から出発。扉の前まで戻れるか。行ける場所のどこからでも、扉の前へ戻れるか
-  const out = analyze(id, planet, cm, { windDir: 1, from: 'door', goal: 'orbOrDoor' });
+  const out = analyze(id, planet, cm, { windDir: 1, from: 'door', goal: 'orbOrDoor', spots: spotsOf(id) });
   const back = analyze(id, planet, cm, { windDir: -1, from: 'pedestal', goal: 'door' });
   return {
     id,
     nodes: out.nodes + back.nodes,
     trapped: [...out.trapped, ...back.trapped],
     orbReached: out.orbReached && back.startCanReturn,
+    missed: out.missed,
     note: `  行き ${out.nodes}・帰り ${back.nodes}（追い風の向きを変えて2回）${back.startCanReturn ? '' : '  帰り：台座から扉へ戻れない'}`,
   };
 }
@@ -38,7 +41,7 @@ function checkPlanet(id) {
 // プレイヤーの動きをシミュレーションして、行ける場所と、そこから goal へ行けるかを調べる
 //   windDir：追い風の向き（0 なら風なし）。from：'door'（扉の前）か 'pedestal'（台座の上）
 //   goal：'door'（扉の前）か 'orbOrDoor'（玉に届く所か扉の前）
-function analyze(id, planet, cm, { windDir, from, goal, goalFn = null }) {
+function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [] }) {
   const { data, cols, rows, floorRow, pedestal } = cm;
   const tw = STAGES[id]?.tailwind;
   const solidCell = (c, r) => r < 0 || r >= rows || c < 0 || c >= cols || data[r][c] >= 0;
@@ -165,7 +168,34 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null }) {
   const orbReached = [...nodes.values()].some(([x, y]) => nearOrb(x, y));
 
   const goalReached = !!goalFn && [...nodes.values()].some(([x, y]) => goalFn(x, y));
-  return { id, nodes: nodes.size, trapped, orbReached, goalReached, startCanReturn: canReturn.has(keyOf(...start)) };
+  // 届かない場所（立てる所のどこからも触れられない・調べられない）
+  const stand = [...nodes.values()].filter((p) => p !== EXIT);
+  const missed = spots.filter((sp) => !stand.some(([x, y]) => sp.test(x, y))).map((sp) => sp.label);
+  return { id, nodes: nodes.size, trapped, orbReached, goalReached, missed, startCanReturn: canReturn.has(keyOf(...start)) };
+}
+
+// 拾うアイテム・調べる物・観測者・舞っているページの場所と、立っている足元 (x, y) から届くかの判定（ゲームと同じ範囲）
+function spotsOf(id) {
+  const st = STAGES[id] ?? {};
+  const at = (c, r) => [(PAD + c) * TILE, (PAD + r) * TILE];
+  const out = [];
+  const touch = (label, c, r) => {
+    const [px, py] = at(c, r);
+    out.push({ label, test: (x, y) => Math.abs(x - px) < 14 && Math.abs(y - 14 - py) < 20 });
+  };
+  for (const it of st.items ?? []) touch(it.id, it.col, it.row);
+  (st.pages ?? []).forEach((p, i) => touch(`ページ${i + 1}`, p.col, p.row));
+  for (const n of st.notes ?? []) {
+    const [px, py] = at(n.col, n.row);
+    out.push({ label: n.clue ?? n.kind, test: (x, y) => Math.abs(x - px) < (n.rangeX ?? 26) && Math.abs(y - 14 - py) < (n.rangeY ?? 34) });
+  }
+  const ob = OBSERVERS[id];
+  for (const [i, a] of (ob?.spots ?? (ob?.at ? [ob.at] : [])).entries()) {
+    const [px, py] = at(a.col, a.row);
+    const rx = id === 'uranus' ? 34 : 26;
+    out.push({ label: `${ob.name}${ob.spots ? i + 1 : ''}`, test: (x, y) => Math.abs(x - px) < rx && Math.abs(y - py) < 34 });
+  }
+  return out;
 }
 
 // 水の中の部屋（海王星）：どこへでも泳げるので、ジャンプのシミュレーションはしない。
@@ -216,7 +246,7 @@ for (const id of ids) {
   const t = performance.now();
   const r = checkPlanet(id);
   const ms = Math.round(performance.now() - t);
-  const ok = r.trapped.length === 0 && r.orbReached;
+  const ok = r.trapped.length === 0 && r.orbReached && !(r.missed ?? []).length;
   if (!ok) failed = true;
   const trappedText = r.trapped.length
     ? `  抜け出せない場所 ${r.trapped.length} か所: ` +
@@ -226,7 +256,7 @@ for (const id of ids) {
         .join(' ')
     : '';
   console.log(
-    `${ok ? 'OK  ' : 'NG  '}${PLANETS[id].name.padEnd(4, '　')} 到達できる足場 ${String(r.nodes).padStart(5)}  玉 ${r.orbReached ? '取れる' : '届かない'}  (${ms}ms)${trappedText}${r.note ?? ''}`,
+    `${ok ? 'OK  ' : 'NG  '}${PLANETS[id].name.padEnd(4, '　')} 到達できる足場 ${String(r.nodes).padStart(5)}  玉 ${r.orbReached ? '取れる' : '届かない'}  (${ms}ms)${trappedText}${r.note ?? ''}${(r.missed ?? []).length ? '  届かない場所: ' + r.missed.join('・') : ''}`,
   );
 }
 console.log('');

@@ -1,7 +1,7 @@
 // テスト用のデバッグ機能（DESIGN.md「デバッグ機能」）。
 // npm run dev で URL に ?debug を付けたときだけ main.js から読み込まれる。公開用のビルドには入らない。
 //
-//   F1     玉を8個すべて「持っている」状態にする
+//   F1     玉を8個すべて「持っている」状態にする（観測者の頼みごとも済んだ扱い）
 //   F2     アイテム（巻尺・錆びた鍵・遮光フィルター）を全部持つ
 //   F3     今いる部屋の、玉の台座の前へワープ（赤い部屋では石碑の前）
 //   F4     今いる部屋のエレベーター前へワープ
@@ -113,9 +113,10 @@ export function installDebug(game) {
 
   const actions = {
     F1: () => {
-      GameState.set({ orbs: Object.fromEntries(PLANET_ORDER.map((id) => [id, 'carried'])) });
+      // 観測者の頼みごとも、すべて済んだ扱いにする（台座の膜が消える）
+      GameState.set({ orbs: Object.fromEntries(PLANET_ORDER.map((id) => [id, 'carried'])), requests: [...PLANET_ORDER] });
       active()?.debugRefresh?.();
-      say('玉を8個すべて持った');
+      say('玉を8個すべて持った（頼みごとも済んだ）');
     },
     F2: () => {
       GameState.set({ items: [...new Set([...GameState.data.items, ...ALL_ITEMS])] });
