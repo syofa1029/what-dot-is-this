@@ -3,7 +3,9 @@ import { FONT, PLANETS, TILE, displayHubName, displayOrbName, displayRoomName, r
 import { GameState } from '../systems/GameState.js';
 import { Dialog } from '../systems/Dialog.js';
 import { buildCircleMap, escapeClimb, PAD, T } from '../systems/CircleMap.js';
-import { ESCAPE_ORDER } from '../stages/escape.js';
+import { ESCAPE_ORDER, STAR_SYMBOLS } from '../stages/escape.js';
+import { SeaDragon, makeStarOrb } from '../objects/SeaDragon.js';
+import { subtitle, holdSkip } from '../systems/Cutscene.js';
 import { ensureTileset, TILESET } from '../systems/Textures.js';
 import { Player } from '../objects/Player.js';
 import { Elevator, ELEV } from '../objects/Elevator.js';
@@ -15,12 +17,16 @@ import { Music } from '../systems/Music.js';
 import { dust, hitStop, sparkle } from '../systems/Feel.js';
 
 const BANNER_Y = 60; // 部屋の名前の表示の高さ（画面に固定）
+const DOOR_GAP = 64; // 扉の通路の高さ（マグマで埋める）
 
 const SHAKE_MS = 2000;
 
 const LAVA = 0xff6a10;
 const LAVA_HI = 0xffc040;
 const LAVA_RISE = 12; // 逃走パートの部屋の溶岩が湧き上がる速さ（px/秒）
+const FLOOD_SPEED = 55; // 海王星のフィナーレ：扉から流れ込むマグマの速さ（px/秒。泳ぐ速さの半分より少し速いくらい）
+const FLOOD_DELAY = 2500; // 部屋に入ってから、マグマが流れ込み始めるまで
+const FLOOD_BACK = 560; // チェックポイントからやり直すとき、マグマをどこまで戻すか（チェックポイントの何px後ろ）
 
 // 逃走パート（以降）か
 function escapePhase() {
@@ -141,7 +147,8 @@ export class PlanetStageScene extends Phaser.Scene {
     this.destroyRoom();
     const planet = PLANETS[planetId];
     const cm = buildCircleMap(planet, STAGES[planetId] ?? null);
-    const mode = escapePhase() && planetId !== 'neptune' ? 'escape' : 'explore';
+    const ph = GameState.data.phase;
+    const mode = escapePhase() && planetId !== 'neptune' ? 'escape' : ph === 'finale' && planetId === 'neptune' ? 'finale' : 'explore';
     // 天王星のように扉がてっぺんにある縦の部屋（cm.topDoor）は、エレベーターとは離れた所に組む。
     // 扉をくぐると画面が90°傾く演出のあと、この部屋の穴へ移る（tiltIntoRoom）
     const vertical = !!cm.topDoor;
@@ -216,23 +223,18 @@ export class PlanetStageScene extends Phaser.Scene {
       this.room.stub = [stubCollider, floor, wall];
     }
     if (mode === 'escape') this.setupEscapeRoom(opts.done);
+    if (mode === 'finale') this.setupFinaleRoom();
     this.updateBounds();
   }
 
-  // ---------- 逃走パートの部屋 ----------
-  // 枠の外の暗黒がその惑星の色で光り、枠の模様がゆっくり回る。扉の上のひびの岩が崩れて棚への足場になり、
-  // 部屋の中は下から溶岩で満たされていく。棚の奥の穴から、殻の中のトンネル（回し車）へ入る
-  setupEscapeRoom(done) {
+  // 枠の外の光（星の外側がその惑星の色で光る）と、ゆっくり回る枠の模様。逃走パートの部屋と、海王星のフィナーレ
+  addOuterGlow(objs) {
     const room = this.room;
     const { cm, mapX, mapY, planet, layer } = room;
-    const stage = STAGES[planet.id];
     const ccx = mapX + cm.cx * TILE;
     const ccy = mapY + cm.cy * TILE;
     const R = cm.R * TILE;
     const [fa, fb] = planet.frame;
-    const objs = [];
-
-    // 枠の外の光（星の外側）。暗黒のタイルを薄くして、後ろの光を見せる
     const glow = this.add.graphics({ x: ccx, y: ccy }).setDepth(-6);
     glow.fillStyle(fa, 0.14).fillCircle(0, 0, R + (PAD + 10) * TILE);
     glow.fillStyle(fa, 0.28).fillCircle(0, 0, R + (PAD + 4) * TILE);
@@ -242,8 +244,6 @@ export class PlanetStageScene extends Phaser.Scene {
     layer.forEachTile((t) => {
       if (t.index === T.DARK) t.setAlpha(0.12);
     });
-
-    // 枠の模様がゆっくり回る（金星と天王星は逆向き）
     const ring = this.add.graphics({ x: ccx, y: ccy }).setDepth(0.5);
     const rr = R - 0.75 * TILE;
     const n = Math.max(24, Math.floor((2 * Math.PI * rr) / 44));
@@ -261,6 +261,145 @@ export class PlanetStageScene extends Phaser.Scene {
     const reverse = planet.id === 'venus' || planet.id === 'uranus';
     this.tweens.add({ targets: ring, angle: reverse ? 360 : -360, duration: 60000, repeat: -1 });
     objs.push(ring);
+  }
+
+  // ---------- 海王星のフィナーレ ----------
+  // 探索と同じ水中の部屋。枠の外が深い青に光る。部屋に入ると、マグマがエレベーターの扉から流れ込み、
+  // 水に触れて黒い岩になりながらゆっくり追ってくる。台座の奥の紋章で↑を押すと、7つの星珠がはまる
+  setupFinaleRoom() {
+    const room = this.room;
+    const objs = [];
+    this.addOuterGlow(objs);
+    const { cm, mapX, mapY } = room;
+    room.flood = {
+      g: this.add.graphics().setDepth(10.7),
+      x: ELEV.MAP_X,
+      active: false,
+      startAt: Infinity,
+      cx: mapX + cm.cx * TILE,
+      cy: mapY + cm.cy * TILE,
+      r: (cm.R - 1.5) * TILE,
+    };
+    objs.push(room.flood.g);
+    room.escapeObjs = objs;
+  }
+
+  // マグマ（扉から流れ込む）：先端はオレンジに泡立ち、後ろは水に冷やされて黒い岩になる
+  drawFlood(time) {
+    const f = this.room.flood;
+    const g = f.g;
+    g.clear();
+    if (f.x <= ELEV.MAP_X + 2) return;
+    const seg = (xr, color, alpha) => {
+      const k = Math.max(-1, Math.min(1, (xr - f.cx) / f.r));
+      const a0 = Math.acos(k);
+      const pts = [];
+      for (let i = 0; i <= 48; i++) {
+        const a = a0 + ((2 * Math.PI - 2 * a0) * i) / 48;
+        pts.push({ x: f.cx + f.r * Math.cos(a), y: f.cy + f.r * Math.sin(a) });
+      }
+      g.fillStyle(color, alpha).fillPoints(pts, true);
+      // 扉の通路も埋める
+      if (xr > ELEV.MAP_X) g.fillStyle(color, alpha).fillRect(ELEV.MAP_X, -DOOR_GAP, Math.min(xr, f.cx - f.r + 40) - ELEV.MAP_X, DOOR_GAP + 2);
+    };
+    seg(f.x, 0xff6a10, 1);
+    seg(f.x - 26, 0xa02a0a, 1);
+    seg(f.x - 70, 0x1c1616, 1);
+    // 先端の泡と、冷えて上がる湯気
+    const top = f.cy - Math.sqrt(Math.max(0, f.r * f.r - (f.x - f.cx) ** 2));
+    const bottom = f.cy + Math.sqrt(Math.max(0, f.r * f.r - (f.x - f.cx) ** 2));
+    for (let y = top + 10; y < bottom; y += 34) {
+      const w = Math.sin(time / 140 + y * 0.05) * 5;
+      g.fillStyle(0xffc040, 0.9).fillCircle(f.x + w, y, 8 + 3 * Math.sin(time / 90 + y));
+      g.fillStyle(0xe8f4ff, 0.25).fillCircle(f.x + 14 + w, y - ((time / 8 + y) % 30), 5);
+    }
+  }
+
+  resetFlood() {
+    const room = this.room;
+    const f = room.flood;
+    const cp = room.features.checkpoint;
+    f.x = cp?.lit ? Math.max(ELEV.MAP_X, cp.x - FLOOD_BACK) : ELEV.MAP_X;
+    f.startAt = this.time.now + FLOOD_DELAY;
+  }
+
+  // 紋章で↑：7つの星珠が1つずつ穴にはまる → 紋章が光り、海が割れて海竜が現れる
+  async startFinale(note) {
+    const room = this.room;
+    const p = this.player;
+    this.busy = true;
+    p.lock();
+    room.flood.active = false;
+    Music.stop(1.5);
+    for (let i = 0; i < 7; i++) {
+      const orb = makeStarOrb(this, STAR_SYMBOLS[ESCAPE_ORDER[i]], { r: 5, depth: 12 });
+      orb.setPosition(p.x, p.y - 20);
+      const a = Math.PI / 2 + (i - 3) * 0.42;
+      const tx = note.x + Math.cos(a) * 32;
+      const ty = note.y + Math.sin(a) * 32;
+      await new Promise((r) => this.tweens.add({ targets: orb, x: tx, y: ty, duration: 420, ease: 'Sine.easeInOut', onComplete: r }));
+      Sound.play('emblemSocket', { i });
+      sparkle(this, tx, ty, { count: 8, color: 0xc8f4ff, depth: 13 });
+      const ring = this.add.circle(tx, ty, 4, 0xc8f4ff, 0.8).setDepth(12);
+      this.tweens.add({ targets: ring, scale: 4, alpha: 0, duration: 400, onComplete: () => ring.destroy() });
+      await this.wait(180);
+    }
+    // 紋章が光る
+    const glow = this.add.circle(note.x, note.y, 30, 0xc8f4ff, 0.7).setDepth(12);
+    this.tweens.add({ targets: glow, scale: 3.2, alpha: { from: 0.9, to: 0.35 }, duration: 1200, ease: 'Sine.easeOut' });
+    Sound.play('kiin');
+    this.cameras.main.flash(500, 200, 240, 255);
+    await this.wait(1300);
+
+    // ここから（海が割れる〜決着）は、一度見たら Enter 長押しで飛ばせる
+    const skip = GameState.data.seenFinale ? holdSkip(this, () => this.scene.start('Finale', { skipToEnd: true })) : null;
+    // 海が割れる：画面を覆う深い海が左右に分かれ、奥の光から海竜が昇ってくる
+    const L = this.add.rectangle(0, 0, 480, 540, 0x06204a, 0).setOrigin(0).setScrollFactor(0).setDepth(970);
+    const R = this.add.rectangle(480, 0, 480, 540, 0x06204a, 0).setOrigin(0).setScrollFactor(0).setDepth(970);
+    const light = this.add.rectangle(480, 270, 10, 540, 0xd8f4ff, 0).setScrollFactor(0).setDepth(969);
+    this.tweens.add({ targets: [L, R], fillAlpha: 1, duration: 600 });
+    await this.wait(650);
+    Sound.play('flood', { dur: 2.6 });
+    this.cameras.main.shake(2200, 0.012);
+    light.setFillStyle(0xd8f4ff, 1);
+    this.tweens.add({ targets: L, x: -420, duration: 2000, ease: 'Cubic.easeInOut' });
+    this.tweens.add({ targets: R, x: 900, duration: 2000, ease: 'Cubic.easeInOut' });
+    this.tweens.add({ targets: light, width: 960, x: 0, duration: 2000, ease: 'Cubic.easeInOut' });
+    const back = this.add.rectangle(0, 0, 960, 540, 0x0a3a78, 1).setOrigin(0).setScrollFactor(0).setDepth(968);
+    await this.wait(900);
+    const dragon = new SeaDragon(this, { x: 520, y: 760, scale: 0.95, depth: 975, facing: -1 });
+    dragon.g.setScrollFactor(0);
+    const anim = this.time.addEvent({ delay: 16, loop: true, callback: () => dragon.draw(this.time.now) });
+    this.tweens.add({ targets: light, alpha: 0.25, duration: 1500 });
+    await new Promise((r) => this.tweens.add({ targets: dragon.g, y: 230, duration: 2200, ease: 'Cubic.easeOut', onComplete: r }));
+    this.tweens.addCounter({ from: 0, to: 1, duration: 600, onUpdate: (tw) => (dragon.glow = tw.getValue()) });
+    dragon.mouth = 1;
+    Sound.play('roar');
+    this.cameras.main.shake(700, 0.01);
+    await this.wait(700);
+    dragon.mouth = 0.3;
+    await subtitle(this, 'よくここまで来た。あとは任せよ', { voice: 'dragon', hold: 1600 });
+    this.cameras.main.fadeOut(700, 255, 255, 255);
+    await this.wait(750);
+    anim.remove();
+    skip?.stop();
+    this.scene.start('Finale');
+  }
+
+  // ---------- 逃走パートの部屋 ----------
+  // 枠の外の暗黒がその惑星の色で光り、枠の模様がゆっくり回る。扉の上のひびの岩が崩れて棚への足場になり、
+  // 部屋の中は下から溶岩で満たされていく。棚の奥の穴から、殻の中のトンネル（回し車）へ入る
+  setupEscapeRoom(done) {
+    const room = this.room;
+    const { cm, mapX, mapY, planet, layer } = room;
+    const stage = STAGES[planet.id];
+    const ccx = mapX + cm.cx * TILE;
+    const ccy = mapY + cm.cy * TILE;
+    const R = cm.R * TILE;
+    const objs = [];
+
+    // 枠の外の光（星の外側）と、ゆっくり回る枠の模様（金星と天王星は逆向き）
+    this.addOuterGlow(objs);
 
     // 崩れる岩と、崩れた後の足場（崩れた後なら、もう崩れている）
     const climb = escapeClimb(cm, stage, planet);
@@ -782,6 +921,7 @@ export class PlanetStageScene extends Phaser.Scene {
     p.body.reset(sx, sy);
     p.setFlipX(false);
     this.room.features.reset();
+    if (this.room.mode === 'finale') this.resetFlood();
     cam.fadeIn(300, 0, 0, 0);
     await this.wait(300);
     this.busy = false;
@@ -851,13 +991,29 @@ export class PlanetStageScene extends Phaser.Scene {
       if (!this.busy && room.returned && !room.sealed && this.elevator.isOpen && this.elevator.isInside(p) && p.x < ELEV.WIDTH - 30) this.sealDoor();
     }
 
+    // 海王星のフィナーレ：部屋に入ると「逃げ場などない」。マグマが扉から流れ込み、ゆっくり追ってくる
+    if (room?.mode === 'finale') {
+      const f = room.flood;
+      if (room.entered && f.startAt === Infinity) {
+        f.startAt = time + FLOOD_DELAY;
+        f.active = true;
+        subtitle(this, '逃げ場などない', { voice: 'boss', hold: 1400 });
+      }
+      if (f.active && !this.busy && time >= f.startAt) f.x += FLOOD_SPEED * (delta / 1000);
+      this.drawFlood(time);
+      if (!this.busy && f.x > ELEV.MAP_X + 2 && p.body.left < f.x - 4 && !this.registry.get('bossInvincible')) this.miss();
+    }
+
     // ↑：操作盤 → 部屋の中の調べられる物・巻尺の順
     const atPanel = this.elevator.isAtPanel(p) && p.onGround;
+    const emblem = room?.mode === 'finale' ? room.features.notes.find((n) => n.kind === 'emblem') : null;
+    const atEmblem = !!emblem && Math.abs(p.x - emblem.x) < emblem.rangeX && Math.abs(p.y - 14 - emblem.y) < emblem.rangeY;
     const action = !atPanel && room && !this.busy ? room.features.nearbyAction(p) : null;
     this.elevator.hint.setVisible(atPanel && !this.busy);
     this.hint.setVisible(!!action && !this.busy).setPosition(p.x, p.y - 40);
     if (!this.busy && p.interactPressed()) {
       if (atPanel) this.usePanel();
+      else if (atEmblem) this.startFinale(emblem);
       else if (action) this.say(action());
     }
 
