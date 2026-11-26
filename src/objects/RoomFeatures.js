@@ -5,7 +5,7 @@ import { GameState } from '../systems/GameState.js';
 import { Moon } from './Moon.js';
 import { Shadow } from './Shadow.js';
 import { TiltedRoom } from './TiltedRoom.js';
-import { RingRoom } from './RingRoom.js';
+import { SaturnPuzzle } from './SaturnPuzzle.js';
 import { Sound } from '../systems/Sound.js';
 import { isRequestDone, markRequestDone } from './Observer.js';
 import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
@@ -103,22 +103,8 @@ export class RoomFeatures {
       const body = scene.add.rectangle(x0, top, x1 - x0, bottom - top, 0x3a78c8, 0.45).setOrigin(0).setDepth(10.5);
       const surface = scene.add.rectangle(x0, top, x1 - x0, 2, 0xc8e4ff, 0.8).setOrigin(0).setDepth(10.6);
       this.objects.push(body, surface);
-      return { x0, x1, top };
-    });
-
-    // 浮く鉄球（土星）：水面で上下に揺れる。上からだけ乗れる（月と同じ一方通行）。
-    // 横から押すと、水の上を滑っていく（プールのふちと、ほかの鉄球で止まる）
-    this.balls = (stage?.floatBalls ?? []).map((b, i) => {
-      const w = this.waters[b.water];
-      const [x] = this.toWorld(b.col, 0);
-      const s = scene.physics.add.sprite(x, w.top - 4, 'ironball').setDepth(10.2).setImmovable(true);
-      s.body.setAllowGravity(false);
-      s.body.setSize(22, 8).setOffset(3, 1);
-      this.colliders.push(
-        scene.physics.add.collider(player, s, null, () => player.body.velocity.y >= s.body.velocity.y - 1 && player.body.prev.y + player.body.height <= s.body.prev.y + 6),
-      );
-      this.objects.push(s);
-      return { sprite: s, baseY: w.top - 4, phase: i * 1.7, water: w, vx: 0 };
+      // body / surface / bottom：水位が上がるとき（土星の水門）に描き直す
+      return { x0, x1, top, body, surface, bottom };
     });
 
     // 土星の輪（動く歩道）：輪のタイルの上に立つと運ばれる。上に流れる縞を重ねて、動いて見せる
@@ -133,10 +119,16 @@ export class RoomFeatures {
         // dir：流れる向き（reverse の歩道だけ左向き）
         return { sprite: belt, x0: x, x1: x + p.w * TILE, y, dir: p.reverse ? -1 : 1 };
       });
+    // 地面の坂そのものが歩道（土星の右の腕の登り。stage.ringSurface。CircleMap がその列の地面の上面を輪のタイルにする）
+    if (stage?.ringSurface) {
+      const [x0] = this.toWorld(stage.ringSurface.from, 0);
+      const [x1] = this.toWorld(stage.ringSurface.to + 1, 0);
+      this.belts.push({ sprite: null, x0, x1, y: 0, dir: 1 });
+    }
 
-    // 縦に立った輪と、歩道の上を流れてくる輪の破片（土星）
-    if (stage?.ringWheels || stage?.ringDebris) {
-      this.rings = new RingRoom(scene, { stage, toWorld: this.toWorld, belts: this.belts, player, onHit: this.onHit, objects: this.objects, colliders: this.colliders });
+    // 輪の部屋（土星）の鉄球のパズル（水路・鉄球・歩道の破片・水門・水車）
+    if (stage?.puzzle) {
+      this.puzzle = new SaturnPuzzle(scene, { stage, toWorld: this.toWorld, waters: this.waters, layer, player, onHit: this.onHit, isPaused: this.isPaused, objects: this.objects, colliders: this.colliders });
     }
 
     // 傾いた部屋（天王星）：横向きの風・回る足場・落ちてくる氷塊・横倒しの家具の模様（逃走パートでは模様だけ）
@@ -660,21 +652,15 @@ export class RoomFeatures {
       const w = this.waters.find((ww) => player.x >= ww.x0 && player.x < ww.x1);
       player.water = w ? { top: w.top } : null;
     }
-    for (const b of this.balls) {
-      // 上下に揺れる（速度で動かして、乗っている人も一緒に動くように）
-      const ty = b.baseY + Math.sin(time / 600 + b.phase) * 3;
-      b.sprite.body.setVelocityY((ty - b.sprite.y) * 10);
-      this.pushBall(b, player, delta);
-    }
     if (this.ringSpeed) {
       const t = this.layer.getTileAtWorldXY(player.body.center.x, player.body.bottom + 4);
       const on = t && t.index === T.RING && player.body.blocked.down ? this.belts.find((b) => player.x >= b.x0 - 8 && player.x < b.x1 + 8) : null;
       player.conveyX = on ? this.ringSpeed * on.dir : 0;
-      for (const belt of this.belts) belt.sprite.tilePositionX -= this.ringSpeed * belt.dir * (delta / 1000);
+      for (const belt of this.belts) if (belt.sprite) belt.sprite.tilePositionX -= this.ringSpeed * belt.dir * (delta / 1000);
     }
     if (this.redSpot) this.updateRedSpot(player);
     this.tilted?.update(time, delta, player, this.isPaused());
-    this.rings?.update(time, delta, player, this.isPaused());
+    this.puzzle?.update(time, delta, player, this.isPaused());
     if (this.nextLightning && inRoom && time > this.nextLightning) {
       this.scene.cameras.main.flash(140, 255, 236, 200);
       this.nextLightning = time + 6000 + Math.random() * 6000;
@@ -698,37 +684,6 @@ export class RoomFeatures {
       cp.lamp.light.setFillStyle(0xffe080, 1);
       this.scene.tweens.add({ targets: cp.lamp.light, scale: { from: 1.8, to: 1 }, duration: 400 });
     }
-  }
-
-  // 浮く鉄球を横から押す：プレイヤーが鉄球の横から、鉄球のほうへ動いていたら、押した向きへ滑らせる。
-  // 水の抵抗で少しずつ止まる。プールのふちと、ほかの鉄球の手前で止まる
-  pushBall(b, player, delta) {
-    const s = b.sprite;
-    const pb = player.body;
-    const dx = s.x - player.x;
-    const side = Math.abs(dx) < 19 && Math.abs(pb.center.y - s.y) < 16 && pb.bottom > s.body.top + 3; // 上に乗っているときは押さない
-    const dir = Math.sign(pb.velocity.x - (player.conveyX ?? 0));
-    if (side && dir && Math.sign(dx) === dir) {
-      b.vx = dir * 90;
-      s.x = player.x + dir * 19; // 体の前に押し出す（すり抜けない）
-    }
-    b.vx *= Math.pow(0.15, delta / 1000);
-    if (Math.abs(b.vx) < 3) b.vx = 0;
-    // 止まる所：プールのふち、ほかの鉄球。
-    // 詰まないための決まり：鉄球は横からはぶつからない（上からだけ乗れる）ので、プレイヤーは鉄球をすり抜けられる。
-    // ふちで止まる位置（ふちから14px）は、泳いで行ける端（体の中心がふちから6px）より内側なので、
-    // 壁際や隅に押し込んでも、かならず裏側に回り込んで押し戻せる。この 14 を 6 以下にしないこと
-    let lo = b.water.x0 + 14;
-    let hi = b.water.x1 - 14;
-    for (const o of this.balls) {
-      if (o === b) continue;
-      if (o.sprite.x < s.x) lo = Math.max(lo, o.sprite.x + 28);
-      else hi = Math.min(hi, o.sprite.x - 28);
-    }
-    if (s.x <= lo && b.vx < 0) b.vx = 0;
-    if (s.x >= hi && b.vx > 0) b.vx = 0;
-    s.x = Math.max(lo, Math.min(hi, s.x));
-    s.body.setVelocityX(b.vx);
   }
 
   // 明 → ちらつき（予告） → 暗 → 明 …
@@ -780,7 +735,7 @@ export class RoomFeatures {
     if (this.mz) this.mz.inside = null;
     if (this.swim) this.breath = this.breathMax; // 海王星：息は満タンから
     this.tilted?.reset();
-    this.rings?.reset();
+    this.puzzle?.reset();
     if (this.tail) {
       // 木星：落ちている雷を消し、やり直した直後の2秒は雷を落とさない
       this.clearStrikes();
@@ -926,7 +881,7 @@ export class RoomFeatures {
     }
     this.moons.forEach((m) => m.destroy());
     this.tilted?.destroy();
-    this.rings?.destroy();
+    this.puzzle?.destroy();
     this.enemies.forEach((e) => e.destroy());
     this.objects.forEach((o) => o.destroy());
   }

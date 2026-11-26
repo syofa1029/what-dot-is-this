@@ -46,8 +46,8 @@ function escapeRoomId() {
 // 部屋の中の床にはもう降りない（下から溶岩で満たされていく）ので、扉の前から棚へ登るだけ
 function escapeStageOf(stage) {
   if (!stage) return null;
-  const { terrain, water, floatBalls, skyRings, storm, platforms, ringSpeed, tiltDecor } = stage;
-  return { terrain, water, floatBalls, skyRings, storm, platforms, ringSpeed, tiltDecor };
+  const { terrain, water, skyRings, storm, platforms, ringSpeed, ringSurface, tiltDecor } = stage;
+  return { terrain, water, skyRings, storm, platforms, ringSpeed, ringSurface, tiltDecor };
 }
 
 // 全惑星共通のステージ。左端にエレベーター内部を含む。

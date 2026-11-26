@@ -136,6 +136,10 @@ export function buildCircleMap(planet, stage = null) {
     if (stage.redSpot) {
       for (let c = PAD + stage.redSpot.from; c <= PAD + stage.redSpot.to; c++) set(c, terrainSurface[c], T.REDSPOT);
     }
+    // 坂の歩道（土星）：その範囲の地面のいちばん上を輪のタイル（動く歩道）にする
+    if (stage.ringSurface) {
+      for (let c = PAD + stage.ringSurface.from; c <= PAD + stage.ringSurface.to; c++) set(c, terrainSurface[c], T.RING);
+    }
   }
 
   if (stage) {

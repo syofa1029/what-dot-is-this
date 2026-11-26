@@ -41,7 +41,7 @@ function checkPlanet(id) {
 // プレイヤーの動きをシミュレーションして、行ける場所と、そこから goal へ行けるかを調べる
 //   windDir：追い風の向き（0 なら風なし）。from：'door'（扉の前）か 'pedestal'（台座の上）
 //   goal：'door'（扉の前）か 'orbOrDoor'（玉に届く所か扉の前）
-function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [], useItems = true }) {
+function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [], useItems = true, waterTop = null, links: linkList = null, starts = [] }) {
   const { data, cols, rows, floorRow, pedestal } = cm;
   const tw = STAGES[id]?.tailwind;
   const solidCell = (c, r) => r < 0 || r >= rows || c < 0 || c >= cols || data[r][c] >= 0;
@@ -64,6 +64,15 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
     v: w.dir * w.speed,
   }));
   const crossWind = (x, y) => winds.find((w) => y - 13 > w.top && y - 13 < w.bottom && x > w.x0 && x < w.x1)?.v ?? 0;
+  // 水（土星 stage.water）：浮いて、足は水面の4px下で止まる（そこに立てる）。水からのジャンプは0.75倍の速さ（Player.js と同じ）。
+  // waterTop：水面の行（水位が上がった後を調べるとき）
+  const waters = (STAGES[id]?.water ?? []).map((w) => ({
+    x0: (PAD + w.from) * TILE,
+    x1: (PAD + w.to + 1) * TILE,
+    float: (PAD + (waterTop ?? w.top)) * TILE + 4,
+  }));
+  const floatAt = (x) => waters.find((w) => x >= w.x0 && x < w.x1)?.float ?? null;
+  const floating = (x, y) => floatAt(x) === y;
 
   // 天王星のように扉が円のてっぺんにある部屋：足がてっぺんの穴（内側の上端より上）に入ったら、エレベーターに戻れたことにする
   const topDoor = cm.topDoor;
@@ -72,7 +81,7 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
 
   // 立っている所から、ある操作をしたときの着地点（なければ null。てっぺんの穴に入ったら EXIT）
   function sim(x, y, jump, dirA, switchFrame, dirB) {
-    let vy = jump ? JUMP_VELOCITY : 0;
+    let vy = jump ? JUMP_VELOCITY * (floating(x, y) ? 0.75 : 1) : 0;
     let airborne = false;
     for (let f = 0; f < 600; f++) {
       const dir = f < switchFrame ? dirA : dirB;
@@ -91,6 +100,9 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
         y = Math.floor((ny - BODY_H) / TILE) * TILE + TILE + BODY_H; // 頭をぶつけた
         vy = 0;
       } else {
+        // 水に落ちた：水面に浮く
+        const fl = floatAt(x);
+        if (fl !== null && vy > 0 && ny >= fl && y <= fl) return [x, fl];
         y = ny;
         airborne = true;
         if (exitY !== null && y < exitY && x > topDoor.col0 * TILE && x < (topDoor.col1 + 1) * TILE) return EXIT;
@@ -115,16 +127,16 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
   const itemSpots = (useItems ? (STAGES[id]?.items ?? []) : [])
     .map((it) => sim((PAD + it.col) * TILE, (PAD + it.row) * TILE + 6, false, 0, 0, 0))
     .filter(Boolean);
-  const links = (STAGES[id]?.checkLinks ?? []).filter((l) => l.windDir === undefined || l.windDir === windDir).map((l) => ({
+  const links = (linkList ?? STAGES[id]?.checkLinks ?? []).filter((l) => l.windDir === undefined || l.windDir === windDir).map((l) => ({
     fy: (PAD + l.from.row) * TILE,
     x0: (PAD + l.from.col0) * TILE,
     x1: (PAD + l.from.col1 + 1) * TILE,
     tx: (PAD + l.to.col + 0.5) * TILE,
     ty: (PAD + l.to.row) * TILE,
   }));
-  const nodes = new Map([start, ...itemSpots].map((p) => [keyOf(...p), p]));
+  const nodes = new Map([start, ...itemSpots, ...starts].map((p) => [keyOf(...p), p]));
   const edges = new Map();
-  const queue = [start, ...itemSpots];
+  const queue = [start, ...itemSpots, ...starts];
   while (queue.length && nodes.size < 40000) {
     const [x, y] = queue.shift();
     const out = new Set();
@@ -139,7 +151,7 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
     };
     for (const dx of [-8, 8]) {
       const nx = x + dx;
-      if (!hit(nx, y)) add(hit(nx, y + 1) ? [nx, y] : sim(nx, y, false, 0, 0, 0));
+      if (!hit(nx, y)) add(hit(nx, y + 1) || floating(nx, y) ? [nx, y] : sim(nx, y, false, 0, 0, 0));
     }
     for (const p of plans) add(sim(x, y, true, ...p));
     // 動く足場・弾き飛ばしでつながる場所（stage.checkLinks）：from の範囲に立てたら to へ行ける

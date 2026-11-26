@@ -100,7 +100,7 @@ export const OBSERVERS = {
   saturn: {
     name: '時の番人',
     pose: 'keeper',
-    at: { col: 287, row: 292 }, // 砂時計のそば
+    at: { col: 240, row: 290 }, // 砂時計のそば（右上の台地）
     before: 'この部屋は回っておる。回るたびに、時が進む。',
     after: 'お前がここへ来るのは、何度目じゃ？\n……わしは、もう数えるのをやめた。',
     lines: {

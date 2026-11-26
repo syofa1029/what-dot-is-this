@@ -203,7 +203,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // windX：火星の砂嵐などの横風、conveyX：土星の輪（動く歩道）
     this.setVelocityX(dir * speed + this.windX + this.conveyX);
     if (dir !== 0) this.setFlipX(dir < 0);
-    this.tryStepUp(dir);
+    // 坂の歩道（土星）：立ち止まっていても、運ばれて1マスの段差を登る
+    this.tryStepUp(dir || Math.sign(this.conveyX));
 
     if (this.pending.jump) {
       this.lastJumpPress = time;
