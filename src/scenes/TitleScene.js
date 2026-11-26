@@ -39,6 +39,7 @@ export class TitleScene extends Phaser.Scene {
     const sun = this.add.circle(cx, 200, 90, 0xc81a10);
     if (!cleared) this.add.circle(cx + 26, 184, 9, 0x000000);
     this.tweens.add({ targets: sun, scale: 1.04, duration: 1800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    if (cleared) this.addBubble(cx, 200);
 
     // タイトル：赤い光がゆっくり脈打つ（後ろに赤い文字を重ねて、明るさと広がりを揺らす）。
     // 名前は表示名のルールどおり（明かされるまでは「赤い部屋」）
@@ -115,6 +116,44 @@ export class TitleScene extends Phaser.Scene {
           else this.scene.start('SunHub', { from: 'title' });
         });
       }
+    });
+  }
+
+  // クリア後だけ：赤い円の右上から、漫画のような白い吹き出しで「これ何点？」（このゲームは何点？）。
+  // 少し間をおいてふわっと出て、ときどき小さく揺れる
+  addBubble(sx, sy) {
+    const bx = sx + 140;
+    const by = sy - 110;
+    const c = this.add.container(bx, by).setDepth(20).setAlpha(0).setScale(0.6);
+    const g = this.add.graphics();
+    const w = 150;
+    const h = 54;
+    // しっぽ（円のふち、右上へ向かう）
+    const tail = [
+      { x: -46, y: 22 },
+      { x: -20, y: 25 },
+      { x: -78, y: 52 },
+    ];
+    g.lineStyle(3, 0x000000, 1);
+    g.fillStyle(0xffffff, 1);
+    g.fillRoundedRect(-w / 2, -h / 2, w, h, 24);
+    g.strokeRoundedRect(-w / 2, -h / 2, w, h, 24);
+    g.fillTriangle(tail[0].x, tail[0].y, tail[1].x, tail[1].y, tail[2].x, tail[2].y);
+    g.lineBetween(tail[0].x, tail[0].y, tail[2].x, tail[2].y);
+    g.lineBetween(tail[1].x, tail[1].y, tail[2].x, tail[2].y);
+    // しっぽの付け根の線を白で消す
+    g.lineStyle(4, 0xffffff, 1).lineBetween(tail[0].x + 2, tail[0].y - 2, tail[1].x - 2, tail[1].y - 1);
+    c.add(g);
+    c.add(this.add.text(0, -1, 'これ何点？', { fontFamily: FONT, fontSize: '22px', color: '#000000' }).setOrigin(0.5));
+    this.tweens.add({ targets: c, alpha: 1, scale: 1, y: by - 6, delay: 1400, duration: 600, ease: 'Back.easeOut' });
+    // ときどき小さく揺れる
+    this.time.addEvent({
+      delay: 3600,
+      loop: true,
+      callback: () => {
+        if (c.alpha < 1) return;
+        this.tweens.add({ targets: c, angle: { from: -4, to: 4 }, duration: 90, yoyo: true, repeat: 2, onComplete: () => c.setAngle(0) });
+      },
     });
   }
 

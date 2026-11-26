@@ -4,8 +4,8 @@ import { judgeAnswer } from '../systems/Answer.js';
 import { drawOrb } from '../systems/Orbs.js';
 
 // 石碑の謎解き（DESIGN.md「石碑」「謎解き」）。赤い部屋（SunHubScene）が使う。
-//   - 8個そろうと、玉は穴にはまったまま石碑がかすかに光り、「ここは何点？」が浮かぶ
-//   - 「ここは何点？」の入力と判定。不正解の回数・2回目のヒント（黒い染み）・3回目のバッドエンド
+//   - 8個そろうと、玉は穴にはまったまま石碑がかすかに光り、「これ何点？」が浮かぶ
+//   - 「これ何点？」の入力と判定。不正解の回数・2回目のヒント（黒い染み）・3回目のバッドエンド
 //   - 正解すると、玉が穴から浮かび上がって石碑のまわりを公転し始める（答える前に見せるとヒントが強すぎるため、正解の後だけ）
 //   - 遮光フィルター越しに見る（赤い霧が晴れて、部屋が巨大な球に、石碑がその表面の黒い点に見える）
 // 画面の文字には「太陽」「黒点」を出さない（判定の「惜しい」の文面だけは DESIGN.md の例外）。
@@ -41,7 +41,7 @@ export class SteleRiddle {
 
     // 石碑の表面の文字と、黒い染み（2回間違えたときのヒント）
     this.engraving = scene.add
-      .text(stele.x, stele.top + stele.h - 40, 'ここは何点？', { fontFamily: FONT, fontSize: '22px', color: '#c8301c' })
+      .text(stele.x, stele.top + stele.h - 40, 'これ何点？', { fontFamily: FONT, fontSize: '22px', color: '#c8301c' })
       .setOrigin(0.5)
       .setDepth(1)
       .setVisible(false);
@@ -68,7 +68,7 @@ export class SteleRiddle {
     this.redLight.setAlpha(Math.min(0.3, GameState.data.wrongAnswers * 0.1));
   }
 
-  // 8個目がはまった：石碑がかすかに光り、表面に「ここは何点？」が浮かぶ（玉は穴にはまったまま）
+  // 8個目がはまった：石碑がかすかに光り、表面に「これ何点？」が浮かぶ（玉は穴にはまったまま）
   async awaken() {
     const scene = this.scene;
     this.glow.setVisible(true);
@@ -127,12 +127,12 @@ export class SteleRiddle {
     for (const o of this.orbits) this.orbitLines.strokeEllipse(this.center.x, this.center.y, o.rx * 2, o.ry * 2);
   }
 
-  // 「ここは何点？」の入力欄。答えの文字列（Esc なら null）を返す。日本語入力（IME）が使えるよう、本物の input 要素を重ねる
+  // 「これ何点？」の入力欄。答えの文字列（Esc なら null）を返す。日本語入力（IME）が使えるよう、本物の input 要素を重ねる
   prompt() {
     const scene = this.scene;
     const panel = scene.add.container(480, 230).setScrollFactor(0).setDepth(990);
     const bg = scene.add.rectangle(0, 0, 440, 170, 0x000000, 0.88).setStrokeStyle(2, 0xc8301c);
-    const q = scene.add.text(0, -52, 'ここは何点？', { fontFamily: FONT, fontSize: '26px', color: '#f4ece6' }).setOrigin(0.5);
+    const q = scene.add.text(0, -52, 'これ何点？', { fontFamily: FONT, fontSize: '26px', color: '#f4ece6' }).setOrigin(0.5);
     const help = scene.add
       .text(0, 58, 'Enter で答える　Esc でやめる', { fontFamily: FONT, fontSize: '14px', color: '#a89890' })
       .setOrigin(0.5);

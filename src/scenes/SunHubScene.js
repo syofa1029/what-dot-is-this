@@ -159,7 +159,7 @@ export class SunHubScene extends Phaser.Scene {
     this.drawSteleBody(false);
     // はめ込み済みの玉
     this.orbGfx = this.add.graphics().setDepth(1);
-    // 謎解き（8個そろったときの公転・「ここは何点？」・遮光フィルター）
+    // 謎解き（8個そろったときの公転・「これ何点？」・遮光フィルター）
     this.riddle = new SteleRiddle(this, { x: STELE_X, top, w, h, holes: this.holes });
     this.drawPlacedOrbs();
   }
@@ -298,12 +298,12 @@ export class SunHubScene extends Phaser.Scene {
   }
 
   steleDescription() {
-    if (SteleRiddle.allPlaced()) return '8つの穴に、玉がすべてはまっている。石碑はかすかに光っている。\n表面に、文字が浮かんでいる。「ここは何点？」';
+    if (SteleRiddle.allPlaced()) return '8つの穴に、玉がすべてはまっている。石碑はかすかに光っている。\n表面に、文字が浮かんでいる。「これ何点？」';
     const placed = PLANET_ORDER.filter((id) => GameState.data.orbs[id] === 'placed').length;
     return placed === 0 ? '黒い石板に、大きさの違う8つの穴が横一列に並んでいる。' : `大きさの違う8つの穴。玉がはまっているのは ${placed} つ。`;
   }
 
-  // 「ここは何点？」に答える。正解したら止める（ボス戦はまだない）。3回間違えたらバッドエンドのあと、もう一度入力
+  // 「これ何点？」に答える。正解したら止める（ボス戦はまだない）。3回間違えたらバッドエンドのあと、もう一度入力
   async answerRiddle() {
     for (;;) {
       const text = await this.riddle.prompt();
@@ -356,10 +356,10 @@ export class SunHubScene extends Phaser.Scene {
       const names = carried.map((id) => displayOrbName(id, GameState.data.phase)).join('・');
       await this.dialog.message(`${names}が、穴に吸い込まれた。（${placed} / 8）`);
       if (placed === 8) {
-        // 8個そろった：玉は穴にはまったまま。石碑がかすかに光り、「ここは何点？」が浮かぶ
+        // 8個そろった：玉は穴にはまったまま。石碑がかすかに光り、「これ何点？」が浮かぶ
         await this.dialog.message('8つの穴がすべて埋まった。');
         await this.riddle.awaken();
-        await this.dialog.message('石碑が、かすかに光った。\n表面に、文字が浮かび上がる。「ここは何点？」');
+        await this.dialog.message('石碑が、かすかに光った。\n表面に、文字が浮かび上がる。「これ何点？」');
         if ((await this.answerRiddle()) === 'correct') return;
       }
     }
