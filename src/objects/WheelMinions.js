@@ -31,6 +31,14 @@ const PLAN = {
   venus: { ghost: true, swarms: [{ f: 0.64, band: 'low', n: 4 }] },
   earth: { imps: [{ furniture: 1 }, { furniture: 3 }, { furniture: 4 }] },
   mars: { imps: [{ f: 0.3, ahead: 380 }, { f: 0.7, ahead: 380 }], shadows: true },
+  // 木星：前半は手下がいちばん多い。火の玉の群れは、上昇気流と溶岩の谷（f 0.29〜0.38）から離して出す。f 0.36 で豪雨
+  jupiter: {
+    imps: [{ f: 0.06, ahead: 520 }, { f: 0.24, ahead: 520 }],
+    swarms: [{ f: 0.13, band: 'low', n: 4 }, { f: 0.17, band: 'high', n: 5 }],
+    golems: [{ f: 0.05 }],
+    magmaGolems: true,
+    rain: { f: 0.36 },
+  },
 };
 
 export class WheelMinions {
