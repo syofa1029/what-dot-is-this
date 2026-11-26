@@ -103,7 +103,9 @@ export default {
     // 台地の砂時計の台座。火星の錆びた鍵で開くと、図が見られる
     { kind: 'hourglass', col: 245.5, row: 288.4, rangeX: 30, rangeY: 40 },
     // 水車のそばの浜のメモ（帰りのパズルのヒント：仕掛けのヒントの札）
-    { kind: 'memo', clue: 'saturnWheelMemo', col: 81.5, row: 332.6 },
+    // 栓を外すレバー（浜の東の端）。取っ手は水位が上がっても沈まない高さ（row 329.25。上がった後の水面 row 330 より上）。札「満ちれば、沈むものもある」
+    { kind: 'lever', clue: 'saturnLeverMemo', col: 83.2, row: 329.25, rangeX: 12, rangeY: 52 },
+    { kind: 'memo', clue: 'saturnWheelMemo', col: 80.6, row: 332.6, rangeX: 12 },
     // 玉の台座の後ろの壁に貼られた古い紙（謎のヒント）。台座の上に立っても、横に立っても読める
     { kind: 'memo', clue: 'saturnWheelTop', col: 281, row: 287, onWall: true, rangeX: 30, rangeY: 48 },
   ],

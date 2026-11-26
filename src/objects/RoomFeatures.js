@@ -183,6 +183,7 @@ export class RoomFeatures {
       if (n.kind === 'hourglass') this.objects.push(drawHourglass(scene, x, y));
       if (n.kind === 'telescope') this.objects.push(drawTelescope(scene, x, y));
       if (n.kind === 'emblem') this.objects.push(drawEmblem(scene, x, y));
+      if (n.kind === 'lever') this.objects.push(drawLever(scene, x, y));
       return { ...n, x, y };
     });
 
@@ -820,6 +821,11 @@ export class RoomFeatures {
       id = orbs >= 5 ? 'tvNews' : 'tvStatic'; // 玉を5個集めた後だけ、砂嵐の向こうから声がする
     }
     if (note.kind === 'hourglass') return { kind: 'riddle', pages: this.readHourglass() };
+    // 土星の浜のレバー：札を読んで、レバーを引く（栓を外す）
+    if (note.kind === 'lever') {
+      remember(note.clue);
+      return { kind: 'mechanism', pages: [CLUES[note.clue], ...(this.puzzle?.pullLever() ?? [])] };
+    }
     remember(id);
     return { kind: clueKind(id), pages: CLUES[id] };
   }
@@ -1110,9 +1116,22 @@ function drawSealedDoor(scene, x, y) {
   return g;
 }
 
+// 土星の浜のレバー（栓を外す）：水に沈まない高さまで伸びた柱と、取っ手、青緑色の札（仕掛けのヒント）。y はレバーの取っ手
+function drawLever(scene, x, y) {
+  const g = scene.add.graphics({ x, y }).setDepth(1);
+  g.fillStyle(0x4a4038).fillRect(-2, -4, 4, 60); // 柱（浜まで）
+  g.fillStyle(0x6a5a48).fillRect(-6, -6, 12, 6); // 軸
+  g.lineStyle(3, 0x8a7458).lineBetween(0, -3, 9, -16); // 取っ手
+  g.fillStyle(0xd84a3a).fillCircle(9, -16, 3);
+  g.fillStyle(0x1e4a48).fillRoundedRect(-8, 8, 16, 10, 2); // 札
+  g.fillStyle(0x3aa89c).fillRoundedRect(-7, 9, 14, 8, 2);
+  g.lineStyle(1, 0x1e4a48, 1).lineBetween(-4, 12, 4, 12).lineBetween(-4, 14, 2, 14);
+  return g;
+}
+
 // 調べる物の種類：テレビは手がかり（謎）。ほかは clue の種類（config/clues.js の CLUE_KIND）。clue のない物は謎
 function noteKind(n) {
-  if (n.kind === 'sealedDoor') return 'mechanism';
+  if (n.kind === 'sealedDoor' || n.kind === 'lever') return 'mechanism';
   return n.clue ? clueKind(n.clue) : 'riddle';
 }
 

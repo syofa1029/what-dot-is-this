@@ -37,6 +37,10 @@
 //       上がる前の水面（W1 = W2+64）では、鉄球の上からでも W2−35.6〜W2−41.6 まで → 届かない
 //     だから鉄球は2つ必要（1つは栓、1つは足場）。この数字を変えるときは、この3つの関係を確かめること
 //   - いちばん上の板の上面は、壁の上の面の12px上。板の位置は壁の面から128px離れている（ジャンプで横に約160px飛べる）
+//   - 順番の謎：水位が上がると、管の口が水に沈む。格子に鉄球を押しても管に入らない（「管の口が、水に沈んでいるようだ」）。
+//     また、水位が高いあいだは、鉄球は歩道に乗れない（歩道の下の端が水に沈んで、歯にかからない）。
+//     だから、鉄球を2つとも先に水路へ下ろしてから栓をしないといけない。間違えても、浜のレバーで栓を外せる
+//     （栓の鉄球が穴から押し出されて浮き上がり、水位が元に戻り、水車が止まる）
 import { Sound } from '../systems/Sound.js';
 import { Moon } from './Moon.js';
 import { T } from '../systems/CircleMap.js';
@@ -238,6 +242,7 @@ export class SaturnPuzzle {
     this.riseDone = true;
     // 歩道のいちばん下の段も水に沈むので、水の絵を広げる
     if (P.extendTo !== undefined) {
+      this.baseX1 = this.baseX1 ?? w.x1;
       const x1 = this.toWorld(P.extendTo + 1, 0)[0];
       w.x1 = x1;
       w.body.setSize(x1 - w.x0, w.bottom - top);
@@ -278,6 +283,93 @@ export class SaturnPuzzle {
       this.colliders.push(m.addRider(p));
       return m;
     });
+  }
+
+  // 水位が上がっている（上がり始めてから、下がりきるまで）
+  highWater() {
+    return this.plugged || this.lowerAt !== undefined;
+  }
+
+  // 管の口が水に沈んでいるか
+  mouthSubmerged() {
+    return !!this.mouth && this.water.top < this.mouth.y + 6;
+  }
+
+  // 浜のレバー：栓を外す。栓の鉄球が穴から押し出されて浮き上がり、水位がゆっくり元に戻り、水車が止まる。
+  // RoomFeatures から呼ばれ、メッセージのページを返す
+  pullLever() {
+    Sound.play('doorClose');
+    this.scene.cameras.main.shake(200, 0.003);
+    const plugBall = this.balls.find((b) => b.mode === 'plug');
+    if (!plugBall || this.riseAt === undefined) return ['レバーを引いた。……水の底で、何かが動く音がした。\nけれど、何も起きない。'];
+    const scene = this.scene;
+    const D = this.drain;
+    const s = plugBall.sprite;
+    // 栓の鉄球：穴から押し出されて、穴のすぐ東に浮き上がる
+    scene.tweens.killTweensOf(s);
+    s.body.enable = true;
+    s.setPosition(D.x1 + 18, this.water.top + FLOAT_DY);
+    s.body.reset(s.x, s.y);
+    s.rotation = 0;
+    plugBall.mode = 'water';
+    plugBall.vx = 0;
+    this.splash(s.x, this.water.top);
+    // 水位が下がる
+    this.plugged = false;
+    this.riseAt = undefined;
+    this.riseDone = false;
+    this.lowerFrom = this.water.top;
+    this.lowerAt = scene.time.now;
+    this.stopWheel();
+    // 渦と音が戻る
+    scene.tweens.add({ targets: [this.vortex, ...this.drainBubbles.map((o) => o.g)], alpha: 1, duration: 900 });
+    this.drainSound = Sound.start('drainLoop');
+    return ['レバーを引いた。\n……ごとん、と水の底で音がして、栓にしていた鉄球が浮き上がってきた。', '水が、また穴へ吸い込まれていく。'];
+  }
+
+  // 水位が元に戻る（rise.ms の半分で）。水の絵・プレイヤー・鉄球が一緒に下がる
+  updateLower(time) {
+    if (this.lowerAt === undefined) return;
+    const P = this.cfg.rise;
+    const k = Math.min(1, (time - this.lowerAt) / (P.ms / 2));
+    const low = this.riseTo + P.rows * 16;
+    const top = this.lowerFrom + (low - this.lowerFrom) * k;
+    const w = this.water;
+    w.top = top;
+    if (P.extendTo !== undefined && this.baseX1 !== undefined) {
+      w.x1 = this.baseX1;
+      w.surface.setSize(this.baseX1 - w.x0, 2);
+    }
+    w.body.setPosition(w.body.x, top);
+    w.body.setSize(w.x1 - w.x0, w.bottom - top);
+    w.surface.setPosition(w.surface.x, top);
+    if (k >= 1) this.lowerAt = undefined;
+  }
+
+  stopWheel() {
+    const W = this.wheel;
+    if (!W || !W.turning) return;
+    W.turning = false;
+    Sound.play('wheelStart');
+    for (const m of W.pads) {
+      m.omega = 0;
+      m.sprite.body.enable = false;
+      this.scene.tweens.add({ targets: m.sprite, alpha: 0.25, scaleX: 0.5, duration: 500 });
+    }
+  }
+
+  // 管の口が水に沈んでいるあいだ、口からごぼごぼと泡が出る（気づける合図）
+  updateMouthBubbles(time) {
+    if (!this.mouth || !this.mouthSubmerged() || time < (this.nextMouthBubble ?? 0)) return;
+    this.nextMouthBubble = time + 160 + Math.random() * 220;
+    const { x, y } = this.mouth;
+    const b = this.scene.add.circle(x - 10 + Math.random() * 8, y, 1.5 + Math.random() * 2, 0xe8f4ff, 0.8).setDepth(10.7);
+    this.objects.push(b);
+    this.scene.tweens.add({ targets: b, y: this.water.top - 2, x: b.x + (Math.random() - 0.5) * 10, alpha: 0.2, duration: 500 + Math.random() * 400, onComplete: () => b.destroy() });
+    if (time > (this.nextGurgle ?? 0)) {
+      this.nextGurgle = time + 1800;
+      Sound.play('splash');
+    }
   }
 
   startWheel() {
@@ -394,8 +486,8 @@ export class SaturnPuzzle {
       this.plug(b);
       return;
     }
-    // 東の端（歩道の下の端）まで押された：歩道に乗る
-    if (this.belt && b.vx > 0 && s.x >= this.hi - 1 && hi === this.hi) {
+    // 東の端（歩道の下の端）まで押された：歩道に乗る（水位が高いあいだは、歩道の下の端が沈んでいて乗れない）
+    if (this.belt && !this.highWater() && b.vx > 0 && s.x >= this.hi - 1 && hi === this.hi) {
       this.toBelt(b, this.belt.x0 + 2);
       return;
     }
@@ -500,11 +592,21 @@ export class SaturnPuzzle {
       this.toBelt(b, F.x0 - 4);
       return;
     }
-    // 格子の上：管に落ちる
+    // 格子の上：管に落ちる。管の口が水に沈んでいるときは入らない（格子の上で止まる）
     const G = this.grate;
     if (G && s.x > G.x0 + 4 && s.x < G.x1 - 4) {
-      this.toPipe(b, time);
-      return;
+      if (!this.mouthSubmerged()) {
+        this.toPipe(b, time);
+        return;
+      }
+      if (b.vx !== 0 || dir) {
+        b.vx = 0;
+        if (time > (this.mouthMsgAt ?? 0)) {
+          this.mouthMsgAt = time + 4000;
+          Sound.play('splash');
+          this.scene.say?.({ kind: 'mechanism', pages: '鉄球は格子にはまったが、管の中へ落ちていかない。\n……管の口が、水に沈んでいるようだ。' });
+        }
+      }
     }
     const hi = F.x1 - WALL_GAP;
     if (s.x >= hi && b.vx > 0) b.vx = 0;
@@ -707,6 +809,8 @@ export class SaturnPuzzle {
     if (this.belt) this.drawBeltMarks(time);
     if (this.drain) this.updateDrain(delta, player);
     this.updateRise(time);
+    this.updateLower(time);
+    this.updateMouthBubbles(time);
     if (this.wheel) this.updateWheel(time, delta, player);
     if (this.belt && this.debrisCfg) this.updateDebris(time, delta, player, paused);
   }
