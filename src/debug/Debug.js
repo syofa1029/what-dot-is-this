@@ -184,6 +184,13 @@ export function installDebug(game) {
       if (!active()) return setTimeout(run, 100);
       const [kind, arg] = go.split(':');
       if (kind === 'wheel') startWheel(ESCAPE_ORDER.indexOf(arg) + 1);
+      else if (kind === 'room' || kind === 'back') {
+        // room：逃走パートでその星につないだエレベーターの中から。back：その星の回し車を抜けて戻ってきたところから
+        const n = ESCAPE_ORDER.indexOf(arg);
+        escapeState(n);
+        if (kind === 'back') GameState.set({ starOrbs: ESCAPE_ORDER.slice(0, n + 1) });
+        active().scene.start('PlanetStage', kind === 'back' ? { entry: 'wheelReturn', planet: arg } : { entry: 'resume' });
+      }
       else if (actions[kind]) actions[kind](arg);
     };
     setTimeout(run, 300);

@@ -76,6 +76,28 @@ export class Elevator {
       .setVisible(false);
   }
 
+  // 逃走パート：「太陽の部屋へ戻る」の赤いボタンが溶けている（もう押せない）
+  setMelted(on) {
+    if (!on || this.melted) return;
+    const px = ELEV.PANEL_X;
+    const g = this.scene.add.graphics().setDepth(6.5);
+    g.fillStyle(0x2a0a06).fillEllipse(px, -38, 10, 7);
+    g.fillStyle(0x5a1a0e).fillEllipse(px - 1, -39, 6, 4);
+    g.fillStyle(0x2a0a06).fillRect(px - 2, -36, 2, 6).fillRect(px + 2, -36, 1, 9).fillRect(px - 4, -36, 1, 4);
+    this.melted = g;
+  }
+
+  // 逃走パート：持っている星珠の数（「星珠 3 / 7」）
+  setStarOrbs(n) {
+    if (!this.starText) {
+      this.starText = this.scene.add
+        .text(152, -58, '', { fontFamily: FONT, fontSize: '11px', color: '#9ae8ff' })
+        .setOrigin(0.5)
+        .setDepth(7);
+    }
+    this.starText.setText(n === null ? '' : `星珠 ${n} / 7`);
+  }
+
   setCount(n) {
     this.counter.setText(`${displayCounterLabel(GameState.data.phase)}  ${String(n).padStart(4, '0')}`);
   }

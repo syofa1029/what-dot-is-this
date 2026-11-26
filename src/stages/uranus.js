@@ -34,6 +34,8 @@ platforms.push({ col: 109, row: 7, w: 1, toCeiling: true, tile: 'cracked' });
 
 export default {
   doorSide: 'top',
+  // 逃走パート：てっぺんの穴の下の着地場所（row 8）から、左の棚まで崩れた岩の橋がかかる
+  escapeClimb: { floorRow: 8, bridgeTo: 125 },
   ledgeLength: 0,
   platforms,
 

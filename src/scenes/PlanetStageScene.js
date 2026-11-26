@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import { FONT, PLANETS, TILE, displayHubName, displayOrbName, displayRoomName, roomAt } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 import { Dialog } from '../systems/Dialog.js';
-import { buildCircleMap, PAD } from '../systems/CircleMap.js';
+import { buildCircleMap, escapeClimb, PAD, T } from '../systems/CircleMap.js';
+import { ESCAPE_ORDER } from '../stages/escape.js';
 import { ensureTileset, TILESET } from '../systems/Textures.js';
 import { Player } from '../objects/Player.js';
 import { Elevator, ELEV } from '../objects/Elevator.js';
@@ -11,11 +12,35 @@ import { drawOrb } from '../systems/Orbs.js';
 import { RoomFeatures } from '../objects/RoomFeatures.js';
 import { Sound } from '../systems/Sound.js';
 import { Music } from '../systems/Music.js';
-import { hitStop, sparkle } from '../systems/Feel.js';
+import { dust, hitStop, sparkle } from '../systems/Feel.js';
 
 const BANNER_Y = 60; // 部屋の名前の表示の高さ（画面に固定）
 
 const SHAKE_MS = 2000;
+
+const LAVA = 0xff6a10;
+const LAVA_HI = 0xffc040;
+const LAVA_RISE = 12; // 逃走パートの部屋の溶岩が湧き上がる速さ（px/秒）
+
+// 逃走パート（以降）か
+function escapePhase() {
+  const ph = GameState.data.phase;
+  return ph === 'escape' || ph === 'finale';
+}
+
+// 逃走パートで、エレベーターがつながっている星（まだどこにもつながっていなければ null）
+function escapeRoomId() {
+  const i = GameState.data.escapeAt ?? -1;
+  return i >= 0 ? ESCAPE_ORDER[i] : null;
+}
+
+// 逃走パートの部屋：探索の仕掛け（敵・雷・風・霧・暗闇・鏡・メモ・アイテム）は外し、見た目の地形だけ残す。
+// 部屋の中の床にはもう降りない（下から溶岩で満たされていく）ので、扉の前から棚へ登るだけ
+function escapeStageOf(stage) {
+  if (!stage) return null;
+  const { terrain, water, floatBalls, skyRings, storm, platforms, ringSpeed } = stage;
+  return { terrain, water, floatBalls, skyRings, storm, platforms, ringSpeed };
+}
 
 // 全惑星共通のステージ。左端にエレベーター内部を含む。
 // エレベーターは固定で、右側の「惑星の部屋」だけを組み替える。
@@ -62,13 +87,26 @@ export class PlanetStageScene extends Phaser.Scene {
       .setDepth(20)
       .setVisible(false);
 
+    if (escapePhase()) {
+      this.elevator.setMelted(true);
+      this.elevator.setStarOrbs(GameState.data.starOrbs?.length ?? 0);
+    }
     if (this.entry === 'wheelReturn') {
-      // 回し車の出口の穴に落ちた：エレベーターの真上から落ちてきて、扉の前に着地する
-      this.buildRoom(data.planet);
-      this.room.entered = true;
-      this.curtain.setAlpha(0);
-      this.elevator.open(0);
-      this.player.body.reset(ELEV.MAP_X + 2 * TILE, -60);
+      // 回し車の出口の穴に落ちた：エレベーターの真上（棚のあたり）から落ちてきて、扉の前に着地する
+      this.returnFromWheel(data.planet);
+    } else if (this.entry === 'resume' && escapePhase()) {
+      // 逃走パートの途中から：最後にいた星のエレベーター。星珠を取った後なら、扉は溶岩で閉ざされている
+      const id = escapeRoomId();
+      if (!id) this.updateBounds();
+      else {
+        const done = GameState.data.starOrbs?.includes(id);
+        this.buildRoom(id, { done });
+        if (done) this.room.sealed = true;
+        else this.time.delayedCall(600, () => this.openDoor());
+      }
+    } else if (this.entry === 'escape') {
+      // ボス戦のピンチから逃げ込んだ：扉は閉じたまま。「回す」と水星につながる
+      this.updateBounds();
     } else if (this.entry === 'resume') {
       // 途中の部屋に戻る：最後にいた部屋につないで扉を開ける
       this.buildRoom(roomAt(GameState.data.ringOffset));
@@ -89,15 +127,21 @@ export class PlanetStageScene extends Phaser.Scene {
     this.room.orb?.destroy();
     this.room.features.destroy(this.player);
     this.room.stub?.forEach((o) => o.destroy());
+    this.room.escapeObjs?.forEach((o) => {
+      this.tweens.killTweensOf(o);
+      o.destroy();
+    });
     this.player.stepProbe = null;
     this.room = null;
     this.inVertical = false;
   }
 
-  buildRoom(planetId) {
+  // opts.done：逃走パートで、もう星珠を取った後（岩は崩れていて、溶岩はいっぱい）
+  buildRoom(planetId, opts = {}) {
     this.destroyRoom();
     const planet = PLANETS[planetId];
     const cm = buildCircleMap(planet, STAGES[planetId] ?? null);
+    const mode = escapePhase() && planetId !== 'neptune' ? 'escape' : 'explore';
     // 天王星のように扉がてっぺんにある縦の部屋（cm.topDoor）は、エレベーターとは離れた所に組む。
     // 扉をくぐると画面が90°傾く演出のあと、この部屋の穴へ移る（tiltIntoRoom）
     const vertical = !!cm.topDoor;
@@ -129,7 +173,7 @@ export class PlanetStageScene extends Phaser.Scene {
     // 月・アイテム・調べられる物
     const features = new RoomFeatures(this, {
       planet,
-      stage: STAGES[planetId] ?? null,
+      stage: mode === 'escape' ? escapeStageOf(STAGES[planetId]) : (STAGES[planetId] ?? null),
       cm,
       mapX,
       mapY,
@@ -141,6 +185,10 @@ export class PlanetStageScene extends Phaser.Scene {
 
     this.player.setGravityMultiplier(planet.gravity);
     this.room = {
+      mode,
+      cm,
+      mapX,
+      mapY,
       features,
       planet,
       map,
@@ -167,7 +215,248 @@ export class PlanetStageScene extends Phaser.Scene {
       const stubCollider = this.physics.add.collider(this.player, [floor, wall]);
       this.room.stub = [stubCollider, floor, wall];
     }
+    if (mode === 'escape') this.setupEscapeRoom(opts.done);
     this.updateBounds();
+  }
+
+  // ---------- 逃走パートの部屋 ----------
+  // 枠の外の暗黒がその惑星の色で光り、枠の模様がゆっくり回る。扉の上のひびの岩が崩れて棚への足場になり、
+  // 部屋の中は下から溶岩で満たされていく。棚の奥の穴から、殻の中のトンネル（回し車）へ入る
+  setupEscapeRoom(done) {
+    const room = this.room;
+    const { cm, mapX, mapY, planet, layer } = room;
+    const stage = STAGES[planet.id];
+    const ccx = mapX + cm.cx * TILE;
+    const ccy = mapY + cm.cy * TILE;
+    const R = cm.R * TILE;
+    const [fa, fb] = planet.frame;
+    const objs = [];
+
+    // 枠の外の光（星の外側）。暗黒のタイルを薄くして、後ろの光を見せる
+    const glow = this.add.graphics({ x: ccx, y: ccy }).setDepth(-6);
+    glow.fillStyle(fa, 0.14).fillCircle(0, 0, R + (PAD + 10) * TILE);
+    glow.fillStyle(fa, 0.28).fillCircle(0, 0, R + (PAD + 4) * TILE);
+    glow.fillStyle(fa, 0.9).fillCircle(0, 0, R + PAD * TILE);
+    this.tweens.add({ targets: glow, alpha: { from: 0.75, to: 1 }, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    objs.push(glow);
+    layer.forEachTile((t) => {
+      if (t.index === T.DARK) t.setAlpha(0.12);
+    });
+
+    // 枠の模様がゆっくり回る（金星と天王星は逆向き）
+    const ring = this.add.graphics({ x: ccx, y: ccy }).setDepth(0.5);
+    const rr = R - 0.75 * TILE;
+    const n = Math.max(24, Math.floor((2 * Math.PI * rr) / 44));
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const da = 7 / rr;
+      const pts = [
+        { x: Math.cos(a - da) * (rr - 6), y: Math.sin(a - da) * (rr - 6) },
+        { x: Math.cos(a - da) * (rr + 6), y: Math.sin(a - da) * (rr + 6) },
+        { x: Math.cos(a + da) * (rr + 6), y: Math.sin(a + da) * (rr + 6) },
+        { x: Math.cos(a + da) * (rr - 6), y: Math.sin(a + da) * (rr - 6) },
+      ];
+      ring.fillStyle(i % 2 ? fb : 0xffffff, i % 2 ? 0.55 : 0.18).fillPoints(pts, true);
+    }
+    const reverse = planet.id === 'venus' || planet.id === 'uranus';
+    this.tweens.add({ targets: ring, angle: reverse ? 360 : -360, duration: 60000, repeat: -1 });
+    objs.push(ring);
+
+    // 崩れる岩と、崩れた後の足場（崩れた後なら、もう崩れている）
+    const climb = escapeClimb(cm, stage, planet);
+    room.climb = climb;
+    if (climb) {
+      room.shelf = {
+        left: mapX + climb.shelfCol * TILE,
+        right: mapX + (climb.shelfCol + climb.shelfW + 1) * TILE,
+        top: mapY + climb.shelfRow * TILE,
+      };
+      // 棚の奥（左の壁）の穴：殻の中のトンネルへの入り口。崩れると奥がオレンジに光る
+      const hole = this.add.graphics({ x: room.shelf.left, y: room.shelf.top }).setDepth(0.6).setAlpha(0);
+      hole.fillStyle(0x000000, 1).fillRoundedRect(-14, -34, 22, 34, { tl: 10, tr: 10, bl: 0, br: 0 });
+      hole.lineStyle(2, LAVA_HI, 0.8).strokeRoundedRect(-14, -34, 22, 34, { tl: 10, tr: 10, bl: 0, br: 0 });
+      hole.fillStyle(LAVA, 0.35).fillRect(-10, -8, 14, 8);
+      objs.push(hole);
+      room.hole = hole;
+    }
+
+    // 部屋の中の溶岩（下から湧き上がる）。扉の前の床のすぐ下まで（天王星は、てっぺんから40行下まで）
+    const maxY = room.vertical ? mapY + (PAD + 40) * TILE : 10;
+    const lava = this.add.graphics().setDepth(0.4);
+    objs.push(lava);
+    const startY = Math.min(maxY + 200, ccy + R - 2.5 * TILE); // 部屋のいちばん下（巨大な部屋は、扉の高さの少し下）から
+    room.lava = { g: lava, cx: ccx, cy: ccy, r: R - 1.5 * TILE, y: done ? maxY : startY, max: maxY, rising: false };
+    room.escapeObjs = objs;
+    if (done) this.collapse(true);
+  }
+
+  // ひびの岩が崩れ落ち、崩れた岩が棚までの足場になる。溶岩が湧き上がり始める
+  async collapse(instant = false) {
+    const room = this.room;
+    if (!room || room.collapsed) return;
+    room.collapsed = true;
+    const { climb, layer, mapX, mapY } = room;
+    room.lava.rising = true;
+    if (!climb) return;
+    if (!instant) {
+      Sound.play('quake', { dur: 1.3 });
+      this.cameras.main.shake(1100, 0.009);
+      await this.wait(700);
+      if (this.room !== room) return;
+      Sound.play('rockfall');
+      this.cameras.main.shake(400, 0.012);
+    }
+    for (const [c, r] of climb.clear) {
+      layer.removeTileAt(c, r);
+      if (instant) continue;
+      // 崩れ落ちる岩のかけら
+      const x = mapX + c * TILE + 8;
+      const y = mapY + r * TILE + 8;
+      const chunk = this.add.rectangle(x, y, 10 + Math.random() * 6, 10 + Math.random() * 6, 0x4a4040).setDepth(9).setStrokeStyle(1, 0x2a2020);
+      this.tweens.add({
+        targets: chunk,
+        y: y + 220 + Math.random() * 160,
+        x: x + (Math.random() - 0.5) * 60,
+        angle: (Math.random() - 0.5) * 540,
+        alpha: 0,
+        duration: 700 + Math.random() * 400,
+        ease: 'Quad.easeIn',
+        onComplete: () => chunk.destroy(),
+      });
+    }
+    for (const [c, r] of climb.fill) {
+      const t = layer.putTileAt(T.STONE, c, r);
+      t.setCollision(true, true, true, true);
+      if (!instant) {
+        t.setAlpha(0);
+        this.tweens.add({ targets: t, alpha: 1, duration: 350, delay: 150 + Math.random() * 250 });
+      }
+    }
+    if (!instant) {
+      climb.fill.filter((_, i) => i % 3 === 0).forEach(([c, r]) => dust(this, mapX + c * TILE + 8, mapY + r * TILE, { count: 4, depth: 9 }));
+    }
+    if (room.hole) this.tweens.add({ targets: room.hole, alpha: 1, duration: instant ? 0 : 500 });
+  }
+
+  // 溶岩を描く（円の内側の、溶岩の高さより下の部分）。表面は小さく波打つ
+  drawLava(time) {
+    const L = this.room.lava;
+    const g = L.g;
+    g.clear();
+    const { cx, cy, r, y } = L;
+    if (y >= cy + r) return;
+    const k = Math.max(-1, Math.min(1, (y - cy) / r));
+    const a0 = Math.asin(k);
+    const pts = [];
+    for (let i = 0; i <= 64; i++) {
+      const a = a0 + ((Math.PI - 2 * a0) * i) / 64;
+      pts.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) });
+    }
+    const half = r * Math.cos(a0);
+    for (let i = 1; i < 40; i++) {
+      const x = cx - half + (2 * half * i) / 40;
+      pts.push({ x, y: y + 2 * Math.sin(time / 260 + i * 0.9) });
+    }
+    g.fillStyle(LAVA, 1).fillPoints(pts, true);
+    g.fillStyle(LAVA_HI, 0.85).fillRect(cx - half, y - 1, half * 2, 3);
+    g.fillStyle(LAVA_HI, 0.12 + 0.05 * Math.sin(time / 300)).fillRect(cx - half, y - 26, half * 2, 24);
+  }
+
+  // 棚の奥の穴に入った：画面がぐっと棚の奥へ寄って暗転し、回し車へ
+  async enterWheel() {
+    const room = this.room;
+    const p = this.player;
+    this.busy = true;
+    p.lock();
+    p.body.setVelocity(0, 0);
+    p.body.setAllowGravity(false);
+    const cam = this.cameras.main;
+    cam.stopFollow();
+    const hx = room.shelf.left - 2;
+    const hy = room.shelf.top - 14;
+    Sound.play('fall');
+    this.tweens.add({ targets: p, x: hx, alpha: 0, duration: 450, ease: 'Sine.easeIn' });
+    cam.pan(hx, hy, 700, 'Sine.easeInOut');
+    cam.zoomTo(3, 900, 'Cubic.easeIn');
+    await this.wait(550);
+    cam.fadeOut(400, 0, 0, 0);
+    await this.wait(450);
+    this.scene.start('EscapeWheel', { planet: room.planet.id });
+  }
+
+  // 回し車から戻った：部屋の中はもう溶岩でいっぱい。棚のあたりから落ちてきて、扉の前に着地する
+  returnFromWheel(planetId) {
+    this.buildRoom(planetId, { done: true });
+    const room = this.room;
+    room.entered = true;
+    room.returned = true;
+    const p = this.player;
+    if (room.vertical) {
+      // 天王星：てっぺんの穴の上から、傾いた画面が戻りながらエレベーターの中へ（扉はすぐ閉まる）
+      this.returnVertical();
+      return;
+    }
+    this.curtain.setAlpha(0);
+    this.elevator.open(0);
+    const sx = room.shelf ? room.shelf.left + TILE : ELEV.MAP_X + 2 * TILE;
+    const sy = room.shelf ? room.shelf.top + TILE + 30 : -60;
+    p.body.reset(sx, sy);
+    p.setFlipX(true);
+    // 一緒に小さな岩のかけらが落ちてくる
+    for (let i = 0; i < 6; i++) {
+      const chunk = this.add.rectangle(sx + (Math.random() - 0.5) * 30, sy - 20 - Math.random() * 20, 4, 4, 0x6a5a50).setDepth(9);
+      this.tweens.add({ targets: chunk, y: 4, alpha: 0, duration: 500 + Math.random() * 300, ease: 'Quad.easeIn', onComplete: () => chunk.destroy() });
+    }
+    this.cameras.main.centerOn(sx, sy);
+  }
+
+  async returnVertical() {
+    const p = this.player;
+    const cam = this.cameras.main;
+    this.busy = true;
+    p.lock();
+    p.body.reset(ELEV.WIDTH - 40, 0);
+    p.setVelocity(0, 0);
+    p.setFlipX(true);
+    this.inVertical = false;
+    this.updateBounds();
+    cam.setRotation(Math.PI / 2);
+    cam.shake(300, 0.01);
+    await new Promise((r) => this.tweens.add({ targets: cam, rotation: 0, duration: 520, ease: 'Back.easeOut', onComplete: r }));
+    await this.lavaSlam();
+    this.busy = false;
+    p.unlock();
+  }
+
+  // エレベーターに入ると扉が閉まり、溶岩が扉の外に押し寄せる（ドンという音と揺れ）
+  async sealDoor() {
+    const p = this.player;
+    this.busy = true;
+    p.lock();
+    await this.closeDoor();
+    await this.lavaSlam();
+    this.busy = false;
+    p.unlock();
+  }
+
+  async lavaSlam() {
+    if (this.room) this.room.sealed = true;
+    Sound.play('lavaSlam');
+    this.cameras.main.shake(600, 0.014);
+    // 扉が溶岩の熱で赤く光って、ゆっくり元の色へ
+    const door = this.elevator.doorGfx;
+    const hot = [0xff, 0x7a, 0x30];
+    const cold = [0xb8, 0xb2, 0xa0];
+    this.tweens.addCounter({
+      from: 0,
+      to: 1,
+      duration: 1400,
+      onUpdate: (tw) => {
+        const v = tw.getValue();
+        door.setFillStyle(Phaser.Display.Color.GetColor(...hot.map((h, i) => Math.round(h + (cold[i] - h) * v))));
+      },
+    });
+    await this.wait(700);
   }
 
   updateBounds() {
@@ -191,6 +480,12 @@ export class PlanetStageScene extends Phaser.Scene {
   async openDoor() {
     this.tweens.add({ targets: this.curtain, alpha: 0, duration: 500 });
     await this.elevator.open();
+    // 逃走パート：扉が開いて少しすると、地鳴りがして、扉の上のひびの岩が崩れ落ちる（天王星は部屋に落ちてから）
+    const room = this.room;
+    if (room?.mode === 'escape' && !room.collapsed && !room.vertical) {
+      await this.wait(900);
+      if (this.room === room) this.collapse();
+    }
   }
 
   async closeDoor() {
@@ -203,7 +498,13 @@ export class PlanetStageScene extends Phaser.Scene {
     this.busy = true;
     this.player.lock();
     const hub = displayHubName(GameState.data.phase);
-    const choice = await this.dialog.choose('操作盤', [{ label: '回す' }, { label: `${hub}へ戻る` }, { label: 'やめる' }]);
+    // 逃走パートでは「太陽の部屋へ戻る」のボタンは溶けて使えない
+    const melted = escapePhase();
+    const choice = await this.dialog.choose('操作盤', [
+      { label: '回す' },
+      { label: melted ? `${hub}へ戻る（ボタンが溶けている）` : `${hub}へ戻る`, disabled: melted },
+      { label: 'やめる' },
+    ]);
     if (choice === 0) await this.rotate();
     else if (choice === 1) return this.returnToSun();
     this.busy = false;
@@ -216,10 +517,28 @@ export class PlanetStageScene extends Phaser.Scene {
     const prev = st.revolutions;
     // 揺れの演出は、ゲーム全体で2回目以降ならスキップ可（カウンターは出発のたびに0に戻るので別のフラグで覚える）
     const skippable = st.hasRotated;
-    await this.closeDoor();
-
-    const offset = (st.ringOffset + 1) % 8;
-    GameState.set({ ringOffset: offset, revolutions: prev + 1, hasRotated: true });
+    let nextRoom;
+    if (escapePhase()) {
+      // 逃走パート：外周は惑星の順。押すたびに1つ外側の星へ（今の星の星珠を取るまでは回らない）
+      const cur = escapeRoomId();
+      if (cur && cur !== 'neptune' && !st.starOrbs?.includes(cur)) {
+        await this.dialog.message('まだ、この星の星珠を取っていない。');
+        return;
+      }
+      if (cur === 'neptune') {
+        await this.dialog.message('外周は、もう回らない。');
+        return;
+      }
+      const next = (st.escapeAt ?? -1) + 1;
+      nextRoom = ESCAPE_ORDER[next];
+      await this.closeDoor();
+      GameState.set({ escapeAt: next, revolutions: prev + 1, hasRotated: true, phase: nextRoom === 'neptune' ? 'finale' : 'escape' });
+    } else {
+      await this.closeDoor();
+      const offset = (st.ringOffset + 1) % 8;
+      nextRoom = roomAt(offset);
+      GameState.set({ ringOffset: offset, revolutions: prev + 1, hasRotated: true });
+    }
 
     const cam = this.cameras.main;
     cam.shake(SHAKE_MS, 0.006);
@@ -236,7 +555,7 @@ export class PlanetStageScene extends Phaser.Scene {
 
     // 揺れている間に、扉の右側を次の惑星に組み替える
     await this.wait(80);
-    this.buildRoom(roomAt(offset));
+    this.buildRoom(nextRoom);
     await this.wait(SHAKE_MS - 80, skippable);
 
     cam.shakeEffect.reset();
@@ -368,6 +687,10 @@ export class PlanetStageScene extends Phaser.Scene {
     }
     this.busy = false;
     p.unlock();
+    if (room.mode === 'escape' && !room.collapsed) {
+      await this.wait(1200);
+      if (this.room === room) this.collapse();
+    }
   }
 
   // 天王星：てっぺんの穴まで登ったら、傾いた画面が戻りながらエレベーターの中へ
@@ -503,7 +826,30 @@ export class PlanetStageScene extends Phaser.Scene {
     const room = this.room;
     room?.features.update(time, delta, p);
     // BGM：エレベーターの中で扉が閉まっているときは機械の音、それ以外はその部屋の曲
-    if (room) Music.play(this.elevator.isInside(p) && !this.elevator.isOpen ? 'elevator' : room.planet.id);
+    if (room) Music.play(this.elevator.isInside(p) && !this.elevator.isOpen ? 'elevator' : room.mode === 'escape' ? 'escapeRoom' : room.planet.id);
+    else if (escapePhase()) Music.play('elevator');
+
+    // 逃走パートの部屋：溶岩が湧き上がる（触れたらミス）。棚の奥の穴に入ると回し車へ。戻ってきてエレベーターに入ると扉が閉まる
+    if (room?.mode === 'escape') {
+      const L = room.lava;
+      if (L.rising && !this.busy) L.y = Math.max(L.max, L.y - LAVA_RISE * (delta / 1000));
+      this.drawLava(time);
+      if (!this.busy && p.body.bottom > L.y + 6 && (!room.vertical || this.inVertical)) this.miss();
+      const sh = room.shelf;
+      if (
+        !this.busy &&
+        room.collapsed &&
+        sh &&
+        !room.returned &&
+        p.onGround &&
+        Math.abs(p.body.bottom - sh.top) < 3 &&
+        p.x < sh.right &&
+        (p.x < sh.left + 30 || p.body.blocked.left)
+      ) {
+        this.enterWheel();
+      }
+      if (!this.busy && room.returned && !room.sealed && this.elevator.isOpen && this.elevator.isInside(p) && p.x < ELEV.WIDTH - 30) this.sealDoor();
+    }
 
     // ↑：操作盤 → 部屋の中の調べられる物・巻尺の順
     const atPanel = this.elevator.isAtPanel(p) && p.onGround;

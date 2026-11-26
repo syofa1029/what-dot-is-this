@@ -213,3 +213,50 @@ export function buildCircleMap(planet, stage = null) {
 
   return { data, cols, rows, cx, cy, R, floorRow, ledgeEnd, pedestal, darkCells, terrainSurface, topDoor };
 }
+
+/**
+ * 逃走パート：扉の上の「ひびの岩でふさいだ棚」（上ルートの伏線）が崩れたあとの形。
+ * ひびの岩（T.CRACKED）をすべて消し、崩れた岩が、扉の前の床から棚までの足場になる。
+ *   - 棚の右端（ひびの岩があった列）に岩が1つ残り、棚が1マス伸びる
+ *   - その右に、崩れた岩の薄い足場を2本のレーンに交互に置き、step 行ずつ下がっていく（いちばん上は棚の step 行下まで、最大3行下）。
+ *     レーンは「棚のすぐ右の3マス」と「そこから2マスあけた3マス」（薄い足場へ下から跳ぶ所は、横に2マスあける）
+ *   - step はその星のジャンプで届く高さ（(ジャンプの高さ − 14px) ÷ 16 の切り捨て、1〜4行）
+ *   - 扉の前の床（ledgeEnd の次）から足場の下まで、床（橋）を伸ばす
+ *   - stage.escapeClimb で上書きできる（天王星：{ floorRow, bridgeTo }。てっぺんの穴の下の着地場所から、左の棚まで橋をかける）
+ * 棚の左端（壁）に穴があり、そこから殻の中のトンネル（回し車）へ入る。
+ * 戻り値：{ clear: [[c, r]], fill: [[c, r]], shelfCol, shelfW, shelfRow, step }（グリッド座標）。ひびの岩がない部屋は null
+ */
+export function escapeClimb(cm, stage, planet) {
+  const cr = stage?.platforms?.find((p) => p.tile === 'cracked');
+  if (!cr) return null;
+  const shelf = stage.platforms.find((p) => p.tile !== 'cracked' && p.row === cr.row && p.col + p.w === cr.col);
+  const { data } = cm;
+  const S = PAD + cr.row;
+  const c = PAD + cr.col;
+  const ec = stage.escapeClimb ?? {};
+  const F = ec.floorRow !== undefined ? PAD + ec.floorRow : cm.floorRow;
+  const step = ec.step ?? Math.max(1, Math.min(4, Math.floor((jumpHeight(planet.gravity) - 14) / 16)));
+  const clear = [];
+  for (let r = 0; r < data.length; r++) for (let cc = 0; cc < data[r].length; cc++) if (data[r][cc] === T.CRACKED) clear.push([cc, r]);
+  const cleared = new Set(clear.map(([x, y]) => x + ',' + y));
+  const empty = (x, y) => y >= 0 && y < data.length && (data[y][x] < 0 || cleared.has(x + ',' + y));
+  const fill = [];
+  const seen = new Set();
+  const put = (x, y) => {
+    const k = x + ',' + y;
+    if (!seen.has(k) && empty(x, y)) {
+      seen.add(k);
+      fill.push([x, y]);
+    }
+  };
+  put(c, S); // 棚の右端に残った岩
+  const lanes = [c + 1, c + 6];
+  let k = 0;
+  for (let row = S + Math.min(step, 3); row < F; row += step, k++) {
+    for (let x = lanes[k % 2]; x < lanes[k % 2] + 3; x++) put(x, row);
+  }
+  const from = ec.floorRow !== undefined ? c : cm.ledgeEnd + 1;
+  const to = ec.bridgeTo !== undefined ? PAD + ec.bridgeTo : c + 10;
+  for (let x = from; x <= to; x++) put(x, F);
+  return { clear, fill, shelfCol: PAD + (shelf?.col ?? cr.col - 1), shelfW: shelf?.w ?? 1, shelfRow: S, step };
+}

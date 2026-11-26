@@ -1,11 +1,12 @@
 // 全惑星の円形マップを生成し、プレイヤーの動きを簡易シミュレーションして確かめる。
 //   1. 扉の前から、右端の台座（玉）まで行けるか
 //   2. 行ける場所のどこからでも、扉の前（エレベーター）に戻れるか（抜け出せない穴がないか）
+//   3. 逃走パート：ひびの岩が崩れたあと、扉の前（天王星は穴の下の着地場所）から、崩れた岩の階段で棚の奥の穴まで行けるか
 // 使い方: npm run check     （特定の惑星だけ: node scripts/check-maps.mjs earth mars）
 //
 // ジャンプ・歩行・重力はゲームと同じ値。空中で向きを変える操作もいくつか試す。
 // 自動で1マス登る処理（Player.tryStepUp）は使わないので、実際のゲームより少し厳しめの判定になる。
-import { buildCircleMap, PAD } from '../src/systems/CircleMap.js';
+import { buildCircleMap, escapeClimb, PAD } from '../src/systems/CircleMap.js';
 import { PLANETS, BASE_GRAVITY, WALK_SPEED, JUMP_VELOCITY, TILE } from '../src/config/planets.js';
 import { STAGES } from '../src/stages/index.js';
 
@@ -37,7 +38,7 @@ function checkPlanet(id) {
 // プレイヤーの動きをシミュレーションして、行ける場所と、そこから goal へ行けるかを調べる
 //   windDir：追い風の向き（0 なら風なし）。from：'door'（扉の前）か 'pedestal'（台座の上）
 //   goal：'door'（扉の前）か 'orbOrDoor'（玉に届く所か扉の前）
-function analyze(id, planet, cm, { windDir, from, goal }) {
+function analyze(id, planet, cm, { windDir, from, goal, goalFn = null }) {
   const { data, cols, rows, floorRow, pedestal } = cm;
   const tw = STAGES[id]?.tailwind;
   const solidCell = (c, r) => r < 0 || r >= rows || c < 0 || c >= cols || data[r][c] >= 0;
@@ -163,7 +164,8 @@ function analyze(id, planet, cm, { windDir, from, goal }) {
   const trapped = [...nodes].filter(([k]) => !canReturn.has(k) && k !== 'EXIT').map(([, p]) => p);
   const orbReached = [...nodes.values()].some(([x, y]) => nearOrb(x, y));
 
-  return { id, nodes: nodes.size, trapped, orbReached, startCanReturn: canReturn.has(keyOf(...start)) };
+  const goalReached = !!goalFn && [...nodes.values()].some(([x, y]) => goalFn(x, y));
+  return { id, nodes: nodes.size, trapped, orbReached, goalReached, startCanReturn: canReturn.has(keyOf(...start)) };
 }
 
 // 水の中の部屋（海王星）：どこへでも泳げるので、ジャンプのシミュレーションはしない。
@@ -192,6 +194,22 @@ function checkSwim(id, cm) {
   return { id, nodes: dist.size, trapped: [], orbReached: goal !== undefined, note: seconds === null ? '' : `  泳いで台座まで約${seconds}秒（いちばん近い道のり）` };
 }
 
+// 逃走パート：ひびの岩を消し、崩れた岩の階段を足したマップで、扉の前から棚の左端（穴）まで行けるか
+function checkEscapeClimb(id) {
+  const planet = PLANETS[id];
+  const stage = STAGES[id];
+  const cm = buildCircleMap(planet, stage);
+  const climb = escapeClimb(cm, stage, planet);
+  if (!climb) return null;
+  const data = cm.data.map((row) => row.slice());
+  for (const [c, r] of climb.clear) data[r][c] = -1;
+  for (const [c, r] of climb.fill) data[r][c] = 8;
+  const goalY = climb.shelfRow * TILE;
+  const goalX = (climb.shelfCol + (climb.shelfW ?? 3)) * TILE; // 棚の上に立てたら（棚の左端の穴へ入る）
+  const r = analyze(id, planet, { ...cm, data }, { windDir: 0, from: 'door', goal: 'door', goalFn: (x, y) => y === goalY && x < goalX });
+  return { ok: r.goalReached, step: climb.step };
+}
+
 const ids = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(PLANETS);
 let failed = false;
 for (const id of ids) {
@@ -210,6 +228,13 @@ for (const id of ids) {
   console.log(
     `${ok ? 'OK  ' : 'NG  '}${PLANETS[id].name.padEnd(4, '　')} 到達できる足場 ${String(r.nodes).padStart(5)}  玉 ${r.orbReached ? '取れる' : '届かない'}  (${ms}ms)${trappedText}${r.note ?? ''}`,
   );
+}
+console.log('');
+for (const id of ids) {
+  const r = checkEscapeClimb(id);
+  if (!r) continue;
+  if (!r.ok) failed = true;
+  console.log(`${r.ok ? 'OK  ' : 'NG  '}${PLANETS[id].name.padEnd(4, '　')} 逃走：崩れた岩の階段（${r.step}行ずつ）で棚の奥の穴まで ${r.ok ? '行ける' : '行けない'}`);
 }
 if (failed) {
   console.error('\nマップの確認に失敗しました。');

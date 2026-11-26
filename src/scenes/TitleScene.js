@@ -92,10 +92,13 @@ export class TitleScene extends Phaser.Scene {
         Sound.play('select');
         this.options[this.index].action();
         this.cameras.main.fadeOut(500, 0, 0, 0);
-        // ボス戦の途中でやめた場合は、第1段階の最初から
-        this.cameras.main.once('camerafadeoutcomplete', () =>
-          GameState.data.phase === 'boss' ? this.scene.start('Boss', { from: 'title' }) : this.scene.start('SunHub', { from: 'title' }),
-        );
+        // ボス戦の途中でやめた場合は、第1段階の最初から。逃走パートの途中なら、最後にいた星のエレベーターから
+        this.cameras.main.once('camerafadeoutcomplete', () => {
+          const ph = GameState.data.phase;
+          if (ph === 'boss') this.scene.start('Boss', { from: 'title' });
+          else if (ph === 'escape' || ph === 'finale') this.scene.start('PlanetStage', { entry: 'resume' });
+          else this.scene.start('SunHub', { from: 'title' });
+        });
       }
     });
   }

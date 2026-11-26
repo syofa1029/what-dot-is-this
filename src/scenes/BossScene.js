@@ -14,7 +14,7 @@ import { hitStop, shockRing } from '../systems/Feel.js';
 //   フェーズ1「黒点」：触手の叩きつけ・放物線のフレア弾・床を這う影
 //   フェーズ2「灼熱」：燃える叩きつけ（床が燃え続ける）・目の光線（横一直線／床をなぞる）
 //   フェーズ3「黒点群」：部屋が暗くなる。目が5つ（本物だけがまばたきする）、攻撃が2つ同時、フレアの雨、最後の意地悪
-//   ピンチ：「おのれ……」→ 左右から溶岩の波 → 光って開いた中央のエレベーターへ逃げ込む（その先の逃走パートはまだない）
+//   ピンチ：「おのれ……」→ 左右から溶岩の波 → 光って開いた中央のエレベーターへ逃げ込む → 逃走パート（PlanetStage）へ
 //
 // 共通ルール
 //   - 1ヒットでミス。ミスしたら、そのフェーズの最初から（0.5秒の暗転のあと、すぐ再開）
@@ -770,7 +770,7 @@ export class BossScene extends Phaser.Scene {
 
   // ---------- 最終奥義（ピンチ） ----------
   // 1. 怒り（約2秒）→ 2. 力をためる（約3秒）→ 3. 技名（約2秒）→ 4. 溶岩：左右から巨大な波、天井からしずく。
-  //    中央のエレベーターが光って扉が開く → 5. 逃げ込むと「逃がすものか……」で扉が閉まる（逃走パートはまだないので止める）
+  //    中央のエレベーターが光って扉が開く → 5. 逃げ込むと「逃がすものか……」で扉が閉まり、逃走パートへ
   // 1〜3 は一度見たら Enter 長押しで飛ばせる。ミスからのやり直しでは 1〜3 を飛ばして、すぐ溶岩から始める
   async runPinch(gen, mode) {
     const p = this.player;
@@ -1038,10 +1038,12 @@ export class BossScene extends Phaser.Scene {
     this.hideSubtitle();
     this.cameras.main.shake(600, 0.01);
     await this.wait(700);
-    this.add
-      .text(480, 240, '（ここから逃走パート）', { fontFamily: FONT, fontSize: '34px', color: '#ffffff', stroke: '#000000', strokeThickness: 6 })
-      .setOrigin(0.5)
-      .setDepth(100);
+    // 逃走パートへ：ここから本当の名前を出してよい。エレベーターの外周は惑星の順に並び直り、最初の「回す」で水星へ
+    Sound.stopAll(0.6);
+    GameState.set({ phase: 'escape', escapeAt: -1, revolutions: 0, starOrbs: [], bossPhase: 'pinch' });
+    this.cameras.main.fadeOut(700, 0, 0, 0);
+    await this.wait(750);
+    this.scene.start('PlanetStage', { entry: 'escape' });
   }
 
   // ---------- スキップ（最終奥義の 1〜3。一度見たら Enter 長押し） ----------
