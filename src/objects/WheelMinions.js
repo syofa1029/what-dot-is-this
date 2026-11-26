@@ -30,6 +30,7 @@ const PLAN = {
   mercury: {},
   venus: { ghost: true, swarms: [{ f: 0.64, band: 'low', n: 4 }] },
   earth: { imps: [{ furniture: 1 }, { furniture: 3 }, { furniture: 4 }] },
+  mars: { imps: [{ f: 0.3, ahead: 380 }, { f: 0.7, ahead: 380 }], shadows: true },
 };
 
 export class WheelMinions {
