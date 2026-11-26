@@ -6,9 +6,13 @@
 //   - 壁際で止まるのは壁から14px。プレイヤーは壁から6pxまで泳げる → 壁際や隅に押し込んでも、かならず裏側から押し戻せる
 //     （この 14 を 6 以下にしないこと）
 //   - 桟橋の下（puzzle.pier）は、鉄球だけが通れる低いすき間（桟橋の下面は水面の16px上。浮いたプレイヤーの頭は水面の22px上なので
-//     通れない。鉄球の上の端は水面の12px上なので通れる）。通れるのは東 → 西（西の水たまりへ）だけ。
-//     西の水たまりの鉄球は、桟橋より東へ押し出せない（西の水たまりの鉄球は減らない → 水たまりからは必ず出られる）
-//   - 桟橋の下で止まった鉄球は、プレイヤーがどちらからも届かないので、水の流れでゆっくり西へ抜ける（西の水たまりへ）
+//     通れない。鉄球の上の端は水面の12px上なので通れる）。
+//   - はじめは桟橋の下に網が張ってあり、鉄球は通れない。プレイヤーがはじめて桟橋の上に立つと、網を引き上げて縄ばしごにし、
+//     桟橋の西の面に下ろす。それからは：鉄球は桟橋の下を両方向に通れる／プレイヤーは西の水たまりからはしごで桟橋に登れる
+//     （西の水たまりに鉄球がなくても閉じ込められない。網があるうちは、西の水たまりの鉄球ははじめの2つのまま減らない）
+//   - 桟橋の下で止まった鉄球は、プレイヤーがどちらからも届かないので、最後に押された向きへ水の流れでゆっくり抜ける
+//   - 水位が上がると、桟橋の上面が水面と同じ高さになる。鉄球は桟橋の上を転がって両方向に運べる
+//   - 鉄球は3つとも、この部屋から出ていかない（水路 ⇄ 歩道 ⇄ 平らな所 ⇄ 管 の輪でまわる）
 //
 // 鉄球のようす（mode）
 //   water  水に浮いている
@@ -67,7 +71,9 @@ export class SaturnPuzzle {
     this.lo = xAt(P.basin.from) + WALL_GAP;
     this.hi = xAt(P.basin.to + 1) - WALL_GAP;
     // 桟橋の下のすき間（西の端・東の端の x）
-    this.pier = P.pier ? { west: xAt(P.pier.from), east: xAt(P.pier.to + 1) } : null;
+    this.pier = P.pier ? { west: xAt(P.pier.from), east: xAt(P.pier.to + 1), top: yAt(P.pier.topRow), topEast: xAt(P.pier.topTo + 1) } : null;
+    this.netUp = false;
+    if (this.pier) this.makeNet();
     // 坂の歩道：下の端 (x0, y0) から上の端 (x1, y1) へのまっすぐな線で近似する（3列ごとに1行の段）
     if (P.belt) this.belt = { x0: xAt(P.belt.from), y0: yAt(P.belt.fromRow), x1: xAt(P.belt.to + 1), y1: yAt(P.belt.toRow) };
     if (P.flat) this.flat = { x0: xAt(P.flat.from), x1: xAt(P.flat.to + 1), y: yAt(P.flat.row) };
@@ -88,6 +94,45 @@ export class SaturnPuzzle {
     this.plugged = false;
     this.riseTo = P.rise ? this.water.top - P.rise.rows * 16 : null;
     if (P.wheel) this.makeWheel(P.wheel);
+  }
+
+  // ---------- 桟橋の下の網と、縄ばしご ----------
+  makeNet() {
+    const scene = this.scene;
+    const pr = this.pier;
+    const W = this.water.top;
+    // 網：桟橋の下（下面 W−16 から水の中まで）の西の口にかかっている
+    this.net = scene.add.graphics().setDepth(10.3);
+    this.net.lineStyle(1, 0xd8c8a0, 0.85);
+    const x0 = pr.west - 2;
+    for (let y = W - 16; y <= W + 18; y += 6) this.net.lineBetween(x0 - 3, y, x0 + 3, y + 3);
+    for (let y = W - 16; y <= W + 18; y += 6) this.net.lineBetween(x0 + 3, y, x0 - 3, y + 3);
+    this.net.lineStyle(2, 0xa89068, 1).lineBetween(x0, W - 16, x0, W + 20);
+    this.objects.push(this.net);
+    // 縄ばしご（網を引き上げたあと）：桟橋の上から西の面に沿って水面まで。段は上からだけ乗れる
+    this.ladder = scene.add.graphics().setDepth(1.4).setAlpha(0);
+    const lx = pr.west - 10;
+    this.ladder.lineStyle(2, 0xa89068, 1).lineBetween(lx - 6, pr.top, lx - 6, W + 6).lineBetween(lx + 6, pr.top, lx + 6, W + 6);
+    for (let y = pr.top + 8; y < W + 4; y += 8) this.ladder.lineStyle(2, 0xc8b080, 1).lineBetween(lx - 6, y, lx + 6, y);
+    this.objects.push(this.ladder);
+    // 段（水からのジャンプ 47.5px で届く W−32 の高さ。そこから桟橋の上（W−64）へは 32px）
+    const p = this.player;
+    this.rung = scene.add.zone(lx, W - 32 + 4, 22, 8);
+    scene.physics.add.existing(this.rung, true);
+    this.rung.body.enable = false;
+    this.colliders.push(scene.physics.add.collider(p, this.rung, null, () => p.body.velocity.y >= 0 && p.body.prev.y + p.body.height <= this.rung.body.top + 6));
+    this.objects.push(this.rung);
+  }
+
+  // はじめて桟橋の上に立った：網を引き上げて、縄ばしごにして下ろす
+  raiseNet() {
+    this.netUp = true;
+    const scene = this.scene;
+    scene.tweens.add({ targets: this.net, alpha: 0, y: -24, duration: 600 });
+    scene.tweens.add({ targets: this.ladder, alpha: 1, duration: 600, delay: 300 });
+    this.rung.body.enable = true;
+    Sound.play('rustle');
+    scene.say?.({ kind: 'mechanism', pages: '桟橋の下の網を引き上げて、縄ばしごにして下ろした。\n……これで、下の水からも上がれる。鉄球も、桟橋の下を通れるようになった。' });
   }
 
   // ---------- 水門の穴（渦） ----------
@@ -267,7 +312,7 @@ export class SaturnPuzzle {
 
   // 西の水たまり（桟橋より西）にいるか
   inWestBasin(x) {
-    return !!this.pier && x < this.pier.west;
+    return !!this.pier && x < (this.pier.west + this.pier.east) / 2; // 桟橋の真ん中より西（押した直後に少し桟橋の下へ入っても、西のまま）
   }
 
   // 横から押されたか：プレイヤーが鉄球の横から、鉄球のほうへ動いていたら、押した向き（-1 / 1）。押していなければ 0
@@ -285,7 +330,10 @@ export class SaturnPuzzle {
     const s = b.sprite;
     const dt = delta / 1000;
     // 上下に揺れる（速度で動かして、乗っている人も一緒に動くように）
-    const ty = this.water.top + FLOAT_DY + Math.sin(time / 600 + b.phase) * 3;
+    const pr = this.pier;
+    // 水位が上がって桟橋の上面が水面の高さまで来たら、桟橋の上では鉄球は桟橋の上面に乗って転がる
+    const onPierTop = pr && this.water.top <= pr.top + 4 && s.x > pr.west - 6 && s.x < pr.topEast + 6;
+    const ty = onPierTop ? pr.top - R : this.water.top + FLOAT_DY + Math.sin(time / 600 + b.phase) * 3;
     s.body.setVelocityY((ty - s.y) * 10);
     if (paused) {
       s.body.setVelocityX(0);
@@ -296,18 +344,22 @@ export class SaturnPuzzle {
       b.vx = dir * PUSH_V;
       s.x = player.x + dir * 19; // 体の前に押し出す（すり抜けない）
       b.pushedAt = time;
+      b.lastDir = dir;
     }
     b.vx *= Math.pow(0.15, dt);
     if (Math.abs(b.vx) < 3) b.vx = 0;
 
-    // 桟橋の下で止まりかけた鉄球は、水の流れでゆっくり西へ抜ける（どちらからも届かない所に残さない）
-    const pr = this.pier;
-    if (pr && s.x > pr.west - WALL_GAP && s.x < pr.east - 13 && Math.abs(b.vx) < DRIFT_V) b.vx = -DRIFT_V;
+    // 桟橋の下で止まりかけた鉄球は、最後に押された向きへ、水の流れでゆっくり抜ける（どちらからも届かない所に残さない）
+    const under = pr && !onPierTop && s.x > pr.west - WALL_GAP && s.x < pr.east + WALL_GAP;
+    if (under && this.netUp && Math.abs(b.vx) < DRIFT_V) b.vx = (b.lastDir ?? -1) * DRIFT_V;
 
-    // 止まる所：水の端、ほかの鉄球。西の水たまりの鉄球は、桟橋より東へは出られない
+    // 止まる所：水の端、ほかの鉄球。網があるうちは、桟橋の下を通れない（西の鉄球は西に、東の鉄球は東に）
     let lo = this.lo;
     let hi = this.hi;
-    if (this.inWestBasin(s.x)) hi = Math.min(hi, pr.west - WALL_GAP);
+    if (pr && !this.netUp && !onPierTop) {
+      if (this.inWestBasin(s.x)) hi = Math.min(hi, pr.west - WALL_GAP);
+      else lo = Math.max(lo, pr.east + WALL_GAP);
+    }
     for (const o of this.balls) {
       if (o === b || o.mode !== 'water') continue;
       if (o.sprite.x < s.x) lo = Math.max(lo, o.sprite.x + BALL_GAP);
@@ -563,6 +615,9 @@ export class SaturnPuzzle {
   }
 
   update(time, delta, player, paused) {
+    // はじめて桟橋の上に立った：網を引き上げて縄ばしごにする
+    const pr = this.pier;
+    if (pr && !this.netUp && !paused && player.body.blocked.down && Math.abs(player.body.bottom - pr.top) < 3 && player.x > pr.west && player.x < pr.topEast) this.raiseNet();
     for (const b of this.balls) {
       if (b.mode === 'water') this.updateWaterBall(b, time, delta, player, paused);
       else if (b.mode === 'belt') this.updateBeltBall(b, delta, paused);

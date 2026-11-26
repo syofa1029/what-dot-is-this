@@ -200,14 +200,14 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
 }
 
 // 仕掛けで地形が変わる部屋（土星の水門：水位が上がる前と後）を、状態ごとに調べる（stage.checkStates）。
-//   goalWater：{ col0, col1 }  その列の水面に浮いていれば「行けた」とみなす（そこで仕掛けを動かして、次の状態へ進める）
+//   goal：{ col0, col1, row }  その列のその行に立っていれば（row は水面なら 334.25 のように）「行けた」とみなす
+//     （そこで仕掛けを動かして、次の状態へ進める）
 //   waterTop：水面の行（上がった後）、links：その状態の checkLinks、start：{ col, row } 出発点を足す
 // 最初の状態で、玉に届くか・アイテムや観測者に届くかも調べる
 function checkStates(id, planet, cm, states) {
   const results = states.map((st, i) => {
-    const floatY = (PAD + (st.waterTop ?? STAGES[id].water[0].top)) * TILE + 4;
-    const gw = st.goalWater;
-    const goalFn = gw ? (x, y) => y === floatY && x >= (PAD + gw.col0) * TILE && x < (PAD + gw.col1 + 1) * TILE : null;
+    const gw = st.goal;
+    const goalFn = gw ? (x, y) => y === (PAD + gw.row) * TILE && x >= (PAD + gw.col0) * TILE && x < (PAD + gw.col1 + 1) * TILE : null;
     const starts = st.start ? [[(PAD + st.start.col) * TILE, (PAD + st.start.row) * TILE]] : [];
     return analyze(id, planet, cm, {
       windDir: 0,
