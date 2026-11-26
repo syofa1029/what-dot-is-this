@@ -16,8 +16,12 @@
 //
 // 鉄球のようす（mode）
 //   water  水に浮いている
-//   belt   坂の動く歩道（puzzle.belt）に運ばれている。東の水たまりの東の端（歩道の下の端）へ押すと乗る。落ちてくる輪の破片を受け止める
-//   land   歩道の上の端の平らな所（puzzle.flat）に置かれている。押せる。西へ押すと歩道に戻る（また上へ運ばれる）
+//   belt   坂の動く歩道（puzzle.belt）に運ばれている。東の水たまりの東の端（歩道の下の端）へ押すと乗る。落ちてくる輪の破片を受け止める。
+//          歩道は、鉄球が乗っているあいだだけ動く（鉄球の重さで回る仕掛け）。後ろから押すと速く、離すとゆっくり。
+//          上の端に着くと、そこで止まって待つ（歩道は動いたまま）。後ろから押すと平らな所へ出る
+//   roll   押している最中に大きい破片がぶつかると、はじき飛ばされて坂を転げ落ち、水に戻る（歩道が止まる。やり直し）
+//   land   歩道の上の端の平らな所（puzzle.flat）に置かれている。押せる。西へ押すと歩道に戻る（また上へ運ばれる）。
+//          平らな所に置けるのは1つだけ：2つ目が出てくると、先にあった鉄球は押されて格子へ転がる
 //   pipe   平らな所の格子（puzzle.grate）に押すと、下の管に落ちる。少しして、東の水たまりの上の管の口（puzzle.pipeMouth）から出てくる
 //   fall   落ちている（管の口から、歩道の下の端から）。水面に着いたら water
 //   plug   水門の穴（puzzle.drain）の上へ押した鉄球は、穴に沈んで栓になる（1つだけ。そのあとの鉄球は穴の上に浮くだけ）
@@ -35,6 +39,7 @@
 //   - いちばん上の板の上面は、壁の上の面の12px上。板の位置は壁の面から128px離れている（ジャンプで横に約160px飛べる）
 import { Sound } from '../systems/Sound.js';
 import { Moon } from './Moon.js';
+import { T } from '../systems/CircleMap.js';
 import { sparkle } from '../systems/Feel.js';
 
 const FLOAT_DY = 2; // 鉄球の中心は水面の何px下か
@@ -45,11 +50,12 @@ const BALL_GAP = 28; // 鉄球どうしの間（中心から中心）
 const DRIFT_V = 24; // 桟橋の下から西へ抜ける流れの速さ（px/秒）
 const GRAVITY = 963; // 土星の重力（落ちる鉄球）
 
-// 輪の破片の大きさ。small：歩道の上を転がる（跳び越える）、big：宙に浮いた大きな塊（下をくぐる。下の隙間は体より高い）
+// 輪の破片の大きさ（どちらも歩道の上を転がってくる）。small：鉄球に当たると砕ける。big：鉄球を押し戻す
 const DEBRIS = {
-  small: { w: 14, h: 10, lift: 0 },
-  big: { w: 30, h: 30, lift: 38 },
+  small: { w: 14, h: 10 },
+  big: { w: 26, h: 24 },
 };
+const REST_HOP = 64; // 休み場の上を、破片が跳び越えていく高さ（px）
 
 export class SaturnPuzzle {
   constructor(scene, { stage, toWorld, waters, layer, player, onHit, isPaused, objects, colliders }) {
@@ -74,8 +80,12 @@ export class SaturnPuzzle {
     this.pier = P.pier ? { west: xAt(P.pier.from), east: xAt(P.pier.to + 1), top: yAt(P.pier.topRow), topEast: xAt(P.pier.topTo + 1) } : null;
     this.netUp = false;
     if (this.pier) this.makeNet();
-    // 坂の歩道：下の端 (x0, y0) から上の端 (x1, y1) へのまっすぐな線で近似する（3列ごとに1行の段）
-    if (P.belt) this.belt = { x0: xAt(P.belt.from), y0: yAt(P.belt.fromRow), x1: xAt(P.belt.to + 1), y1: yAt(P.belt.toRow) };
+    // 坂の歩道：折れ線（下の端 → 休み場の下の端 → 休み場の上の端 → 上の端）。3列ごとに1行の段を、線で近似する
+    if (P.belt) {
+      const pts = P.belt.points.map(([c, r]) => [xAt(c), yAt(r)]);
+      this.belt = { pts, x0: pts[0][0], y0: pts[0][1], x1: pts[pts.length - 1][0], y1: pts[pts.length - 1][1], rest: { x0: xAt(P.belt.rest.from), x1: xAt(P.belt.rest.to + 1) }, ...P.belt };
+    }
+    this.beltSpeed = 0; // 今の歩道の速さ（鉄球が乗っていなければ 0）
     if (P.flat) this.flat = { x0: xAt(P.flat.from), x1: xAt(P.flat.to + 1), y: yAt(P.flat.row) };
     if (P.grate) this.grate = { x0: xAt(P.grate.from), x1: xAt(P.grate.to + 1) };
     if (P.pipeMouth) this.mouth = { x: xAt(P.pipeMouth.col), y: yAt(P.pipeMouth.row) };
@@ -303,11 +313,22 @@ export class SaturnPuzzle {
     return { sprite: s, mode: 'water', vx: 0, vy: 0, phase: i * 1.7, pushedAt: -9999 };
   }
 
-  // 歩道の上面の y（x の所。線で近似）
+  // 歩道の上面の y（x の所。折れ線で近似）
   beltY(x) {
-    const B = this.belt;
-    const k = Math.max(0, Math.min(1, (x - B.x0) / (B.x1 - B.x0)));
-    return B.y0 + (B.y1 - B.y0) * k;
+    const pts = this.belt.pts;
+    if (x <= pts[0][0]) return pts[0][1];
+    for (let i = 1; i < pts.length; i++) {
+      const [xa, ya] = pts[i - 1];
+      const [xb, yb] = pts[i];
+      if (x <= xb) return ya + ((yb - ya) * (x - xa)) / Math.max(1, xb - xa);
+    }
+    return pts[pts.length - 1][1];
+  }
+
+  // 休み場（坂の途中の平らな所）の上か
+  onRest(x) {
+    const r = this.belt.rest;
+    return x >= r.x0 && x <= r.x1;
   }
 
   // 西の水たまり（桟橋より西）にいるか
@@ -321,7 +342,9 @@ export class SaturnPuzzle {
     const pb = player.body;
     const dx = s.x - player.x;
     const side = Math.abs(dx) < 19 && Math.abs(pb.center.y - s.y) < 18 && pb.bottom > s.body.top + 3; // 上に乗っているときは押さない
-    const dir = Math.sign(pb.velocity.x - (player.conveyX ?? 0));
+    // 自分で歩いている向き（歩道に運ばれているだけのときは押していない。小さな速さの差は数えない）
+    const rel = pb.velocity.x - (player.conveyX ?? 0);
+    const dir = Math.abs(rel) > 40 ? Math.sign(rel) : 0;
     return side && dir && Math.sign(dx) === dir ? dir : 0;
   }
 
@@ -385,13 +408,15 @@ export class SaturnPuzzle {
   toBelt(b, x) {
     b.mode = 'belt';
     b.vx = 0;
+    b.back = 0;
+    b.boostUntil = 0;
     b.sprite.x = x;
     b.sprite.y = this.beltY(x) - R;
     Sound.play('land');
   }
 
-  // ---------- 歩道の上の鉄球：上へ運ばれる ----------
-  updateBeltBall(b, delta, paused) {
+  // ---------- 歩道の上の鉄球：上へ運ばれる（歩道は鉄球が乗っているあいだだけ動く） ----------
+  updateBeltBall(b, time, delta, player, paused) {
     const s = b.sprite;
     const B = this.belt;
     const dt = delta / 1000;
@@ -399,22 +424,57 @@ export class SaturnPuzzle {
       s.body.setVelocity(0, 0);
       return;
     }
-    // 破片に押し戻された分（back）は少しずつ戻る
-    const vx = this.ringSpeed + b.vx;
-    b.vx *= Math.pow(0.05, dt);
-    const slope = (B.y1 - B.y0) / (B.x1 - B.x0);
-    const ty = this.beltY(s.x) - R;
-    s.body.setVelocity(vx, vx * slope + (ty - s.y) * 12);
-    s.rotation += (vx / R) * dt;
-    if (s.x >= B.x1) {
-      // 上の端に着いた：平らな所に置かれる
-      b.mode = 'land';
-      b.vx = 0;
-      s.x = this.flat ? Math.max(s.x, this.flat.x0 + R) : s.x;
-    } else if (s.x < B.x0 - 2) {
-      // 破片に押し戻されて、下の端から落ちた：水へ
-      this.toFall(b, -40, 0);
+    // 後ろから押すと速く、離すとゆっくり
+    const push = this.pushDir(b, player);
+    if (push > 0) {
+      b.boostUntil = time + 150;
+      s.x = Math.max(s.x, player.x + 19);
     }
+    const boosted = time < b.boostUntil;
+    // 上の端に着いた：平らな所へ転がり出る。歩道はプレイヤーが降りるまで（破片なしで）動き続ける（coast）
+    if (s.x >= B.x1 - R && this.flat) {
+      this.toLand(b, this.flat.x0 + R);
+      this.coast = true;
+      // 流れている破片は、鉄球が上の端に着いたところで砕けて消える（あとは破片なしで登りきれる）
+      for (const d of this.debris) if (!d.done) this.breakDebris(d);
+      for (const wn of this.warns) wn.glint.destroy();
+      this.warns = [];
+      return;
+    }
+    const forward = boosted ? B.fast : B.slow;
+    // 大きい破片に押し戻された分（back）は少しずつ戻る
+    const vx = forward + b.back;
+    b.back *= Math.pow(0.05, dt);
+    b.speed = forward; // 歩道の速さ（プレイヤーも同じ速さで運ばれる）
+    const ty = this.beltY(s.x + vx * dt) - R;
+    s.body.setVelocity(vx, (ty - s.y) * 14);
+    s.rotation += (vx / R) * dt;
+    // 押していないときに押し戻されても、下の端で踏みとどまる（落ちるのは、押している最中にはじき飛ばされたときだけ）
+    if (s.x < B.x0 + 2 && vx < 0) {
+      s.x = B.x0 + 2;
+      b.back = 0;
+    }
+  }
+
+  // はじき飛ばされた鉄球：坂を転げ落ちて、水に戻る
+  updateRollBall(b, delta) {
+    const s = b.sprite;
+    const B = this.belt;
+    const dt = delta / 1000;
+    const vx = -260;
+    const ty = this.beltY(s.x + vx * dt) - R;
+    s.body.setVelocity(vx, (ty - s.y) * 14);
+    s.rotation += (vx / R) * dt;
+    if (s.x < B.x0 - 2) this.toFall(b, -60, -60);
+  }
+
+  // 平らな所に置く。平らな所に置けるのは1つだけ：先にあった鉄球は押されて格子のほうへ転がる
+  toLand(b, x) {
+    for (const o of this.balls) if (o !== b && o.mode === 'land') o.vx = 160;
+    b.mode = 'land';
+    b.vx = 0;
+    b.sprite.x = x;
+    Sound.play('land');
   }
 
   // ---------- 平らな所の鉄球：押せる。格子に押すと管へ ----------
@@ -432,7 +492,7 @@ export class SaturnPuzzle {
       b.vx = dir * PUSH_V;
       s.x = player.x + dir * 19;
     }
-    b.vx *= Math.pow(0.02, dt); // 地面の上はすぐ止まる
+    b.vx *= Math.pow(b.vx > PUSH_V ? 0.4 : 0.02, dt); // 地面の上はすぐ止まる（押し出されて転がるときは、格子まで転がる）
     if (Math.abs(b.vx) < 3) b.vx = 0;
     s.rotation += (b.vx / R) * dt;
     // 西へ押すと歩道に戻る（また上へ運ばれる）
@@ -503,13 +563,14 @@ export class SaturnPuzzle {
     const B = this.belt;
     const scene = this.scene;
     const dt = delta / 1000;
-    const near = player.x > B.x0 - 320 && player.x < B.x1 + 200;
-    if (!paused && near && time > this.nextDebris) {
+    // 歩道が動いているあいだだけ、上の端から破片が流れ落ちてくる
+    if (!paused && this.beltRiding && time > this.nextDebris) {
       this.nextDebris = time + C.interval[0] + Math.random() * (C.interval[1] - C.interval[0]);
       const kind = Math.random() < C.bigChance ? 'big' : 'small';
-      // 予告：流れてくる奥（歩道の上の端）に、先にきらめく光
+      // 予告：流れてくる奥（歩道の上の端）に、先にきらめく光。大きい破片は赤く大きくきらめく（押すのをやめる合図）
       const gx = B.x1 - 8;
-      const glint = scene.add.star(gx, this.beltY(gx) - 14 - DEBRIS[kind].lift, 4, 3, 9, 0xfff8d8, 0.95).setDepth(9);
+      const big = kind === 'big';
+      const glint = scene.add.star(gx, this.beltY(gx) - 16, 4, big ? 5 : 3, big ? 15 : 9, big ? 0xff8a50 : 0xfff8d8, 0.95).setDepth(9);
       scene.tweens.add({ targets: glint, scale: { from: 0.4, to: 1.4 }, angle: 90, alpha: { from: 1, to: 0.3 }, duration: 220, yoyo: true, repeat: Math.ceil(C.warn / 440) });
       this.objects.push(glint);
       this.warns.push({ at: time + C.warn, kind, glint });
@@ -527,15 +588,28 @@ export class SaturnPuzzle {
       if (paused) continue;
       d.x -= C.speed * dt;
       const sz = DEBRIS[d.kind];
-      const y = this.beltY(d.x) - sz.lift - sz.h / 2 + (d.kind === 'big' ? Math.sin(time / 300 + d.ph) * 3 : 0);
+      // 休み場の上は、ぴょんと跳び越えていく（休み場には破片が来ない）
+      const r = B.rest;
+      const hop = d.x > r.x0 - 8 && d.x < r.x1 + 8 ? Math.sin((Math.PI * (r.x1 + 8 - d.x)) / (r.x1 - r.x0 + 16)) * REST_HOP : 0;
+      const y = this.beltY(d.x) - sz.h / 2 - hop;
       d.g.setPosition(d.x, y);
-      d.g.rotation -= (d.kind === 'small' ? 6 : 1.2) * dt;
-      // 歩道の上の鉄球に当たった：小さい破片は砕ける。大きい破片は鉄球を少し押し戻して砕ける
+      d.g.rotation -= (d.kind === 'small' ? 6 : 3) * dt;
+      if (hop > 20) continue; // 跳んでいる間は、何にも当たらない
+      // 歩道の上の鉄球に当たった：小さい破片は砕ける。大きい破片は鉄球を押し戻す。
+      // 押している最中（速いとき）に大きい破片がぶつかると、はじき飛ばされて坂を転げ落ちる
       const shield = this.balls.find((b) => b.mode === 'belt' && Math.abs(b.sprite.x - d.x) < R + sz.w / 2 && y + sz.h / 2 > b.sprite.y - R && y - sz.h / 2 < b.sprite.y + R);
       if (shield) {
         if (d.kind === 'big') {
-          shield.vx = -C.bigPush;
-          scene.cameras.main.shake(120, 0.003);
+          scene.cameras.main.shake(160, 0.004);
+          if (this.scene.time.now < shield.boostUntil) {
+            shield.mode = 'roll';
+            Sound.play('thud');
+          } else {
+            shield.back = -C.bigPush;
+            // すぐ後ろにいるプレイヤーも一緒に押し戻される（鉄球の前に出てしまわないように）
+            const dxp = shield.sprite.x - player.x;
+            if (dxp > 0 && dxp < 48) player.knock?.(-C.bigPush * 1.2, -60, 260);
+          }
         }
         Sound.play('rockHit');
         this.breakDebris(d);
@@ -566,8 +640,8 @@ export class SaturnPuzzle {
       g.fillStyle(0xd8e8f4).fillPoints([{ x: -7, y: 2 }, { x: -3, y: -5 }, { x: 5, y: -4 }, { x: 7, y: 3 }, { x: 0, y: 5 }], true);
       g.fillStyle(0xffffff, 0.8).fillRect(-3, -3, 3, 2);
     } else {
-      g.fillStyle(0x8a8070).fillPoints([{ x: -15, y: 4 }, { x: -9, y: -14 }, { x: 6, y: -15 }, { x: 15, y: -2 }, { x: 10, y: 14 }, { x: -8, y: 13 }], true);
-      g.fillStyle(0xcfe4f0, 0.9).fillPoints([{ x: -6, y: -10 }, { x: 4, y: -11 }, { x: 8, y: -3 }, { x: -2, y: 0 }], true);
+      g.fillStyle(0x8a8070).fillPoints([{ x: -13, y: 4 }, { x: -8, y: -11 }, { x: 5, y: -12 }, { x: 13, y: -2 }, { x: 9, y: 12 }, { x: -7, y: 11 }], true);
+      g.fillStyle(0xcfe4f0, 0.9).fillPoints([{ x: -5, y: -8 }, { x: 4, y: -9 }, { x: 7, y: -2 }, { x: -2, y: 0 }], true);
     }
     this.objects.push(g);
     this.debris.push({ kind, g, x, ph: Math.random() * 6 });
@@ -606,8 +680,9 @@ export class SaturnPuzzle {
     const B = this.belt;
     const g = this.beltMarks;
     g.clear();
-    const off = ((time / 1000) * this.ringSpeed) % 32;
-    g.fillStyle(0xf4ecc8, 0.55);
+    this.beltOff = ((this.beltOff ?? 0) + this.beltSpeed * (this.lastDelta ?? 16) / 1000) % 32;
+    const off = this.beltOff;
+    g.fillStyle(0xf4ecc8, this.beltSpeed > 0 ? 0.7 : 0.25);
     for (let x = B.x0 + off; x < B.x1; x += 32) {
       const y = this.beltY(x);
       g.fillTriangle(x - 3, y - 5, x - 3, y - 1, x + 3, y - 3);
@@ -618,9 +693,13 @@ export class SaturnPuzzle {
     // はじめて桟橋の上に立った：網を引き上げて縄ばしごにする
     const pr = this.pier;
     if (pr && !this.netUp && !paused && player.body.blocked.down && Math.abs(player.body.bottom - pr.top) < 3 && player.x > pr.west && player.x < pr.topEast) this.raiseNet();
+    this.lastDelta = delta;
+    // 先に、歩道の上のプレイヤーの運ばれる速さを決める（鉄球を押しているかは、この速さとの差で見るので）
+    if (this.belt) this.updateBeltPlayer(time, player);
     for (const b of this.balls) {
       if (b.mode === 'water') this.updateWaterBall(b, time, delta, player, paused);
-      else if (b.mode === 'belt') this.updateBeltBall(b, delta, paused);
+      else if (b.mode === 'belt') this.updateBeltBall(b, time, delta, player, paused);
+      else if (b.mode === 'roll') this.updateRollBall(b, delta);
       else if (b.mode === 'land') this.updateLandBall(b, time, delta, player, paused);
       else if (b.mode === 'pipe') this.updatePipeBall(b, time);
       else if (b.mode === 'fall') this.updateFallBall(b, delta);
@@ -630,6 +709,32 @@ export class SaturnPuzzle {
     this.updateRise(time);
     if (this.wheel) this.updateWheel(time, delta, player);
     if (this.belt && this.debrisCfg) this.updateDebris(time, delta, player, paused);
+  }
+
+  // 歩道の上のプレイヤー：歩道が動いていれば鉄球と同じ速さで運ばれる。止まっていれば、坂の上では滑り落ちる
+  // （跳べない。休み場の上は平らなので滑らない）。だから鉄球がないと、歩いても跳んでも坂は登れない
+  updateBeltPlayer(time, player) {
+    const B = this.belt;
+    const riding = this.balls.filter((b) => b.mode === 'belt');
+    this.beltRiding = riding.length > 0;
+    this.beltSpeed = riding.length ? Math.max(...riding.map((b) => b.speed ?? B.slow)) : this.coast ? B.slow : 0;
+    const pb = player.body;
+    // coast：鉄球が上の端に着いたあと、プレイヤーが歩道から降りる（地面に立つ・水に入る）まで歩道を動かしておく
+    const offBelt = player.x < B.x0 || player.x > B.x1 || !!player.water;
+    if (this.coast && offBelt && (pb.blocked.down || player.water)) this.coast = false;
+    if (!pb.blocked.down || player.x < B.x0 || player.x > B.x1) return;
+    // 体の下の両はしを見る（段の角に立っていても、坂の上にいるとわかるように）
+    const onRing = [pb.left - 1, pb.center.x, pb.right + 1].some((x) => this.layer.getTileAtWorldXY(x, pb.bottom + 4)?.index === T.RING);
+    if (!onRing) {
+      if (this.coast && pb.blocked.down) this.coast = false; // 歩道でない地面（平らな所など）に立った
+      return;
+    }
+    // 鉄球より少しだけ遅く運ぶ（段を登るたびに少し前へ出るので、立っているだけで鉄球の前に出てしまわないように）
+    if (this.beltSpeed > 0) player.conveyX = Math.max(0, this.beltSpeed - 8);
+    else if (!this.onRest(player.x)) {
+      player.conveyX = -B.slip;
+      player.slipUntil = time + 160;
+    } else player.conveyX = 0;
   }
 
   splash(x, y) {

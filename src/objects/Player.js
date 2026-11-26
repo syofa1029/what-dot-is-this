@@ -254,7 +254,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.wasInWater = false;
     }
 
-    if (time - this.lastJumpPress < JUMP_BUFFER_MS && time - this.lastGrounded < COYOTE_MS) {
+    // slipUntil：土星の止まった坂の歩道で滑り落ちている間は跳べない
+    if (time - this.lastJumpPress < JUMP_BUFFER_MS && time - this.lastGrounded < COYOTE_MS && !(time < (this.slipUntil ?? 0))) {
       this.setVelocityY(JUMP_VELOCITY);
       Sound.play('jump');
       this.lastJumpPress = -9999;

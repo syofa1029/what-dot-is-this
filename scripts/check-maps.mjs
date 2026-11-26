@@ -75,6 +75,14 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
   }));
   const floatAt = (x) => waters.find((w) => x >= w.x0 && x < w.x1)?.float ?? null;
   const floating = (x, y) => floatAt(x) === y;
+  // 止まった坂の歩道（土星 stage.puzzle.belt）：坂の上に立つと滑り落ちる（跳べない・右へ歩けない）。休み場は滑らない。
+  // 鉄球がないと歩道は動かないので、ここは鉄球なしでは登れない（パズル2は checkLinks で書く）
+  const bp = STAGES[id]?.puzzle?.belt;
+  const slipCol = (c) => !!bp && c >= PAD + bp.points[0][0] && c < PAD + bp.points[bp.points.length - 1][0] && !(c >= PAD + bp.rest.from && c <= PAD + bp.rest.to);
+  const slipping = (x, y) => {
+    // 体の下の両はし（段の角に立っていても）
+    return [Math.floor((x - BODY_W / 2) / TILE), Math.floor((x + BODY_W / 2 - 0.01) / TILE)].some((c) => slipCol(c) && cm.terrainSurface[c] * TILE === y);
+  };
 
   // 天王星のように扉が円のてっぺんにある部屋：足がてっぺんの穴（内側の上端より上）に入ったら、エレベーターに戻れたことにする
   const topDoor = cm.topDoor;
@@ -153,11 +161,12 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
         if (p !== EXIT && !(deadBelowY !== null && p[1] > deadBelowY)) queue.push(p);
       }
     };
-    for (const dx of [-8, 8]) {
+    const slip = slipping(x, y);
+    for (const dx of slip ? [-8] : [-8, 8]) {
       const nx = x + dx;
       if (!hit(nx, y)) add(hit(nx, y + 1) || floating(nx, y) ? [nx, y] : sim(nx, y, false, 0, 0, 0));
     }
-    for (const p of plans) add(sim(x, y, true, ...p));
+    if (!slip) for (const p of plans) add(sim(x, y, true, ...p));
     // 動く足場・弾き飛ばしでつながる場所（stage.checkLinks）：from の範囲に立てたら to へ行ける
     for (const l of links) if (y === l.fy && x >= l.x0 && x < l.x1) add([l.tx, l.ty]);
     edges.set(keyOf(x, y), out);
