@@ -413,9 +413,11 @@ export class EscapeWheelScene extends Phaser.Scene {
       const back = this.sign > 0 ? v.minX : v.maxX;
       const dir = this.sign > 0 ? 1 : -1;
       const flick = 0.85 + 0.15 * Math.sin(time / 60);
+      // 見た目の強さは平方根で持ち上げる（遠くても、スタート時にはっきり赤い。木星のようにマグマが画面の外でも分かる）
+      const kv = Math.sqrt(k);
       for (let j = 0; j < 10; j++) {
         const x = back + dir * j * 14;
-        e.fillStyle(0xff2a08, k * flick * 0.5 * (1 - j / 10)).fillRect(dir > 0 ? x : x - 14, v.minY - 20, 14, v.maxY - v.minY + 40);
+        e.fillStyle(0xff2a08, kv * flick * 0.55 * (1 - j / 10)).fillRect(dir > 0 ? x : x - 14, v.minY - 20, 14, v.maxY - v.minY + 40);
       }
     }
     // 最初の1回だけ：進む向きの大きな矢印（コースに沿って描くので、逆回り・傾いた星でも前を指す）

@@ -404,9 +404,10 @@ export class FinaleChase {
     if (a.kind === 'slam') {
       const x0 = this.front;
       if (a.t < SLAM_WARN) {
-        // 予告：突き出す高さに、後ろから泡の筋が走る
+        // 予告：突き出す高さに、後ろから泡の筋が走る（触手が止まる岩のところで止まる。予告＝実際に届く範囲）
         const k = a.t / SLAM_WARN;
-        const len = SLAM_REACH * Math.min(1, k * 1.4);
+        const len = Math.min(SLAM_REACH * Math.min(1, k * 1.4), this.slamTip(a.y, 1) - x0);
+        if (len <= 2) return;
         g.fillStyle(0x9ad8ff, 0.12).fillRect(x0, a.y - SLAM_HALF, len, SLAM_HALF * 2);
         for (let i = 0; i < 40; i++) {
           const u = (i * 37) % 100 / 100;
