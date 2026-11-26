@@ -111,6 +111,11 @@ const SFX = {
     tone({ type: 'triangle', f0: 100, f1: 60, dur: 0.1, vol: 0.25, at: 0.33 });
   },
   // 攻撃を受けた（死なない被弾）：短く「ドッ」と低い音
+  // 心臓の鼓動（最終奥義の一息）：ドクン、ドクン
+  heartbeat: () => {
+    tone({ type: 'sine', f0: 70, f1: 40, dur: 0.18, vol: 0.4 });
+    tone({ type: 'sine', f0: 62, f1: 36, dur: 0.22, vol: 0.32, at: 0.2 });
+  },
   hurt: () => {
     tone({ f0: 320, f1: 110, dur: 0.16, vol: 0.13 });
     noise({ dur: 0.1, vol: 0.12, f0: 900, f1: 300 });

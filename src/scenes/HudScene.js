@@ -37,7 +37,7 @@ export class HudScene extends Phaser.Scene {
 
   update(time, delta) {
     const active = this.game.scene.getScenes(true).map((s) => s.scene.key);
-    const show = PLAY_SCENES.some((k) => active.includes(k));
+    const show = PLAY_SCENES.some((k) => active.includes(k)) && !this.registry.get('hudHidden'); // hudHidden：画面を写して割る演出の間は隠す
     this.c.setVisible(show);
     if (!show) return;
     const big = active.includes('PlanetStage') && !!this.registry.get('hudBig');

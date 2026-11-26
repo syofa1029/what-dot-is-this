@@ -361,7 +361,7 @@ export class BossMovie {
 }
 
 // ---------- 画面のスナップショットと破片 ----------
-function snapshot(game) {
+export function snapshot(game) {
   return new Promise((resolve) => {
     game.renderer.snapshot((img) => {
       if (img.complete) resolve(img);
@@ -371,7 +371,7 @@ function snapshot(game) {
 }
 
 // 玉のまわりを、角度と距離で区切った三角形に分ける。各破片は、その三角形だけを切り抜いた小さなテクスチャの画像
-function makeShards(scene, img, cx, cy) {
+export function makeShards(scene, img, cx, cy) {
   const K = 11;
   const radii = [0, 80, 200, 380, 650, 1100];
   const pt = (k, j) => {

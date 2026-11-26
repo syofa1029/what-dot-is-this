@@ -8,6 +8,7 @@ import * as A from '../objects/BossAttacks.js';
 import { Music } from '../systems/Music.js';
 import { hitStop, shockRing } from '../systems/Feel.js';
 import { Run } from '../systems/Run.js';
+import { UltCutIn } from '../objects/UltCutIn.js';
 
 // ボス戦（DESIGN.md「ボス戦」、boss-phases.md）。赤い部屋で、3つのフェーズのあとピンチ（大技）。
 // 登場ムービーで割れた画面の奥の「赤い炎の空間」がそのまま戦いの場になる。画面1枚ぶんで、カメラは動かない。
@@ -106,7 +107,6 @@ const LINE_T12 = '……まだ、見えているのか';
 const LINE_T23 = 'ならば、すべての点を見よ';
 const ULT_RAGE = 'おのれ……おのれ、おのれおのれ……！';
 const ULT_CHARGE = 'よかろう。ならば、この部屋ごと灼き尽くしてくれる';
-const ULT_NAME = '最終奥義――紅炎天墜';
 const ULT_ESCAPE = '逃がすものか……どこまでも追ってやる';
 const SKIP_HOLD_MS = 700;
 const SUBTITLE_CHAR_MS = 40; // ボスのセリフを1文字ずつ表示する間隔
@@ -771,9 +771,10 @@ export class BossScene extends Phaser.Scene {
   }
 
   // ---------- 最終奥義（ピンチ） ----------
-  // 1. 怒り（約2秒）→ 2. 力をためる（約3秒）→ 3. 技名（約2秒）→ 4. 溶岩：左右から巨大な波、天井からしずく。
-  //    中央のエレベーターが光って扉が開く → 5. 逃げ込むと「逃がすものか……」で扉が閉まり、逃走パートへ
-  // 1〜3 は一度見たら Enter 長押しで飛ばせる。ミスからのやり直しでは 1〜3 を飛ばして、すぐ溶岩から始める
+  // 1. 怒り（約2秒）→ 2. 力をためる（約3秒。揺れが少しずつ強くなる）→ 3. カットイン（約3秒）→ 4. 地鳴り（約2秒）→ 5. 一息（約1.5秒）
+  //   → 6. 溶岩：ドンと左右から巨大な波、天井からしずく。中央のエレベーターが光って扉が開く
+  //   → 逃げ込むと「逃がすものか……」で扉が閉まり、逃走パートへ（3〜5 は objects/UltCutIn.js）
+  // 1〜5 のあいだは動けない。一度見たら Enter 長押しで飛ばせる。やり直し（retry）では 1〜5 を地鳴りだけ（約2秒）にしてから溶岩へ
   async runPinch(gen, mode) {
     const p = this.player;
     this.setEyeLayout(5);
@@ -787,10 +788,15 @@ export class BossScene extends Phaser.Scene {
     this.elevGlow.fillAlpha = 0;
     this.setBossGlow(0);
     if (mode === 'retry') {
+      // やり直し：1〜5 を短く（地鳴りだけ、約2秒）してから溶岩へ
       this.cameras.main.fadeIn(200, 0, 0, 0);
       this.ultFinalState();
-      this.say(this.taunt()); // やり直し：あおり（流れは止めない）
-      if (!(await this.w(gen, 250))) return;
+      this.say(this.taunt()); // あおり（流れは止めない）
+      const cut = new UltCutIn(this, gen);
+      this.ultObjs.push(cut);
+      const ok = await cut.rumble();
+      this.ultCleanup();
+      if (!ok) return;
     } else {
       if (mode === 'resume') this.cameras.main.fadeIn(400, 0, 0, 0);
       const seen = (GameState.data.bossTalkSeen ?? []).includes('ultimate');
@@ -802,8 +808,10 @@ export class BossScene extends Phaser.Scene {
       if (!seen) GameState.set({ bossTalkSeen: [...(GameState.data.bossTalkSeen ?? []), 'ultimate'] });
       this.ultFinalState();
     }
-    // 4. 溶岩
-    // 効果音：地鳴り、溶岩が押し寄せる音（溶岩のうなりは、溶岩の危険物が消えるまで鳴り続ける）
+    // 6. 溶岩：ドンと大きな音とともに、左右から溶岩の波
+    // 効果音：ドン、地鳴り、溶岩が押し寄せる音（溶岩のうなりは、溶岩の危険物が消えるまで鳴り続ける）
+    Sound.play('lavaSlam');
+    this.cameras.main.shake(400, 0.014);
     Sound.play('quake', { dur: 1.5 });
     A.lavaWaves(this, PINCH_LAVA_SECONDS);
     this.startDrips(gen);
@@ -873,35 +881,44 @@ export class BossScene extends Phaser.Scene {
     const glow = { k: 0 };
     this.tweens.add({ targets: glow, k: 1, duration: 3000, ease: 'Sine.easeIn', onUpdate: () => this.setBossGlow(glow.k) });
     this.ultObjs.push({ destroy: () => this.tweens.killTweensOf(glow) });
+    // 吸い込みに合わせて、画面の揺れが少しずつ強くなる
+    const t0 = this.time.now;
+    const rumble = this.time.addEvent({
+      delay: 120,
+      loop: true,
+      callback: () => cam.shake(130, 0.0006 + 0.007 * Math.min(1, (this.time.now - t0) / 3000) ** 1.5),
+    });
+    this.ultObjs.push({ destroy: () => rumble.remove() });
     if (!(await sw(500))) return false;
     if (this.ultSkip) return this.ultSkipped(gen);
     this.showSubtitle(ULT_CHARGE, { hold: true });
     if (!(await sw(2500))) return false;
     if (this.ultSkip) return this.ultSkipped(gen);
 
-    // 3. 技名：一瞬すべてが止まり、画面が真っ白に光る。黒い帯が横切り、その上に白い大きな文字が少し斜めに勢いよく入ってきて止まる。
-    //    帯と文字は割れるように消える
+    rumble.remove();
+
+    // 3〜5. カットイン → 地鳴り → 一息（objects/UltCutIn.js）
     this.hideSubtitle();
     if (!(await sw(250))) return false; // 一瞬止まる（無音）
     if (this.ultSkip) return this.ultSkipped(gen);
-    // 効果音：「キィン」と白く光る → 技名「ドンッ」
-    Sound.play('kiin');
-    Sound.play('titleDon');
-    cam.flash(600, 255, 255, 255);
+    // 暗闇はここで晴れる
+    cam.flash(300, 255, 255, 255);
     this.darkAlpha = 0;
     this.darkRT.setVisible(false);
     this.setBossGlow(1);
-    const banner = this.makeTitleBanner();
-    Music.play('ultimate'); // 技名で最高潮の曲が始まる
-    this.ultObjs.push(banner);
-    await banner.enter();
-    if (gen !== this.gen) return false;
-    cam.shake(250, 0.012);
-    if (!(await sw(1100))) return false;
-    if (this.ultSkip) return this.ultSkipped(gen);
-    // 効果音：「バリン」
-    Sound.play('shatter');
-    await banner.shatter();
+    const cut = new UltCutIn(this, gen);
+    this.ultObjs.push(cut);
+    // 割れて色が戻ったら、溶岩の前の見た目へ（明るく、本体は内側から赤く灼けたまま）
+    this.onCutInShattered = () => {
+      this.applyLook('pinchLit');
+      for (const e of this.bodyEyes) e.state = 'rage';
+      this.setBossGlow(0.62);
+    };
+    for (const step of [() => cut.cutIn(), () => cut.rumble(), () => cut.breath()]) {
+      const ok = await step();
+      if (this.ultSkip) return this.ultSkipped(gen);
+      if (!ok || gen !== this.gen) return false;
+    }
     this.ultCleanup();
     return gen === this.gen;
   }
@@ -946,59 +963,6 @@ export class BossScene extends Phaser.Scene {
     const inner = at(Math.min(1, k + 0.25)); // 内側ほど先に明るくなる
     for (const [x, y, r] of this.boss.blobs) g.fillStyle(outer, 1).fillCircle(x, y, r);
     for (const [x, y, r] of this.boss.blobs) g.fillStyle(inner, 1).fillCircle(x * 0.55, -10 + (y + 10) * 0.55, r * 0.55);
-  }
-
-  // 技名の帯：黒い帯が画面を横切り、白い大きな文字が斜めに入ってきて止まる。割れるときは、帯の中心線で上下に分かれて消える
-  makeTitleBanner() {
-    const y = 250;
-    const BAND_H = 112;
-    // 帯は上半分・下半分の2枚の長方形。文字は同じものを2つ作り、上半分・下半分だけを切り抜いて重ねる
-    // （割れるときは、帯の中心線で上下に分かれて消える）
-    const halves = [true, false].map((top) => {
-      const cont = this.add.container(0, 0).setDepth(70);
-      const band = this.add
-        .rectangle(0, top ? y - BAND_H / 2 : y, W, BAND_H / 2, 0x000000, 0.92)
-        .setOrigin(0, 0)
-        .setScale(0, 1);
-      const edge = this.add
-        .rectangle(0, top ? y - BAND_H / 2 : y + BAND_H / 2, W, 3, 0xff3010)
-        .setOrigin(0, 0.5)
-        .setScale(0, 1);
-      const text = this.add
-        .text(W + 400, y, ULT_NAME, { fontFamily: FONT, fontSize: '60px', color: '#ffffff', stroke: '#000000', strokeThickness: 4 })
-        .setOrigin(0.5)
-        .setAngle(-16);
-      const hw = text.width;
-      const hh = text.height;
-      if (top) text.setCrop(0, 0, hw, hh / 2);
-      else text.setCrop(0, hh / 2, hw, hh / 2);
-      cont.add([band, edge, text]);
-      return { cont, bars: [band, edge], text, top };
-    });
-    const bars = halves.flatMap((h) => h.bars);
-    const texts = halves.map((h) => h.text);
-    return {
-      enter: () =>
-        Promise.all([
-          this.tweenP({ targets: bars, scaleX: 1, duration: 160, ease: 'Quad.easeOut' }),
-          this.tweenP({ targets: texts, x: W / 2, angle: -6, duration: 300, delay: 90, ease: 'Back.easeOut' }),
-        ]),
-      shatter: () => {
-        const crack = this.add.rectangle(0, y, W, 3, 0xffffff).setOrigin(0, 0.5).setDepth(71);
-        this.tweens.add({ targets: crack, alpha: 0, duration: 300, onComplete: () => crack.destroy() });
-        return Promise.all(
-          halves.map((h) =>
-            this.tweenP({ targets: h.cont, y: h.top ? -70 : 70, x: h.top ? -40 : 40, alpha: 0, duration: 450, ease: 'Quad.easeIn' }),
-          ),
-        );
-      },
-      destroy: () => {
-        for (const h of halves) {
-          this.tweens.killTweensOf([h.cont, ...h.bars, h.text]);
-          h.cont.destroy();
-        }
-      },
-    };
   }
 
   // 天井から落ちる溶岩のしずく（半分はプレイヤーのあたりを狙う）
