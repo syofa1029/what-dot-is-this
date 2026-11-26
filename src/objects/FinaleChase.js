@@ -10,6 +10,8 @@ import { Sound } from '../systems/Sound.js';
 //                         通り道の泡・空気だまりは、はじけて消える（空気だまりは元に戻らない）。岩で止まる
 //     光線（横向き）      目がプレイヤーの高さへ動き、照準線 → 赤い点滅 → 発射。泡・空気だまりに当たると、
 //                         中心からのずれに応じて上か下へ20〜40°曲がる（照準線も曲がって見える）。岩で止まる
+//   最初の炎   部屋に入って最初の1回だけ、ボスが炎を吐く。水の中なのでジュッと消えて湯気になる（当たらない）。
+//              「……炎が……届かぬ……！」（onFireOut）。そのあと叩きつけと光線を撃ちまくる
 //   泡         水の中に大小の泡が浮かび、ゆっくり上へのぼる。下から新しく湧く。プレイヤーが触れても何も起きない
 export const CHASE_SPEED = 55; // ボスの先端の速さ（px/秒。泳ぐ速さ（約130）の半分より少し速いくらい）
 export const CHASE_LEAD = 3.5; // スタートとやり直しのとき、プレイヤーの何秒ぶん後ろにいるか
@@ -17,6 +19,10 @@ const RESTART_MS = 800; // やり直したあと、ボスが動き出すまで
 const FIRST_ATTACK_MS = 2600; // 部屋に入ってから、最初の攻撃まで
 const GAP_MS = 1700; // 攻撃が終わってから、次の攻撃まで
 const PATTERN = ['slam', 'beam', 'slam', 'slam', 'beam'];
+const FIRE_CHARGE = 0.55; // 口が赤く光る
+const FIRE_OUT = 0.5; // 炎が前へ伸びる
+const FIRE_FIZZLE = 0.9; // ジュッと消えて湯気になる
+const FIRE_FIRST_MS = 2600; // 部屋に入ってから、炎を吐くまで（「逃げ場などない」が消えてから）
 
 const SLAM_WARN = 0.6; // 泡の筋が走る（予告）
 const SLAM_OUT = 0.16; // 触手が突き出す
@@ -36,7 +42,9 @@ const BUBBLES = 26; // 画面のまわりに浮かべておく泡の数
 
 export class FinaleChase {
   // water：水の円 { cx, cy, r }。layer：岩のタイル。pockets：空気だまり（RoomFeatures の airPockets。はじけたら popped）
-  constructor(scene, { water, layer, pockets }) {
+  constructor(scene, { water, layer, pockets, onFireOut }) {
+    this.onFireOut = onFireOut;
+    this.fireDone = false;
     this.scene = scene;
     this.water = water;
     this.layer = layer;
@@ -60,7 +68,7 @@ export class FinaleChase {
     this.on = true;
     this.front = px - CHASE_SPEED * CHASE_LEAD;
     this.moveAt = time;
-    this.nextAttack = time + FIRST_ATTACK_MS;
+    this.nextAttack = time + (this.fireDone ? FIRST_ATTACK_MS : FIRE_FIRST_MS);
     this.scene.tweens.add({ targets: this, alpha: 1, duration: 900 });
   }
 
@@ -206,6 +214,13 @@ export class FinaleChase {
 
   // ---------- 攻撃 ----------
   beginAttack(pc) {
+    // 最初の1回だけ：炎を吐く（水で消える）
+    if (!this.fireDone) {
+      this.fireDone = true;
+      this.attack = { kind: 'fire', t: 0, y: Phaser.Math.Clamp(pc.y, this.bodyY - 60, this.bodyY + 60) };
+      Sound.play('inhale', { dur: 0.6 });
+      return;
+    }
     const kind = PATTERN[this.patternI % PATTERN.length];
     this.patternI += 1;
     // 撃つ高さ：今のプレイヤーの高さ（水の中に収める）
@@ -280,6 +295,18 @@ export class FinaleChase {
     const a = this.attack;
     a.t += dt;
     const r = player.body;
+    if (a.kind === 'fire') {
+      const t1 = FIRE_CHARGE;
+      const t2 = t1 + FIRE_OUT;
+      if (a.t >= t1 && a.t - dt < t1) Sound.play('flameUp');
+      if (a.t >= t2 && a.t - dt < t2) {
+        Sound.play('sizzle');
+        Sound.play('sizzle');
+        this.onFireOut?.();
+      }
+      if (a.t >= t2 + FIRE_FIZZLE) return this.done(false);
+      return false; // 水の中なので、炎は届かない
+    }
     if (a.kind === 'slam') {
       const tOut = a.t - SLAM_WARN;
       if (tOut >= 0 && tOut - dt < 0) {
@@ -401,6 +428,38 @@ export class FinaleChase {
     const g = this.fxG;
     g.clear();
     const a = this.attack;
+    if (a.kind === 'fire') {
+      const x0 = this.front - 40;
+      const t1 = FIRE_CHARGE;
+      const t2 = t1 + FIRE_OUT;
+      if (a.t < t1) {
+        // 口が赤く光る
+        const k = a.t / t1;
+        g.fillStyle(0xff5010, 0.3 + 0.4 * k).fillCircle(x0 + 30, a.y, 14 + 14 * k);
+        g.fillStyle(0xffd060, 0.6 * k).fillCircle(x0 + 30, a.y, 8 + 6 * k);
+        return;
+      }
+      if (a.t < t2) {
+        // 炎が前へ伸びる（水の中で、だんだん細く弱くなる）
+        const k = (a.t - t1) / FIRE_OUT;
+        const len = 40 + 110 * k; // 水の中なので、遠くまでは届かない
+        for (let i = 0; i < 14; i++) {
+          const u = i / 13;
+          const x = x0 + 30 + u * len;
+          const r = (22 - 14 * u) * (1 - 0.4 * k) + 3 * Math.sin(time / 40 + i);
+          g.fillStyle(i % 2 ? 0xff9a20 : 0xff4a10, 0.85 * (1 - u * 0.5)).fillCircle(x, a.y + Math.sin(time / 60 + i) * 4, r);
+        }
+        return;
+      }
+      // ジュッと消えて、湯気（白い泡）が上へ
+      const k = (a.t - t2) / FIRE_FIZZLE;
+      for (let i = 0; i < 18; i++) {
+        const x = x0 + 40 + ((i * 53) % 240);
+        const y = a.y - k * (40 + (i % 5) * 14) + Math.sin(time / 90 + i) * 4;
+        g.fillStyle(0xe8f4ff, 0.6 * (1 - k)).fillCircle(x, y, 6 + k * 10 + (i % 3) * 2);
+      }
+      return;
+    }
     if (a.kind === 'slam') {
       const x0 = this.front;
       if (a.t < SLAM_WARN) {

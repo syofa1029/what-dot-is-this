@@ -271,7 +271,9 @@ export class PlanetStageScene extends Phaser.Scene {
     const objs = [];
     this.addOuterGlow(objs);
     const f = room.features;
-    room.chase = new FinaleChase(this, { water: f.swim, layer: room.layer, pockets: f.airPockets });
+    // 最初の1回だけ炎を吐き、水でジュッと消える →「……炎が……届かぬ……！」
+    const onFireOut = () => this.game.events.emit('boss-say', '……炎が……届かぬ……！', { shake: true });
+    room.chase = new FinaleChase(this, { water: f.swim, layer: room.layer, pockets: f.airPockets, onFireOut });
     objs.push(room.chase);
     room.escapeObjs = objs;
   }
@@ -285,6 +287,8 @@ export class PlanetStageScene extends Phaser.Scene {
     room.chase.stop();
     Run.stopTimer(); // チャレンジのタイムはここまで（ここからはエンディングのムービー）
     Music.stop(1.5);
+    // 星珠を紋章にはめ始めた：ボスの声
+    this.game.events.emit('boss-say', 'やめろ……それを、はめるな……！', { shake: true, hold: 2200 });
     for (let i = 0; i < 7; i++) {
       const orb = makeStarOrb(this, STAR_SYMBOLS[ESCAPE_ORDER[i]], { r: 5, depth: 12 });
       orb.setPosition(p.x, p.y - 20);
@@ -326,6 +330,9 @@ export class PlanetStageScene extends Phaser.Scene {
     const anim = this.time.addEvent({ delay: 16, loop: true, callback: () => dragon.draw(this.time.now) });
     this.tweens.add({ targets: light, alpha: 0.25, duration: 1500 });
     await new Promise((r) => this.tweens.add({ targets: dragon.g, y: 230, duration: 2200, ease: 'Cubic.easeOut', onComplete: r }));
+    // 海竜が現れた：見られずに生まれた存在なので、ボスには見えない
+    this.game.events.emit('boss-say', '……見えない……あれは、何だ……', { weak: true, hold: 1400 });
+    await this.wait(2200);
     this.tweens.addCounter({ from: 0, to: 1, duration: 600, onUpdate: (tw) => (dragon.glow = tw.getValue()) });
     dragon.mouth = 1;
     Sound.play('roar');
