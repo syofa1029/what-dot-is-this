@@ -87,11 +87,15 @@ export class EscapeWheelScene extends Phaser.Scene {
     };
 
     this.cameras.main.setBackgroundColor('#000000');
+    this.FLOOR = FLOOR;
+    this.viewS = START_S;
+    this.magma = 0;
     this.features = new WheelFeatures(this, id, cfg);
     this.buildPhysics();
 
     // 描く物：トンネル（毎フレーム描き直す）、プレイヤー、星珠、手前の絵、マグマの赤い光
     this.g = this.add.graphics().setDepth(0);
+    this.mid = this.add.graphics().setDepth(10);
     this.front = this.add.graphics().setDepth(30);
     this.edge = this.add.graphics().setDepth(40);
     this.pv = this.add.image(0, 0, 'player').setOrigin(0.5, 1).setDepth(20);
@@ -125,8 +129,9 @@ export class EscapeWheelScene extends Phaser.Scene {
       this.solids.add(z);
       return z;
     };
-    // 床（穴のところはあける）。出口の穴にはふた
-    const holes = [...this.features.holes, this.exitHole].sort((a, b) => a.s - b.s);
+    // 床（穴と水たまりのところはあける）。出口の穴にはふた。水たまりには底
+    const holes = [...this.features.holes, ...this.features.pools, this.exitHole].sort((a, b) => a.s - b.s);
+    for (const pl of this.features.pools) box(pl.s, pl.w, -pl.depth - 80, -pl.depth);
     this.allHoles = holes;
     let x = -64;
     for (const h of holes) {
@@ -153,6 +158,7 @@ export class EscapeWheelScene extends Phaser.Scene {
       i += gap + w;
     }
     for (let i = 0; i < SHAFT_W / T; i++) this.crackAt[i] = 2; // 入り口の縦穴
+    for (const [a, b] of this.features.cracks) for (let i = Math.round(a / T); i < Math.round(b / T); i++) this.crackAt[((i % n) + n) % n] = 1;
 
     const p = new Player(this, START_S, FLOOR - this.H + 30, this.planet.gravity);
     this.player = p;
@@ -167,6 +173,7 @@ export class EscapeWheelScene extends Phaser.Scene {
     };
     if (this.cfg.tailwind) p.tailwind = { dir: 1, ...this.cfg.tailwind };
     this.physics.add.collider(p, this.solids);
+    if (this.features.mirrorWall) this.physics.add.collider(p, this.features.mirrorWall);
   }
 
   // ---------- 曲げて描く ----------
@@ -236,6 +243,12 @@ export class EscapeWheelScene extends Phaser.Scene {
 
   // 小さな四角（タイル・障害物）。四隅を曲げて描く
   quad(g, s0, s1, h0, h1, color, alpha = 1) {
+    // 長い物（輪の歩道など）は、細かく分けて曲げる
+    if (s1 - s0 > 48) {
+      const n = Math.ceil((s1 - s0) / 32);
+      for (let k = 0; k < n; k++) this.quad(g, s0 + ((s1 - s0) * k) / n, s0 + ((s1 - s0) * (k + 1)) / n + 0.5, h0, h1, color, alpha);
+      return;
+    }
     const a = this.toScreen(s0, h0);
     const b = this.toScreen(s1, h0);
     const c = this.toScreen(s1, h1);
@@ -279,6 +292,7 @@ export class EscapeWheelScene extends Phaser.Scene {
     this.sector(g, this.viewS - Math.PI * this.R, this.viewS + Math.PI * this.R, 0, H, colors.tunnel);
     // 部屋の中（天井の奥）は溶岩で満たされ、オレンジに光る
     g.fillStyle(mix(LAVA, LAVA_HI, 0.3 + 0.3 * pulse), 1).fillCircle(this.CX, this.CY, Math.max(0, this.R - H));
+    this.features.drawInterior(g, time);
 
     const i0 = Math.floor((this.viewS - this.win * this.R) / T) - 1;
     const i1 = Math.ceil((this.viewS + this.win * this.R) / T) + 1;
@@ -378,6 +392,8 @@ export class EscapeWheelScene extends Phaser.Scene {
     if (p.isTinted) this.pv.setTint(p.tintTopLeft);
     else this.pv.clearTint();
 
+    this.mid.clear();
+    this.features.drawMid(this.mid, time);
     this.front.clear();
     this.features.drawFront(this.front, time);
 
@@ -458,7 +474,8 @@ export class EscapeWheelScene extends Phaser.Scene {
       if (!this.orbTaken && Math.abs(p.x - this.orbS) < 18 && Math.abs(FLOOR - p.body.center.y - ORB_HEIGHT) < 30) this.takeOrb();
 
       // 床の穴に落ちた：出口の穴なら外へ、溶岩の穴ならミス
-      if (p.y > FLOOR + 30) {
+      const inPool = this.features.pools.some((pl) => p.x > pl.s && p.x < pl.s + pl.w);
+      if (p.y > FLOOR + 30 && !inPool) {
         const ex = this.exitHole;
         if (this.orbTaken && p.x > ex.s && p.x < ex.s + ex.w) this.exit();
         else if (this.invincible()) {
