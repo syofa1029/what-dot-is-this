@@ -115,7 +115,7 @@ export class TiltedRoom {
         f.warn.destroy();
         f.sprite = scene.add.image(f.x, cam.worldView.top - ICE_H, 'ice-block').setDepth(9);
         this.objects.push(f.sprite);
-        Sound.play('sizzle');
+        Sound.play('iceFall');
         continue;
       }
       if (paused) continue;

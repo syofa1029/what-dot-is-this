@@ -154,9 +154,10 @@ const SFX = {
     noise({ dur: d, vol: 0.28, f0: 160, f1: 90 });
     tone({ type: 'triangle', f0: 48, f1: 38, dur: d, vol: 0.22, vib: { rate: 9, depth: 4 } });
   },
+  // 雷：嵐の部屋では1.5〜2.6秒おきに鳴るので、高い「バリッ」を抑えて、低く鈍い「ドン」に寄せる
   thunder: () => {
-    noise({ dur: 0.9, vol: 0.3, f0: 2500, f1: 120 });
-    tone({ type: 'triangle', f0: 70, f1: 35, dur: 0.8, vol: 0.25 });
+    noise({ dur: 0.9, vol: 0.2, f0: 1400, f1: 100 });
+    tone({ type: 'triangle', f0: 70, f1: 35, dur: 0.8, vol: 0.22 });
   },
   launch: () => noise({ dur: 0.4, vol: 0.18, filter: 'bandpass', f0: 300, f1: 2400, q: 1.5 }),
 
@@ -169,16 +170,17 @@ const SFX = {
     noise({ dur: 0.18, vol: 0.18, f0: 1400, f1: 300 });
     tone({ type: 'triangle', f0: 220, f1: 120, dur: 0.12, vol: 0.15 });
   },
-  sizzle: () => noise({ dur: 0.16, vol: 0.08, filter: 'highpass', f0: 3000 }),
+  // ジュッ（何度も続けて鳴るので、高い成分を抑えて小さめに）
+  sizzle: () => noise({ dur: 0.16, vol: 0.05, filter: 'bandpass', f0: 1800, q: 0.9 }),
   crawl: () => [0, 0.2, 0.4].forEach((at) => noise({ dur: 0.18, vol: 0.12, f0: 320, at })),
   charge: () => tone({ type: 'triangle', f0: 700, f1: 1700, dur: 0.95, vol: 0.06, attack: 0.3 }),
   beam: () => {
     tone({ f0: 1400, dur: 0.36, vol: 0.07, vib: { rate: 40, depth: 60 } });
-    noise({ dur: 0.36, vol: 0.06, filter: 'highpass', f0: 2500 });
+    noise({ dur: 0.36, vol: 0.05, filter: 'bandpass', f0: 1600, q: 1 });
   },
   sweepBurn: (o = {}) => {
     const d = o.dur ?? 2.2;
-    noise({ dur: d, vol: 0.06, filter: 'bandpass', f0: 2600, q: 3 });
+    noise({ dur: d, vol: 0.045, filter: 'bandpass', f0: 1300, q: 1.5 });
     tone({ type: 'sawtooth', f0: 90, dur: d, vol: 0.04, vib: { rate: 30, depth: 20 } });
   },
   zap: () => tone({ f0: 1700, f1: 1500, dur: 0.22, vol: 0.08 }),
@@ -193,7 +195,10 @@ const SFX = {
     noise({ dur: 1.1, vol: 0.32, f0: 400, f1: 80 });
     tone({ type: 'triangle', f0: 90, f1: 30, dur: 0.9, vol: 0.35 });
   },
-  rain: () => noise({ dur: 1.2, vol: 0.08, filter: 'highpass', f0: 1600 }),
+  // フレアの雨の予告：こもった雨音
+  rain: () => noise({ dur: 1.2, vol: 0.05, filter: 'lowpass', f0: 1000, attack: 0.3 }),
+  // 天王星：落ちてくる氷塊（ひゅう、と低く）
+  iceFall: () => noise({ dur: 0.45, vol: 0.06, filter: 'bandpass', f0: 900, f1: 380, q: 1.2 }),
   drip: () => tone({ type: 'triangle', f0: 950, f1: 600, dur: 0.07, vol: 0.1 }),
 
   // ボス戦前のムービー
@@ -202,7 +207,7 @@ const SFX = {
   compress: (o = {}) => {
     const d = o.dur ?? 2;
     tone({ f0: 110, f1: 1760, dur: d, vol: 0.06, attack: 0.4 });
-    tone({ type: 'sine', f0: 2800, dur: 0.9, vol: 0.16, at: d });
+    tone({ type: 'sine', f0: 1760, dur: 0.9, vol: 0.09, at: d });
   },
   squelch: () => {
     noise({ dur: 0.32, vol: 0.14, f0: 600, f1: 180 });
@@ -350,19 +355,24 @@ const LOOPS = {
     g.gain.exponentialRampToValueAtTime(0.25, now() + 1.5);
     return { gain: g, nodes: [src, o] };
   },
-  // 木星の豪雨（ざあざあ鳴り続ける）
+  // 木星の豪雨（ざあざあ鳴り続ける）。高い「シャー」を削って（低い方だけ通す）、低めのこもった雨音にする。
+  // 音量は控えめ（前の半分）で、1秒かけて大きくなる
   rainLoop: () => {
     const src = ctx.createBufferSource();
     src.buffer = noiseBuf;
     src.loop = true;
-    const f = ctx.createBiquadFilter();
-    f.type = 'highpass';
-    f.frequency.value = 1400;
+    const lo = ctx.createBiquadFilter();
+    lo.type = 'lowpass';
+    lo.frequency.value = 850;
+    lo.Q.value = 0.5;
+    const hi = ctx.createBiquadFilter();
+    hi.type = 'highpass';
+    hi.frequency.value = 120; // 低すぎるうなりも少し削る
     const g = ctx.createGain();
-    g.gain.value = 0.0001;
-    src.connect(f).connect(g).connect(sfxBus);
+    g.gain.setValueAtTime(0, now());
+    src.connect(lo).connect(hi).connect(g).connect(sfxBus);
     src.start();
-    g.gain.exponentialRampToValueAtTime(0.14, now() + 0.8);
+    g.gain.linearRampToValueAtTime(0.07, now() + 1.0);
     return { gain: g, nodes: [src] };
   },
   // 逃走パートのマグマの低いうなり。音量は setLevel(0〜1) で変える（マグマが近いほど大きい）
