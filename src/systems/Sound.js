@@ -287,6 +287,18 @@ const SFX = {
     tone({ type: 'square', f0: 62, dur: 0.42, vol: 0.12, attack: 0.02, vib: { rate: 30, depth: 6 } });
     noise({ dur: 0.42, vol: 0.05, filter: 'lowpass', f0: 180 });
   },
+  // 朝の鳥のさえずり（ちゅんちゅん）
+  birds: () => {
+    const base = 2600 + Math.random() * 500;
+    [0, 0.11, 0.42, 0.52].forEach((at, i) => tone({ type: 'sine', f0: base + (i % 2) * 300, f1: base + 700, dur: 0.07, vol: 0.05, at }));
+  },
+  // 布団のこすれる音（ごそごそ）
+  rustle: (o = {}) => noise({ dur: o.dur ?? 0.5, vol: 0.09, filter: 'bandpass', f0: 1800, f1: 900, q: 0.8, swell: true }),
+  // 床に転がり落ちる「ドサッ」
+  thud: () => {
+    tone({ type: 'triangle', f0: 120, f1: 50, dur: 0.25, vol: 0.2 });
+    noise({ dur: 0.2, vol: 0.14, f0: 500, f1: 150 });
+  },
 };
 
 // ---------- 鳴り続ける音 ----------
