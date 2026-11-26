@@ -41,7 +41,7 @@ function checkPlanet(id) {
 // プレイヤーの動きをシミュレーションして、行ける場所と、そこから goal へ行けるかを調べる
 //   windDir：追い風の向き（0 なら風なし）。from：'door'（扉の前）か 'pedestal'（台座の上）
 //   goal：'door'（扉の前）か 'orbOrDoor'（玉に届く所か扉の前）
-function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [] }) {
+function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [], useItems = true }) {
   const { data, cols, rows, floorRow, pedestal } = cm;
   const tw = STAGES[id]?.tailwind;
   const solidCell = (c, r) => r < 0 || r >= rows || c < 0 || c >= cols || data[r][c] >= 0;
@@ -103,7 +103,7 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
         ? sim(((topDoor.col0 + topDoor.col1 + 1) / 2) * TILE, topDoor.interiorTop * TILE, false, 0, 0, 0)
         : [2 * TILE + TILE / 2, floorRow * TILE];
   // 月などで運ばれて行く場所（アイテムの位置）からも出発させて、そこから戻れるかも調べる
-  const itemSpots = (STAGES[id]?.items ?? [])
+  const itemSpots = (useItems ? (STAGES[id]?.items ?? []) : [])
     .map((it) => sim((PAD + it.col) * TILE, (PAD + it.row) * TILE + 6, false, 0, 0, 0))
     .filter(Boolean);
   const links = (STAGES[id]?.checkLinks ?? []).filter((l) => l.windDir === undefined || l.windDir === windDir).map((l) => ({
@@ -150,7 +150,7 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
   const nearOrb = (x, y) => x > pedL - 24 && x < pedR + 24 && y <= pedTopY + 2 * TILE;
   for (const [k, [x, y]] of nodes) {
     const atDoor = topDoor ? k === 'EXIT' : y === floorRow * TILE && x < (cm.ledgeEnd - 1) * TILE;
-    if (atDoor || (goal === 'orbOrDoor' && nearOrb(x, y))) {
+    if (atDoor || (goal === 'orbOrDoor' && nearOrb(x, y)) || (goal === 'fn' && goalFn(x, y))) {
       canReturn.add(k);
       q2.push(k);
     }
@@ -225,6 +225,13 @@ function checkSwim(id, cm) {
 }
 
 // 逃走パート：ひびの岩を消し、崩れた岩の階段を足したマップで、扉の前から棚の左端（穴）まで行けるか
+// 逃走パートの部屋で、溶岩が満ちきったときの高さ（グリッドの行）。PlanetStageScene の setupEscapeRoom と同じ
+//   ふつう：扉の前の床のすぐ下。縦の部屋（天王星）：stage.escapeLava.maxRow
+function escapeLavaRow(cm, stage) {
+  if (cm.topDoor) return PAD + (stage.escapeLava?.maxRow ?? 40);
+  return cm.floorRow + 10 / TILE;
+}
+
 function checkEscapeClimb(id) {
   const planet = PLANETS[id];
   const stage = STAGES[id];
@@ -236,8 +243,13 @@ function checkEscapeClimb(id) {
   for (const [c, r] of climb.fill) data[r][c] = 8;
   const goalY = climb.shelfRow * TILE;
   const goalX = (climb.shelfCol + (climb.shelfW ?? 3)) * TILE; // 棚の上に立てたら（棚の左端の穴へ入る）
-  const r = analyze(id, planet, { ...cm, data }, { windDir: 0, from: 'door', goal: 'door', goalFn: (x, y) => y === goalY && x < goalX });
-  return { ok: r.goalReached, step: climb.step };
+  // goal 'fn'：棚（か入り口）へたどり着ける場所を集める。たどり着けない場所のうち、溶岩が満ちきる高さより上にあるものは詰み
+  // （溶岩より下の場所は、溶岩に触れると部屋の入り口へ戻されるので詰みにならない）
+  const r = analyze(id, planet, { ...cm, data }, { windDir: 0, from: 'door', goal: 'fn', useItems: false, goalFn: (x, y) => y === goalY && x < goalX });
+  const lavaY = escapeLavaRow(cm, stage) * TILE;
+  const stuck = r.trapped.filter(([, y]) => y <= lavaY);
+  const below = r.trapped.length - stuck.length;
+  return { ok: r.goalReached && stuck.length === 0, reached: r.goalReached, stuck, below, step: climb.step };
 }
 
 const ids = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(PLANETS);
@@ -264,7 +276,11 @@ for (const id of ids) {
   const r = checkEscapeClimb(id);
   if (!r) continue;
   if (!r.ok) failed = true;
-  console.log(`${r.ok ? 'OK  ' : 'NG  '}${PLANETS[id].name.padEnd(4, '　')} 逃走：崩れた岩の階段（${r.step}行ずつ）で棚の奥の穴まで ${r.ok ? '行ける' : '行けない'}`);
+  const stuckText = r.stuck.length
+    ? `  棚へ戻れない場所 ${r.stuck.length} か所: ` + r.stuck.slice(0, 5).map(([x, y]) => `(col ${(x / TILE - PAD).toFixed(1)}, row ${y / TILE - PAD})`).join(' ')
+    : '';
+  const belowText = r.below ? `（溶岩の下で戻れない場所 ${r.below} か所。溶岩で入り口へ戻される）` : '';
+  console.log(`${r.ok ? 'OK  ' : 'NG  '}${PLANETS[id].name.padEnd(4, '　')} 逃走：崩れた岩の階段（${r.step}行ずつ）で棚の奥の穴まで ${r.reached ? '行ける' : '行けない'}、どこからでも棚へ戻れる${stuckText}${belowText}`);
 }
 if (failed) {
   console.error('\nマップの確認に失敗しました。');

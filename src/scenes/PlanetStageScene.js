@@ -435,11 +435,14 @@ export class PlanetStageScene extends Phaser.Scene {
     }
 
     // 部屋の中の溶岩（下から湧き上がる）。扉の前の床のすぐ下まで（天王星は、てっぺんから40行下まで）
-    const maxY = room.vertical ? mapY + (PAD + 40) * TILE : 10;
+    // 天王星（縦の部屋）は stage.escapeLava：縦穴の底からせり上がって、maxRow の行で止まる
+    const lavaCfg = stage.escapeLava ?? {};
+    const maxY = room.vertical ? mapY + (PAD + (lavaCfg.maxRow ?? 40)) * TILE : 10;
     const lava = this.add.graphics().setDepth(0.4);
     objs.push(lava);
-    const startY = Math.min(maxY + 200, ccy + R - 2.5 * TILE); // 部屋のいちばん下（巨大な部屋は、扉の高さの少し下）から
-    room.lava = { g: lava, cx: ccx, cy: ccy, r: R - 1.5 * TILE, y: done ? maxY : startY, max: maxY, rising: false };
+    // 部屋のいちばん下（巨大な部屋は、扉の高さの少し下。天王星は縦穴の底）から
+    const startY = room.vertical ? ccy + R - 2.5 * TILE : Math.min(maxY + 200, ccy + R - 2.5 * TILE);
+    room.lava = { g: lava, cx: ccx, cy: ccy, r: R - 1.5 * TILE, y: done ? maxY : startY, max: maxY, rise: lavaCfg.rise ?? LAVA_RISE, rising: false };
     room.escapeObjs = objs;
     if (done) this.collapse(true);
   }
@@ -908,14 +911,15 @@ export class PlanetStageScene extends Phaser.Scene {
     Run.hit(this, p, { knock: { vx: dir * 220, vy: -260 } });
   }
 
-  // 逃走パートの部屋の溶岩に触れた：死なずに、最後に立っていた安全な場所へ押し出されて点滅。点滅中にまた落ちても押し出すだけ
+  // 逃走パートの部屋の溶岩に触れた：死なずに、部屋の入り口（扉の前の床。天王星はてっぺんの穴の下）へ戻されて点滅。
+  // 入り口からはかならず棚まで行ける（npm run check）ので、どこで溶岩に触れても詰まない。点滅中にまた落ちても戻すだけ
   hurtLava() {
     const p = this.player;
-    const start = this.room.vertical ? this.room.dropPoint : [ELEV.MAP_X + 2 * TILE, 0];
-    const to = this.lastSafe ?? { x: start[0], y: start[1] };
+    const vertical = this.room.vertical;
+    const [tx, ty] = vertical ? this.room.dropPoint : [ELEV.MAP_X + 2 * TILE, 0];
     const push = () => {
-      p.body.reset(to.x, to.y - 4);
-      p.body.setVelocity(0, -200);
+      p.body.reset(tx, vertical ? ty + 8 : ty - 4); // 天王星：穴のすぐ下（てっぺんの穴の線より下に）
+      p.body.setVelocity(0, vertical ? 0 : -200); // 天王星は上へ跳ばさない（てっぺんの穴に入ってエレベーターへ戻らないように）
     };
     if (Run.hit(this, p, { push }) === 'ignored' && !this.__dying) push();
   }
@@ -1003,10 +1007,8 @@ export class PlanetStageScene extends Phaser.Scene {
     // 逃走パートの部屋：溶岩が湧き上がる（触れたらミス）。棚の奥の穴に入ると回し車へ。戻ってきてエレベーターに入ると扉が閉まる
     if (room?.mode === 'escape') {
       const L = room.lava;
-      if (L.rising && !this.busy) L.y = Math.max(L.max, L.y - LAVA_RISE * (delta / 1000));
+      if (L.rising && !this.busy) L.y = Math.max(L.max, L.y - L.rise * (delta / 1000));
       this.drawLava(time);
-      // 溶岩より十分上で立っていた場所を覚えておく（溶岩に触れたら、そこへ押し出す）
-      if (p.onGround && !this.busy && p.body.bottom < L.y - 40) this.lastSafe = { x: p.x, y: p.y };
       if (!this.busy && p.body.bottom > L.y + 6 && (!room.vertical || this.inVertical)) this.hurtLava();
       const sh = room.shelf;
       if (

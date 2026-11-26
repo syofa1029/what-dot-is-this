@@ -222,7 +222,8 @@ export function buildCircleMap(planet, stage = null) {
  *     レーンは「棚のすぐ右の3マス」と「そこから2マスあけた3マス」（薄い足場へ下から跳ぶ所は、横に2マスあける）
  *   - step はその星のジャンプで届く高さ（(ジャンプの高さ − 14px) ÷ 16 の切り捨て、1〜4行）
  *   - 扉の前の床（ledgeEnd の次）から足場の下まで、床（橋）を伸ばす
- *   - stage.escapeClimb で上書きできる（天王星：{ floorRow, bridgeTo }。てっぺんの穴の下の着地場所から、左の棚まで橋をかける）
+ *   - stage.escapeClimb で上書きできる（天王星：{ floorRow, bridgeTo, extra }。てっぺんの穴の下の着地場所から、左の棚まで橋をかける。
+ *     extra：逃走パートのときだけ足す足場 [{ col, row, w }]（橋が天井になって登れなくなる所を、横から回り込めるように）
  * 棚の左端（壁）に穴があり、そこから殻の中のトンネル（回し車）へ入る。
  * 戻り値：{ clear: [[c, r]], fill: [[c, r]], shelfCol, shelfW, shelfRow, step }（グリッド座標）。ひびの岩がない部屋は null
  */
@@ -258,5 +259,6 @@ export function escapeClimb(cm, stage, planet) {
   const from = ec.floorRow !== undefined ? c : cm.ledgeEnd + 1;
   const to = ec.bridgeTo !== undefined ? PAD + ec.bridgeTo : c + 10;
   for (let x = from; x <= to; x++) put(x, F);
+  for (const e of ec.extra ?? []) for (let x = 0; x < e.w; x++) put(PAD + e.col + x, PAD + e.row);
   return { clear, fill, shelfCol: PAD + (shelf?.col ?? cr.col - 1), shelfW: shelf?.w ?? 1, shelfRow: S, step };
 }

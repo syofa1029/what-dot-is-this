@@ -35,7 +35,11 @@ platforms.push({ col: 109, row: 7, w: 1, toCeiling: true, tile: 'cracked' });
 export default {
   doorSide: 'top',
   // 逃走パート：てっぺんの穴の下の着地場所（row 8）から、左の棚まで崩れた岩の橋がかかる
-  escapeClimb: { floorRow: 8, bridgeTo: 125 },
+  // 橋（row 8、列109〜125）は左のレーン（列119〜123）の真上をふさぐ天井になるので、
+  // 着地場所の右に足場を1つ足して、下へ降りてしまっても右のレーン（row 18）→ この足場 → 着地場所と登り直せるようにする
+  escapeClimb: { floorRow: 8, bridgeTo: 125, extra: [{ col: 134, row: 13, w: 4 }] },
+  // 逃走パートの溶岩：縦穴の底から秒速 rise px でせり上がり、maxRow の行で止まる（触れたら入り口へ戻される）
+  escapeLava: { rise: 25, maxRow: 40 },
   ledgeLength: 0,
   platforms,
 
