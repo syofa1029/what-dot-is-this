@@ -9,7 +9,9 @@ export class BootScene extends Phaser.Scene {
 
   create() {
     makeBaseTextures(this);
-    GameState.load();
+    GameState.loadMeta();
+    GameState.use('story');
+    this.scene.launch('Hud');
     this.scene.start('Title');
   }
 }

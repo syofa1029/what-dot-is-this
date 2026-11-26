@@ -24,7 +24,7 @@ function now() {
 }
 
 function isOn() {
-  return GameState.data.soundOn !== false;
+  return GameState.meta.soundOn !== false;
 }
 
 // ---------- 音の部品 ----------
@@ -109,6 +109,11 @@ const SFX = {
   doorClose: () => {
     noise({ dur: 0.35, vol: 0.08, filter: 'bandpass', f0: 900, f1: 400, q: 2 });
     tone({ type: 'triangle', f0: 100, f1: 60, dur: 0.1, vol: 0.25, at: 0.33 });
+  },
+  // 攻撃を受けた（死なない被弾）：短く「ドッ」と低い音
+  hurt: () => {
+    tone({ f0: 320, f1: 110, dur: 0.16, vol: 0.13 });
+    noise({ dur: 0.1, vol: 0.12, f0: 900, f1: 300 });
   },
   miss: () => {
     tone({ f0: 520, f1: 70, dur: 0.5, vol: 0.14 });
@@ -420,7 +425,7 @@ export const Sound = {
   },
 
   toggle() {
-    GameState.set({ soundOn: !isOn() });
+    GameState.setMeta({ soundOn: !isOn() });
     if (master) master.gain.setTargetAtTime(isOn() ? VOLUME.master : 0, now(), 0.05);
     return isOn();
   },

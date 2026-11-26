@@ -9,7 +9,7 @@ import { Sound } from '../systems/Sound.js';
 // シーンが使うもの
 //   holes / pools / blocks   床の穴・水たまり・床の上の固い物（当たり判定はシーンが作る）
 //   cracks                   天井の割れ目を足す所 [[s0, s1]]（地球の月が見えるように）
-//   update(time, dt, player, paused)   毎フレーム（風・水・反転などを player に決める。ミスなら scene.miss()）
+//   update(time, dt, player, paused)   毎フレーム（風・水・反転などを player に決める。障害物に当たったら scene.hurt()）
 //   drawInterior(g)  天井の奥（部屋の中）に描く物（割れ目からだけ見える）
 //   drawBack(g)      トンネルを描いたあと（プレイヤーより奥）
 //   drawMid(g)       プレイヤーのすぐ奥（水星の暗闇）
@@ -114,8 +114,9 @@ export class WheelFeatures {
     const c = this.c;
     const pb = this.box(player);
     const F = scene.FLOOR;
+    // 障害物に当たった：弾かれて点滅（死なない。systems/Run.js）
     const dead = () => {
-      if (!paused && !scene.invincible()) scene.miss();
+      if (!paused && !scene.invincible()) scene.hurt();
     };
 
     // 輪の動く歩道（土星）：上に立つと前へ運ばれる（床の流れはかからない）

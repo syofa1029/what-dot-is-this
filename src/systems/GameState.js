@@ -1,7 +1,13 @@
 // フラグとセーブ。localStorage に JSON で保存する。
+// セーブはモードごとに別（ストーリーの続きと、チャレンジの記録が混ざらないように）。
+//   ストーリー：kokuten-save-v1（前からのセーブのまま）、チャレンジ：kokuten-challenge-v1
+//   モードをまたぐもの（ストーリーをクリアしたか・音のオン／オフ）は kokuten-meta-v1
 import { displayGameTitle } from '../config/planets.js';
 
-const KEY = 'kokuten-save-v1';
+const KEYS = { story: 'kokuten-save-v1', challenge: 'kokuten-challenge-v1' };
+const META_KEY = 'kokuten-meta-v1';
+// チャレンジで始め直しても消さないもの（ベスト記録）
+const KEEP_ON_RESET = ['bestTime', 'bestHits'];
 
 // ブラウザのタブの題名も phase に合わせる（明かされるまでは「赤い部屋」）
 function syncDocumentTitle(phase) {
@@ -9,6 +15,8 @@ function syncDocumentTitle(phase) {
 }
 
 const defaults = () => ({
+  mode: 'story', // 'story' | 'challenge'
+  hits: 0, // 受けた攻撃の回数（ストーリーは数えるだけ。チャレンジは5回で死亡）
   phase: 'explore', // 'explore' | 'boss' | 'escape' | 'finale' | 'end'
   ringOffset: 0, // 外周リングの回転数（0〜7）
   lastRoom: null, // 最後にいた惑星（「途中の部屋に戻る」用）
@@ -32,7 +40,14 @@ const defaults = () => ({
   escapeAt: -1,
   seenFinale: false, // 海竜の登場から決着までを最後まで見たか（見たら Enter 長押しで飛ばせる）
   cleared: false, // エンディングまで見たか（タイトルの黒い点が小さな太陽になる）
-  soundOn: true, // 音のオン／オフ（M キー）。BGM も一緒に消える // 一度見たフェーズのあいだのセリフ（2回目からは自動で飛ばす）
+  // チャレンジのベスト（クリアタイム ms と、そのときの被弾数）
+  bestTime: null,
+  bestHits: null,
+});
+
+const metaDefaults = () => ({
+  storyCleared: false, // ストーリーモードをクリアしたか（チャレンジモードを選べる）
+  soundOn: true, // 音のオン／オフ（M キー）。BGM も一緒に消える
 });
 
 function storage() {
@@ -44,23 +59,66 @@ function storage() {
 }
 
 export const GameState = {
+  mode: 'story',
   data: defaults(),
+  meta: metaDefaults(),
 
-  hasSave() {
+  key() {
+    return KEYS[this.mode] ?? KEYS.story;
+  },
+
+  hasSave(mode = this.mode) {
     try {
-      return !!storage()?.getItem(KEY);
+      return !!storage()?.getItem(KEYS[mode]);
     } catch {
       return false;
     }
   },
 
+  loadMeta() {
+    try {
+      const raw = storage()?.getItem(META_KEY);
+      this.meta = raw ? { ...metaDefaults(), ...JSON.parse(raw) } : metaDefaults();
+      if (!raw) {
+        // 前のセーブ（モードがなかったころ）から引き継ぐ：クリア済みと音の設定
+        const old = JSON.parse(storage()?.getItem(KEYS.story) ?? 'null');
+        if (old?.cleared) this.meta.storyCleared = true;
+        if (old?.soundOn === false) this.meta.soundOn = false;
+        this.saveMeta();
+      }
+    } catch {
+      this.meta = metaDefaults();
+    }
+    return this.meta;
+  },
+
+  saveMeta() {
+    try {
+      storage()?.setItem(META_KEY, JSON.stringify(this.meta));
+    } catch {
+      // 保存できない環境では黙って続ける
+    }
+  },
+
+  setMeta(patch) {
+    Object.assign(this.meta, patch);
+    this.saveMeta();
+  },
+
+  // モードを切り替えて、そのモードのセーブを読む
+  use(mode) {
+    this.mode = mode === 'challenge' ? 'challenge' : 'story';
+    return this.load();
+  },
+
   load() {
     try {
-      const raw = storage()?.getItem(KEY);
+      const raw = storage()?.getItem(this.key());
       this.data = raw ? { ...defaults(), ...JSON.parse(raw) } : defaults();
     } catch {
       this.data = defaults();
     }
+    this.data.mode = this.mode;
     syncDocumentTitle(this.data.phase);
     return this.data;
   },
@@ -68,25 +126,29 @@ export const GameState = {
   save() {
     syncDocumentTitle(this.data.phase);
     try {
-      storage()?.setItem(KEY, JSON.stringify(this.data));
+      storage()?.setItem(this.key(), JSON.stringify(this.data));
     } catch {
       // 保存できない環境（プライベートモード等）では黙って続ける
     }
   },
 
+  // 今のモードのセーブを最初から（チャレンジのベスト記録は残す）
   reset() {
-    this.data = defaults();
+    const keep = Object.fromEntries(KEEP_ON_RESET.map((k) => [k, this.data[k] ?? null]));
+    this.data = { ...defaults(), ...(this.mode === 'challenge' ? keep : {}), mode: this.mode };
     this.save();
   },
 
-  // セーブそのものを消す（デバッグ用。タイトルの「つづきから」も出なくなる）
+  // セーブそのものを消す（デバッグ用。両方のモードと、モードをまたぐ記録も消す）
   clear() {
     try {
-      storage()?.removeItem(KEY);
+      for (const k of [...Object.values(KEYS), META_KEY]) storage()?.removeItem(k);
     } catch {
       // 消せない環境では何もしない
     }
+    this.mode = 'story';
     this.data = defaults();
+    this.meta = metaDefaults();
     syncDocumentTitle(this.data.phase);
   },
 

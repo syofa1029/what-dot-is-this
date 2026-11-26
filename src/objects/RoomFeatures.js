@@ -16,16 +16,18 @@ import { Sound } from '../systems/Sound.js';
 // 座標は「円の左上 = (0,0)」のタイル座標。
 export class RoomFeatures {
   /**
-   * @param opts.onMiss    敵に触れたときに呼ぶ
+   * @param opts.onMiss    ミス（息切れ・黒い渦）のときに呼ぶ
+   * @param opts.onHit     攻撃（敵・雷）を受けたときに呼ぶ（引数は攻撃の x。弾かれる向きを決める）。死なない（systems/Run.js）
    * @param opts.isPaused  true の間は敵が止まる（メッセージ表示中など）
    */
-  constructor(scene, { planet, stage, cm, mapX, mapY, layer, player, onMiss, isPaused }) {
+  constructor(scene, { planet, stage, cm, mapX, mapY, layer, player, onMiss, onHit, isPaused }) {
     this.scene = scene;
     this.planet = planet;
     this.stage = stage;
     this.layer = layer;
     this.isPaused = isPaused ?? (() => false);
     this.onMiss = onMiss;
+    this.onHit = onHit ?? (() => onMiss?.());
     this.toWorld = (col, row) => [mapX + (PAD + col) * TILE, mapY + (PAD + row) * TILE];
     this.roomStartX = mapX + PAD * TILE; // ここより右にいれば「部屋の中」
     this.objects = [];
@@ -167,7 +169,7 @@ export class RoomFeatures {
       this.enemies = stage.enemies.map((e) => {
         const [x, y] = this.toWorld(e.col, e.row);
         const sh = new Shadow(scene, { ...e, x, y, layer, room: { cx: rcx, cy: rcy, r: (cm.R - 2.5) * TILE } });
-        this.colliders.push(scene.physics.add.overlap(player, sh.sprite, () => !sh.gone && onMiss?.()));
+        this.colliders.push(scene.physics.add.overlap(player, sh.sprite, () => !sh.gone && this.onHit(sh.sprite.x)));
         return sh;
       });
     }
@@ -320,7 +322,7 @@ export class RoomFeatures {
       if (s.state === 'strike') {
         const b = player.body;
         const hit = b.right > s.x - L.width / 2 && b.left < s.x + L.width / 2 && b.bottom > s.ground - L.height && b.top < s.ground;
-        if (hit && !paused) this.onMiss?.();
+        if (hit && !paused) this.onHit(s.x);
         if (time >= s.until) this.endStrike(s);
       }
     }

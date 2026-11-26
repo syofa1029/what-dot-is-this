@@ -10,6 +10,7 @@
 //   F6     正解した直後からボス戦前のムービーを流す（玉を8個はめた状態にして、赤い部屋で）
 //   F7〜F9 ボス戦のフェーズ1〜3から
 //   F10    無敵の切り替え（ボス戦の攻撃の見た目・回し車の確認のため）
+//   F11    ストーリーモードをクリア済みにする（チャレンジモードを選べる。タイトルなら開き直す）
 //   Shift + 1〜7  その星（1=水星 … 7=天王星）の回し車から直接始める（phase を 'escape' にし、前の星の星珠は持っている）
 //   Shift + 8     海王星のフィナーレの最初から（星珠を7つ持って、海王星につないだエレベーターの中）
 //   Shift + 9     エンドロールから（そのあと目覚め → タイトル）
@@ -22,6 +23,7 @@ import { GameState } from '../systems/GameState.js';
 const ALL_ITEMS = ['tape', 'rustyKey', 'solarFilter'];
 
 export function installDebug(game) {
+  window.GameState = GameState; // 画面の確認用（コンソールから状態を見る・変える）
   const hud = document.createElement('div');
   Object.assign(hud.style, {
     position: 'fixed',
@@ -93,6 +95,8 @@ export function installDebug(game) {
     lines.push('F6 正解した直後からムービー');
     lines.push('F7/F8/F9 ボス戦のフェーズ1/2/3から');
     lines.push(`F10 無敵（ボス戦・回し車）：${game.registry.get('bossInvincible') ? 'ON' : 'OFF'}`);
+    lines.push(`F11 ストーリークリア済み（チャレンジ解放）：${GameState.meta.storyCleared ? '済' : 'まだ'}`);
+    lines.push(`モード：${GameState.mode === 'challenge' ? 'チャレンジ' : 'ストーリー'}`);
     lines.push('Shift+1〜7 その星の回し車から  Shift+8 フィナーレ  Shift+9 エンドロール');
     lines.push('  1=水星 2=金星 3=地球 4=火星 5=木星 6=土星 7=天王星');
     hud.textContent = lines.join('\n');
@@ -143,6 +147,12 @@ export function installDebug(game) {
       const on = !game.registry.get('bossInvincible');
       game.registry.set('bossInvincible', on);
       say(`無敵：${on ? 'ON' : 'OFF'}`);
+    },
+    F11: () => {
+      GameState.setMeta({ storyCleared: true });
+      const s = active();
+      if (s?.scene.key === 'Title') s.scene.restart();
+      say('ストーリーをクリア済みにした（チャレンジモードを選べる）');
     },
     F5: () => {
       GameState.clear();
@@ -229,7 +239,7 @@ export function installDebug(game) {
   window.addEventListener(
     'keydown',
     (e) => {
-      const base = /^F([1-9]|10)$/.test(e.key) ? e.key : e.code;
+      const base = /^F([1-9]|1[01])$/.test(e.key) ? e.key : e.code;
       const key = e.shiftKey && actions[`Shift+${base}`] ? `Shift+${base}` : base;
       const act = actions[key];
       if (!act) return;

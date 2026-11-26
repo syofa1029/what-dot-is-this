@@ -2,6 +2,7 @@ import { FONT, PLANET_ORDER } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 import { judgeAnswer } from '../systems/Answer.js';
 import { drawOrb } from '../systems/Orbs.js';
+import { Run } from '../systems/Run.js';
 
 // 石碑の謎解き（DESIGN.md「石碑」「謎解き」）。赤い部屋（SunHubScene）が使う。
 //   - 8個そろうと、玉は穴にはまったまま石碑がかすかに光り、「これ何点？」が浮かぶ
@@ -137,6 +138,7 @@ export class SteleRiddle {
       .text(0, 58, 'Enter で答える　Esc でやめる', { fontFamily: FONT, fontSize: '14px', color: '#a89890' })
       .setOrigin(0.5);
     panel.add([bg, q, help]);
+    Run.startTimer(); // チャレンジモード：タイムは、入力欄がはじめて出た瞬間から
     return openTextInput(scene, { x: 480 - 150, y: 230 - 20, width: 300, height: 40 }).then((v) => {
       panel.destroy();
       return v;

@@ -7,6 +7,7 @@ import { ESCAPE_ORDER, STAR_SYMBOLS } from '../stages/escape.js';
 import { SeaDragon, makeStarOrb } from '../objects/SeaDragon.js';
 import { FinaleChase } from '../objects/FinaleChase.js';
 import { subtitle, holdSkip } from '../systems/Cutscene.js';
+import { Run } from '../systems/Run.js';
 import { ensureTileset, TILESET } from '../systems/Textures.js';
 import { Player } from '../objects/Player.js';
 import { Elevator, ELEV } from '../objects/Elevator.js';
@@ -184,10 +185,12 @@ export class PlanetStageScene extends Phaser.Scene {
       layer,
       player: this.player,
       onMiss: () => this.miss(),
+      onHit: (x) => this.hurt(x),
       isPaused: () => this.busy,
     });
 
     this.player.setGravityMultiplier(planet.gravity);
+    this.lastSafe = null;
     this.room = {
       mode,
       cm,
@@ -280,6 +283,7 @@ export class PlanetStageScene extends Phaser.Scene {
     this.busy = true;
     p.lock();
     room.chase.stop();
+    Run.stopTimer(); // チャレンジのタイムはここまで（ここからはエンディングのムービー）
     Music.stop(1.5);
     for (let i = 0; i < 7; i++) {
       const orb = makeStarOrb(this, STAR_SYMBOLS[ESCAPE_ORDER[i]], { r: 5, depth: 12 });
@@ -846,7 +850,27 @@ export class PlanetStageScene extends Phaser.Scene {
     });
   }
 
-  // ミス：1ヒットでステージの最初（エレベーターの前）から。残機はなし
+  // 攻撃（敵・雷）を受けた：死なずに、攻撃と反対の向きへ少し弾かれて1秒点滅（systems/Run.js）
+  hurt(srcX) {
+    if (this.busy || !this.room) return;
+    const p = this.player;
+    const dir = Math.sign(p.x - (srcX ?? p.x)) || (p.flipX ? 1 : -1);
+    Run.hit(this, p, { knock: { vx: dir * 220, vy: -260 } });
+  }
+
+  // 逃走パートの部屋の溶岩に触れた：死なずに、最後に立っていた安全な場所へ押し出されて点滅。点滅中にまた落ちても押し出すだけ
+  hurtLava() {
+    const p = this.player;
+    const start = this.room.vertical ? this.room.dropPoint : [ELEV.MAP_X + 2 * TILE, 0];
+    const to = this.lastSafe ?? { x: start[0], y: start[1] };
+    const push = () => {
+      p.body.reset(to.x, to.y - 4);
+      p.body.setVelocity(0, -200);
+    };
+    if (Run.hit(this, p, { push }) === 'ignored' && !this.__dying) push();
+  }
+
+  // ミス：1ヒットでステージの最初（エレベーターの前）から。残機はなし（攻撃以外：落下・息切れ・黒い渦）
   async miss() {
     if (this.busy || !this.room) return;
     this.busy = true;
@@ -916,6 +940,7 @@ export class PlanetStageScene extends Phaser.Scene {
     const room = this.room;
     room?.features.update(time, delta, p);
     // BGM：エレベーターの中で扉が閉まっているときは機械の音、それ以外はその部屋の曲
+    this.registry.set('hudBig', this.elevator.isInside(p)); // エレベーターの中では、被弾数（タイムとハート）を大きく出す
     if (room) Music.play(this.elevator.isInside(p) && !this.elevator.isOpen ? 'elevator' : room.mode === 'escape' ? 'escapeRoom' : room.planet.id);
     else if (escapePhase()) Music.play('elevator');
 
@@ -924,7 +949,9 @@ export class PlanetStageScene extends Phaser.Scene {
       const L = room.lava;
       if (L.rising && !this.busy) L.y = Math.max(L.max, L.y - LAVA_RISE * (delta / 1000));
       this.drawLava(time);
-      if (!this.busy && p.body.bottom > L.y + 6 && (!room.vertical || this.inVertical)) this.miss();
+      // 溶岩より十分上で立っていた場所を覚えておく（溶岩に触れたら、そこへ押し出す）
+      if (p.onGround && !this.busy && p.body.bottom < L.y - 40) this.lastSafe = { x: p.x, y: p.y };
+      if (!this.busy && p.body.bottom > L.y + 6 && (!room.vertical || this.inVertical)) this.hurtLava();
       const sh = room.shelf;
       if (
         !this.busy &&
@@ -950,7 +977,10 @@ export class PlanetStageScene extends Phaser.Scene {
         subtitle(this, '逃げ場などない', { voice: 'boss', hold: 1400 });
       }
       const hit = c.update(time, delta, p, this.busy);
-      if (hit && !this.busy && !this.registry.get('bossInvincible')) this.miss();
+      if (hit && !this.busy && !this.registry.get('bossInvincible')) {
+        // 攻撃は左（後ろ）から来るので、右へ弾かれる。ボスの体に触れたときは、少し強く
+        Run.hit(this, p, { knock: { vx: hit === 'body' ? 320 : 220, vy: -120 } });
+      }
     }
 
     // ↑：操作盤 → 部屋の中の調べられる物・巻尺の順

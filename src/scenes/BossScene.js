@@ -7,6 +7,7 @@ import { ensureIntroTextures } from '../objects/BossIntro.js';
 import * as A from '../objects/BossAttacks.js';
 import { Music } from '../systems/Music.js';
 import { hitStop, shockRing } from '../systems/Feel.js';
+import { Run } from '../systems/Run.js';
 
 // ボス戦（DESIGN.md「ボス戦」、boss-phases.md）。赤い部屋で、3つのフェーズのあとピンチ（大技）。
 // 登場ムービーで割れた画面の奥の「赤い炎の空間」がそのまま戦いの場になる。画面1枚ぶんで、カメラは動かない。
@@ -17,7 +18,8 @@ import { hitStop, shockRing } from '../systems/Feel.js';
 //   ピンチ：「おのれ……」→ 左右から溶岩の波 → 光って開いた中央のエレベーターへ逃げ込む → 逃走パート（PlanetStage）へ
 //
 // 共通ルール
-//   - 1ヒットでミス。ミスしたら、そのフェーズの最初から（0.5秒の暗転のあと、すぐ再開）
+//   - 攻撃を受けても、フェーズは続く（systems/Run.js）。少し弾かれて1秒点滅（無敵）し、あおりを言われる。
+//     チャレンジモードでは5回受けると死亡して「これ何点？」から
 //   - 目を踏めるのは、攻撃を1セットしのいで目が降りてきたときだけ。各フェーズ3回踏むと次へ
 //   - フェーズのあいだのセリフは、一度見たら自動で飛ばす（セーブの bossTalkSeen）
 //   - 今いるフェーズはセーブする（bossPhase）。タイトルの「つづきから」はそのフェーズの最初から
@@ -1202,7 +1204,19 @@ export class BossScene extends Phaser.Scene {
     this.lowEyes = [];
   }
 
-  // ---------- ミス ----------
+  // ---------- 攻撃を受けた ----------
+  // 少し後ろ（向いている向きの反対）に弾かれる。溶岩の波は、画面の真ん中（エレベーター）のほうへ押し出す。
+  // あおりは、受けた回数が増えるほど変わる（流れは止めない）
+  hurt(h) {
+    const p = this.player;
+    const dir = h.kind === 'lava' ? Math.sign(ELEV_X - p.x) || 1 : p.flipX ? 1 : -1;
+    const r = Run.hit(this, p, { knock: { vx: dir * 230, vy: -240 } });
+    if (r !== 'hit') return;
+    this.missCount = (this.missCount ?? 0) + 1;
+    this.say(this.taunt());
+  }
+
+  // ---------- ミス（今は使っていない：攻撃を受けてもフェーズの最初からにはならない） ----------
   // 1ヒットでミス。0.5秒の暗転のあと、そのフェーズの最初から
   async miss() {
     if (this.busy || this.ended) return;
@@ -1262,9 +1276,10 @@ export class BossScene extends Phaser.Scene {
 
     const r = p.body;
     const rect = new Phaser.Geom.Rectangle(r.x + 2, r.y + 2, r.width - 4, r.height - 2);
-    if (!this.registry.get('bossInvincible') && this.hazards.some((h) => h.hit(rect))) {
-      this.miss();
-      return;
+    const hz = !this.registry.get('bossInvincible') && !Run.invulnerable(this, p) ? this.hazards.find((h) => h.hit(rect)) : null;
+    if (hz) {
+      this.hurt(hz);
+      if (this.busy) return;
     }
     this.checkStomp();
   }

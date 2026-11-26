@@ -58,7 +58,7 @@ export class SunHubScene extends Phaser.Scene {
     this.makeStele();
     this.makeElevator();
 
-    const startX = data?.from === 'elevator' ? ELEV_X : STELE_X - 200;
+    const startX = data?.from === 'elevator' ? ELEV_X : data?.from === 'challenge' ? STELE_X - 60 : STELE_X - 200;
     this.player = new Player(this, startX, FLOOR_Y, 1);
     this.player.setCollideWorldBounds(true);
     this.physics.add.collider(this.player, this.floor);
@@ -81,6 +81,17 @@ export class SunHubScene extends Phaser.Scene {
       this.doorL.x = this.doorClosedL - 40;
       this.doorR.x = this.doorClosedR + 40;
       this.closeDoors(500);
+    }
+
+    // チャレンジモード：玉が8個はまって「これ何点？」が出たところから。すぐ入力欄が出る（タイムはそこから）
+    if (data?.from === 'challenge') {
+      this.busy = true;
+      this.player.lock();
+      this.time.delayedCall(700, async () => {
+        if ((await this.answerRiddle()) === 'correct') return;
+        this.busy = false;
+        this.player.unlock();
+      });
     }
 
     // デバッグ（F6）：正解した直後からムービーを流す

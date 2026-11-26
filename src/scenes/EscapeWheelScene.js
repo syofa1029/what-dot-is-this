@@ -7,6 +7,7 @@ import { WheelFeatures } from '../objects/WheelFeatures.js';
 import { Sound } from '../systems/Sound.js';
 import { Music } from '../systems/Music.js';
 import { dust, hitStop, sparkle } from '../systems/Feel.js';
+import { Run } from '../systems/Run.js';
 
 // 逃走パートの回し車（DESIGN.md「逃走パート」、数字は src/stages/escape.js の表）。
 // 部屋の枠（星の殻）の中のトンネルを、ハムスターの回し車のように1周走る。
@@ -497,7 +498,7 @@ export class EscapeWheelScene extends Phaser.Scene {
         }
       }
       if (this.magmaRunning) this.magma = Math.min(this.L, this.magma + this.cfg.magmaSpeed * dt);
-      if (this.magmaActive() && p.body.left < this.magma && !this.invincible()) this.miss();
+      if (this.magmaActive() && p.body.left < this.magma && !this.invincible()) this.hurtMagma();
 
       // 星珠を取る
       if (!this.orbTaken && Math.abs(p.x - this.orbS) < 18 && Math.abs(FLOOR - p.body.center.y - ORB_HEIGHT) < 30) this.takeOrb();
@@ -509,7 +510,7 @@ export class EscapeWheelScene extends Phaser.Scene {
         if (this.orbTaken && p.x > ex.s && p.x < ex.s + ex.w) this.exit();
         else if (this.invincible()) {
           p.body.reset(p.x + 60, FLOOR - 120);
-        } else this.miss();
+        } else this.hurtHole();
       }
     }
 
@@ -528,6 +529,39 @@ export class EscapeWheelScene extends Phaser.Scene {
     this.showHud('出口が開いた');
   }
 
+  // ---------- 攻撃を受けた（systems/Run.js）。死なずに弾かれて、1秒点滅 ----------
+  // 障害物（炎・影・雷など）：少し後ろへ弾かれる
+  hurt() {
+    if (this.busy) return;
+    Run.hit(this, this.player, { knock: { vx: -200, vy: -260 }, blink: this.pv });
+  }
+
+  // マグマに追いつかれた：前へ押し出される（そのまま走り続けられる）
+  hurtMagma() {
+    if (this.busy) return;
+    const p = this.player;
+    const ahead = this.magma + Math.max(120, this.cfg.magmaSpeed * 1.5);
+    const push = () => {
+      p.body.reset(Math.max(p.x, ahead), Math.min(p.y, FLOOR) - 2);
+      p.body.setVelocity(0, -260);
+    };
+    if (Run.hit(this, p, { push, blink: this.pv }) === 'ignored' && p.body.left < this.magma) push();
+  }
+
+  // 溶岩の穴に落ちた：穴の先の床へ押し出される（点滅中にまた落ちても、押し出すだけ）
+  hurtHole() {
+    if (this.busy) return;
+    const p = this.player;
+    const h = this.features.holes.find((o) => p.x > o.s - 24 && p.x < o.s + o.w + 24);
+    const x = h ? h.s + h.w + 28 : p.x + 80;
+    const push = () => {
+      p.body.reset(x, FLOOR - 40);
+      p.body.setVelocity(0, -220);
+    };
+    if (Run.hit(this, p, { push, blink: this.pv }) === 'ignored') push();
+  }
+
+  // ミス（今は使っていない：攻撃を受けても入り口からやり直しにはならない）
   async miss() {
     if (this.busy) return;
     this.busy = true;

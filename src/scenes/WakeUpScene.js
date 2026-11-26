@@ -18,6 +18,7 @@ export class WakeUpScene extends Phaser.Scene {
   create() {
     this.cameras.main.setBackgroundColor('#000000');
     GameState.set({ phase: 'end', cleared: true });
+    if (GameState.mode === 'story') GameState.setMeta({ storyCleared: true }); // チャレンジモードが選べるようになる
     this.pic = this.add.container(0, 0);
     this.text = this.add
       .text(480, 470, '', { fontFamily: FONT, fontSize: '24px', color: '#f4ece6', align: 'center', wordWrap: { width: 860, useAdvancedWrap: true } })
@@ -219,6 +220,7 @@ export class WakeUpScene extends Phaser.Scene {
     Music.stop(1);
     cam.fadeOut(1200, 0, 0, 0);
     await this.wait(1300);
-    this.scene.start('Title');
+    // チャレンジモードは、このあとクリアタイムと被弾数を出す
+    this.scene.start(GameState.mode === 'challenge' ? 'Result' : 'Title');
   }
 }

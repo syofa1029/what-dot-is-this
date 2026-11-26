@@ -4,6 +4,7 @@ import { GameState } from '../systems/GameState.js';
 import { Sound } from '../systems/Sound.js';
 import { Music } from '../systems/Music.js';
 import { redrawNoise } from '../systems/Textures.js';
+import { Run } from '../systems/Run.js';
 
 export class TitleScene extends Phaser.Scene {
   constructor() {
@@ -12,6 +13,7 @@ export class TitleScene extends Phaser.Scene {
 
   create() {
     this.cameras.main.setBackgroundColor('#000000');
+    this.leaving = false;
     Music.play('title');
     const cx = 480;
 
@@ -34,8 +36,12 @@ export class TitleScene extends Phaser.Scene {
     this.add.image(0, 0, 'noise').setOrigin(0).setScale(8).setAlpha(0.05).setDepth(30);
     this.time.addEvent({ delay: 120, loop: true, callback: () => redrawNoise(this.textures.get('noise')) });
 
+    // タイトルではストーリーのセーブを読む（チャレンジは毎回「これ何点？」から始めるので、つづきはない）
+    GameState.use('story');
+    this.registry.set('hudBig', false);
     // 赤い太陽と、黒い点（クリア後は、黒い点は消えている）
-    const cleared = !!GameState.data.cleared;
+    const cleared = !!(GameState.meta.storyCleared || GameState.data.cleared);
+    this.cleared = cleared;
     const sun = this.add.circle(cx, 200, 90, 0xc81a10);
     if (!cleared) this.add.circle(cx + 26, 184, 9, 0x000000);
     this.tweens.add({ targets: sun, scale: 1.04, duration: 1800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
@@ -65,29 +71,36 @@ export class TitleScene extends Phaser.Scene {
     }
 
     // クリアした後（phase が 'end'）は、つづきから はない。はじめからにしても「クリア済み」は残す
-    const hasSave = GameState.hasSave() && GameState.data.phase !== 'end';
-    this.options = [
-      {
-        label: 'はじめから',
-        action: () => {
-          GameState.reset();
-          if (cleared) GameState.set({ cleared: true });
-        },
-      },
-      { label: 'つづきから', action: () => GameState.load(), disabled: !hasSave },
+    const hasSave = GameState.hasSave('story') && GameState.data.phase !== 'end';
+    this.mainOptions = [
+      { label: 'はじめから', action: () => this.showModes() },
+      { label: 'つづきから', action: () => this.go(() => GameState.use('story')), disabled: !hasSave },
     ];
-    this.index = hasSave ? 1 : 0;
-    this.texts = this.options.map((o, i) =>
-      this.add
-        .text(cx, 410 + i * 34, o.label, {
-          fontFamily: FONT,
-          fontSize: '24px',
-          color: o.disabled ? '#5a5250' : '#f2e6e0',
-        })
-        .setOrigin(0.5),
-    );
+    // 「はじめから」のあと：モードを選ぶ。チャレンジはストーリーをクリアした後だけ（それまでは鍵のマーク）
+    const best = this.bestText();
+    this.modeOptions = [
+      {
+        label: 'ストーリーモード',
+        desc: '伏線や謎解きの物語を楽しむ。攻撃を受けても死なない',
+        action: () =>
+          this.go(() => {
+            GameState.use('story');
+            GameState.reset();
+            if (cleared) GameState.set({ cleared: true });
+          }),
+      },
+      {
+        label: cleared ? 'チャレンジモード' : '🔒 チャレンジモード',
+        desc: cleared ? `ボス戦と逃走の戦いを楽しむ。5回受けたら最初から${best}` : 'ストーリーモードをクリアすると選べる',
+        action: () => this.go(null, true),
+        disabled: !cleared,
+      },
+      { label: 'もどる', desc: '', action: () => this.showMain() },
+    ];
+    this.menu = this.add.container(0, 0);
+    this.desc = this.add.text(cx, 488, '', { fontFamily: FONT, fontSize: '14px', color: '#c8b8b0' }).setOrigin(0.5);
     this.pointer = this.add.text(0, 0, '▶', { fontFamily: FONT, fontSize: '20px', color: '#ff6a4a' }).setOrigin(0.5);
-    this.updatePointer();
+    this.showMain(hasSave ? 1 : 0);
 
     this.add
       .text(cx, 515, '←→ 移動　Z / Space ジャンプ　↑ 乗る・調べる　Enter 決定　M 音のオン／オフ', {
@@ -98,24 +111,71 @@ export class TitleScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     this.input.keyboard.on('keydown', (e) => {
+      if (this.leaving) return;
       if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
-        const next = (this.index + 1) % this.options.length;
-        if (!this.options[next].disabled) this.index = next;
+        const n = this.options.length;
+        const step = e.code === 'ArrowUp' ? n - 1 : 1;
+        let next = this.index;
+        for (let i = 0; i < n; i++) {
+          next = (next + step) % n;
+          if (!this.options[next].disabled) break;
+        }
+        this.index = next;
         this.updatePointer();
         Sound.play('cursor');
+      } else if (e.code === 'Escape' && this.options === this.modeOptions) {
+        Sound.play('cancel');
+        this.showMain();
       } else if (['Enter', 'KeyZ', 'Space'].includes(e.code)) {
-        this.input.keyboard.removeAllListeners('keydown');
         Sound.play('select');
         this.options[this.index].action();
-        this.cameras.main.fadeOut(500, 0, 0, 0);
-        // ボス戦の途中でやめた場合は、第1段階の最初から。逃走パートの途中なら、最後にいた星のエレベーターから
-        this.cameras.main.once('camerafadeoutcomplete', () => {
-          const ph = GameState.data.phase;
-          if (ph === 'boss') this.scene.start('Boss', { from: 'title' });
-          else if (ph === 'escape' || ph === 'finale') this.scene.start('PlanetStage', { entry: 'resume' });
-          else this.scene.start('SunHub', { from: 'title' });
-        });
       }
+    });
+  }
+
+  bestText() {
+    GameState.use('challenge');
+    const t = GameState.data.bestTime;
+    const h = GameState.data.bestHits;
+    GameState.use('story');
+    return t === null || t === undefined ? '' : `（ベスト ${Run.format(t)}・被弾 ${h ?? 0}）`;
+  }
+
+  // メニューを作り直す
+  setMenu(options, index, y0, gap) {
+    this.options = options;
+    this.menu.removeAll(true);
+    this.texts = options.map((o, i) =>
+      this.add
+        .text(480, y0 + i * gap, o.label, { fontFamily: FONT, fontSize: '24px', color: o.disabled ? '#5a5250' : '#f2e6e0' })
+        .setOrigin(0.5),
+    );
+    this.menu.add(this.texts);
+    this.index = index;
+    this.updatePointer();
+  }
+
+  showMain(index = 0) {
+    this.setMenu(this.mainOptions, index, 410, 34);
+  }
+
+  showModes() {
+    this.setMenu(this.modeOptions, 0, 398, 30);
+  }
+
+  // 決めた：暗転して始める。challenge は「これ何点？」から（systems/Run.js）
+  go(prepare, challenge = false) {
+    this.leaving = true;
+    this.input.keyboard.removeAllListeners('keydown');
+    prepare?.();
+    this.cameras.main.fadeOut(500, 0, 0, 0);
+    // ボス戦の途中でやめた場合は、第1段階の最初から。逃走パートの途中なら、最後にいた星のエレベーターから
+    this.cameras.main.once('camerafadeoutcomplete', () => {
+      if (challenge) return Run.startChallenge(this);
+      const ph = GameState.data.phase;
+      if (ph === 'boss') this.scene.start('Boss', { from: 'title' });
+      else if (ph === 'escape' || ph === 'finale') this.scene.start('PlanetStage', { entry: 'resume' });
+      else this.scene.start('SunHub', { from: 'title' });
     });
   }
 
@@ -160,5 +220,6 @@ export class TitleScene extends Phaser.Scene {
   updatePointer() {
     const t = this.texts[this.index];
     this.pointer.setPosition(t.x - t.width / 2 - 24, t.y);
+    this.desc?.setText(this.options[this.index].desc ?? '');
   }
 }

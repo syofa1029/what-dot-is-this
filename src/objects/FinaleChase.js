@@ -96,9 +96,9 @@ export class FinaleChase {
     let hit = false;
     if (this.on && !paused) {
       if (time >= this.moveAt) this.front += CHASE_SPEED * dt;
-      if (player.body.left < this.front - 4) hit = true;
+      if (player.body.left < this.front - 4) hit = 'body';
       if (!this.attack && time >= this.nextAttack) this.beginAttack(pc);
-      if (this.attack && this.stepAttack(dt, player)) hit = true;
+      if (this.attack && this.stepAttack(dt, player)) hit = hit || 'attack';
     }
     this.drawBubbles();
     this.drawBoss(time, view);

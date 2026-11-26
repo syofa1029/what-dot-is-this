@@ -8,6 +8,8 @@ import { EscapeWheelScene } from './scenes/EscapeWheelScene.js';
 import { FinaleScene } from './scenes/FinaleScene.js';
 import { EndingScene } from './scenes/EndingScene.js';
 import { WakeUpScene } from './scenes/WakeUpScene.js';
+import { HudScene } from './scenes/HudScene.js';
+import { ResultScene } from './scenes/ResultScene.js';
 import { Sound } from './systems/Sound.js';
 
 // デバッグ機能（DESIGN.md「デバッグ機能」）：npm run dev で URL に ?debug を付けたときだけ有効。
@@ -30,7 +32,7 @@ const game = new Phaser.Game({
     default: 'arcade',
     arcade: { gravity: { x: 0, y: 0 }, debug }, // ?debug のときは当たり判定も表示。重力はプレイヤーの body に惑星ごとの倍率で掛ける
   },
-  scene: [BootScene, TitleScene, SunHubScene, PlanetStageScene, BossScene, EscapeWheelScene, FinaleScene, EndingScene, WakeUpScene],
+  scene: [BootScene, TitleScene, SunHubScene, PlanetStageScene, BossScene, EscapeWheelScene, FinaleScene, EndingScene, WakeUpScene, ResultScene, HudScene], // HudScene は最後（ほかの場面の上に重ねる）
 });
 
 // 音：ブラウザは操作があるまで音を鳴らせないので、最初にキーを押したとき（ふつうはタイトル画面）に有効にする。

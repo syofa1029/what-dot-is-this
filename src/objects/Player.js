@@ -115,6 +115,16 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.scene.tweens.add({ targets: this, angle: vx < 0 ? -720 : 720, duration: 800, ease: 'Cubic.easeOut', onComplete: () => (this.angle = 0) });
   }
 
+  // 攻撃を受けて少し弾かれる（回らない。短いあいだ操作が効かない）
+  knock(vx, vy, ms = 240) {
+    const now = this.scene.time.now;
+    this.launchedAt = now;
+    this.launchedUntil = now + ms;
+    this.launchVX = vx;
+    this.body.setVelocity(vx, vy);
+    this.lastGrounded = -9999;
+  }
+
   endLaunch() {
     this.launchedUntil = 0;
     this.launchVX = 0;
