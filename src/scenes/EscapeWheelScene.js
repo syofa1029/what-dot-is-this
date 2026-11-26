@@ -4,6 +4,7 @@ import { WHEELS, EXIT_HOLE, ORB_HEIGHT, STAR_SYMBOLS, BOSS_VOICE, ESCAPE_ORDER }
 import { GameState } from '../systems/GameState.js';
 import { Player } from '../objects/Player.js';
 import { WheelFeatures } from '../objects/WheelFeatures.js';
+import { WheelMinions } from '../objects/WheelMinions.js';
 import { Sound } from '../systems/Sound.js';
 import { Music } from '../systems/Music.js';
 import { dust, hitStop, sparkle } from '../systems/Feel.js';
@@ -94,6 +95,7 @@ export class EscapeWheelScene extends Phaser.Scene {
     this.magma = START_S - this.cfg.magmaSpeed * LEAD;
     this.features = new WheelFeatures(this, id, cfg);
     this.buildPhysics();
+    this.minions = new WheelMinions(this, id); // ボスが召喚する手下とボスの腕（星ごと）
 
     // 描く物：トンネル（毎フレーム描き直す）、プレイヤー、星珠、手前の絵、マグマの赤い光
     this.g = this.add.graphics().setDepth(0);
@@ -362,6 +364,7 @@ export class EscapeWheelScene extends Phaser.Scene {
     }
 
     this.features.drawBack(g, time);
+    this.minions.draw(time);
 
     // マグマ：入り口から追ってくる。先端は泡立つ
     const m = this.magma;
@@ -492,6 +495,7 @@ export class EscapeWheelScene extends Phaser.Scene {
     p.windX = 0;
     p.mirrored = false;
     this.features.update(time, dt, p, paused);
+    this.minions.update(time, dt, p, paused);
     // 金星は逆回りなので左へ走る（左キーで前へ）。鏡ゾーンではさらに反転する
     if (this.cfg.reverse && !this.cfg.tilt) p.mirrored = !p.mirrored;
     p.update(time);
@@ -671,5 +675,6 @@ export class EscapeWheelScene extends Phaser.Scene {
   cleanup() {
     this.hum?.stop(0.3);
     this.features.destroy();
+    this.minions?.destroy();
   }
 }

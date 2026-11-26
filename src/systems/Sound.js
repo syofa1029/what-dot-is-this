@@ -326,6 +326,21 @@ const LOOPS = {
     g.gain.exponentialRampToValueAtTime(0.25, now() + 1.5);
     return { gain: g, nodes: [src, o] };
   },
+  // 木星の豪雨（ざあざあ鳴り続ける）
+  rainLoop: () => {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'highpass';
+    f.frequency.value = 1400;
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    src.connect(f).connect(g).connect(sfxBus);
+    src.start();
+    g.gain.exponentialRampToValueAtTime(0.14, now() + 0.8);
+    return { gain: g, nodes: [src] };
+  },
   // 逃走パートのマグマの低いうなり。音量は setLevel(0〜1) で変える（マグマが近いほど大きい）
   magmaHum: () => {
     const src = ctx.createBufferSource();

@@ -341,7 +341,9 @@ export class WheelFeatures {
   drawBlock(g, b, time) {
     const scene = this.scene;
     const q = (s0, s1, h0, h1, col, a = 1) => scene.quad(g, s0, s1, h0, h1, col, a);
-    const { s, w, h0, h1 } = b;
+    const { w, h0, h1 } = b;
+    // 手下が湧き出す予告（地球）：家具がガタガタ揺れる
+    const s = b.s + (b.shakeUntil > time ? Math.sin(time / 22) * 3 : 0);
     switch (b.kind) {
       case 'sofa':
         q(s, s + w, 0, h1, 0x8c3b4a);
