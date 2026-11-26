@@ -3,13 +3,15 @@ import { GameState } from '../systems/GameState.js';
 import { judgeAnswer } from '../systems/Answer.js';
 import { drawOrb } from '../systems/Orbs.js';
 import { Run } from '../systems/Run.js';
+import { subtitle } from '../systems/Cutscene.js';
+import { Sound } from '../systems/Sound.js';
 
 // 石碑の謎解き（DESIGN.md「石碑」「謎解き」）。赤い部屋（SunHubScene）が使う。
 //   - 8個そろうと、玉は穴にはまったまま石碑がかすかに光り、「これ何点？」が浮かぶ
 //   - 「これ何点？」の入力と判定。不正解の回数・2回目のヒント（黒い染み）・3回目のバッドエンド
 //   - 正解すると、玉が穴から浮かび上がって石碑のまわりを公転し始める（答える前に見せるとヒントが強すぎるため、正解の後だけ）
 //   - 遮光フィルター越しに見る（赤い霧が晴れて、部屋が巨大な球に、石碑がその表面の黒い点に見える）
-// 画面の文字には「太陽」「黒点」を出さない（判定の「惜しい」の文面だけは DESIGN.md の例外）。
+// 画面の文字には「太陽」「黒点」を出さない（返事の表 config/riddle-answers.js の文面だけは DESIGN.md の例外）。
 export class SteleRiddle {
   /**
    * @param scene  SunHubScene
@@ -151,9 +153,10 @@ export class SteleRiddle {
     const r = judgeAnswer(text);
     if (r.kind === 'empty') return 'empty';
     if (r.kind === 'correct') return 'correct';
-    if (r.kind === 'close') {
-      await say(r.message);
-      return 'close';
+    if (r.kind === 'close' || r.kind === 'oogiri') {
+      // 惜しい・大喜利：石碑の奥から返事（まだ封印の中にいる、ボスの声）。不正解に数えない
+      await this.reply(r.message);
+      return r.kind;
     }
     // 不正解に数える：赤い光が強まる
     const wrong = GameState.data.wrongAnswers + 1;
@@ -170,6 +173,20 @@ export class SteleRiddle {
     }
     if (wrong >= 3) return 'badEnd';
     return r.kind;
+  }
+
+  // 石碑の奥からの返事：石碑がぼうっと赤く光り、低い声で、赤みのある字幕
+  async reply(text) {
+    const scene = this.scene;
+    Sound.play('voice');
+    const was = this.glow.visible;
+    this.glow.setVisible(true);
+    scene.cameras.main.shake(260, 0.002);
+    const pulse = scene.tweens.add({ targets: this.engraving, scale: { from: 1, to: 1.12 }, duration: 260, yoyo: true });
+    await subtitle(scene, text, { voice: 'boss', hold: 1300, y: 470 });
+    pulse.stop();
+    this.engraving.setScale(1);
+    this.glow.setVisible(was || SteleRiddle.allPlaced());
   }
 
   // 3回目：探索者が黒い染みになって消える。そのあと不正解の回数を戻して、もう一度答えられる

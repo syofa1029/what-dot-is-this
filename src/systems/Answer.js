@@ -1,5 +1,6 @@
 // 石碑の問い「これ何点？」の答えの判定（DESIGN.md「謎解き」の「答えの判定」）。
-// 画面やゲームの状態には触らない、ただの関数（node でもテストできる）。
+// 画面やゲームの状態には触らない、ただの関数（node でもテストできる）。答えと返事の表は config/riddle-answers.js
+import { CORRECT, CLOSE, OOGIRI } from '../config/riddle-answers.js';
 
 // 入力を正規化する：全角・半角を揃え（NFKC）、カタカナをひらがなにし、空白と句読点を除く
 export function normalizeAnswer(text) {
@@ -11,17 +12,20 @@ export function normalizeAnswer(text) {
     .toLowerCase();
 }
 
-const CORRECT = ['黒点', 'こくてん'];
-const CLOSE = ['太陽', 'たいよう', '日'];
 const NUMBER = /[0-9一二三四五六七八九十百千万零〇]/;
+const find = (table, a) => table.find((row) => row.answers.some((x) => normalizeAnswer(x) === a));
 
 // 戻り値：{ kind, message, countsAsWrong }
-//   kind: 'correct' | 'close' | 'number' | 'wrong' | 'empty'
+//   kind: 'correct' | 'close'（惜しい）| 'oogiri'（大喜利）| 'number' | 'wrong' | 'empty'
+//   惜しい・大喜利は不正解に数えない（何回打っても）
 export function judgeAnswer(text) {
   const a = normalizeAnswer(text);
   if (!a) return { kind: 'empty', message: null, countsAsWrong: false };
-  if (CORRECT.includes(a)) return { kind: 'correct', message: null, countsAsWrong: false };
-  if (CLOSE.includes(a)) return { kind: 'close', message: '惜しい。これは太陽の、何点？', countsAsWrong: false };
+  if (CORRECT.some((x) => normalizeAnswer(x) === a)) return { kind: 'correct', message: null, countsAsWrong: false };
+  const close = find(CLOSE, a);
+  if (close) return { kind: 'close', message: close.reply, countsAsWrong: false };
+  const oogiri = find(OOGIRI, a);
+  if (oogiri) return { kind: 'oogiri', message: oogiri.reply, countsAsWrong: false };
   if (NUMBER.test(a)) return { kind: 'number', message: '数ではない', countsAsWrong: true };
   return { kind: 'wrong', message: '違う', countsAsWrong: true };
 }

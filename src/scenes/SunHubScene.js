@@ -314,7 +314,7 @@ export class SunHubScene extends Phaser.Scene {
     return placed === 0 ? '黒い石板に、大きさの違う8つの穴が横一列に並んでいる。' : `大きさの違う8つの穴。玉がはまっているのは ${placed} つ。`;
   }
 
-  // 「これ何点？」に答える。正解したら止める（ボス戦はまだない）。3回間違えたらバッドエンドのあと、もう一度入力
+  // 「これ何点？」に答える。正解したらボス戦前のムービーへ。惜しい・大喜利はもう一度入力。3回間違えたらバッドエンドのあと、もう一度入力
   async answerRiddle() {
     for (;;) {
       const text = await this.riddle.prompt();
@@ -326,6 +326,8 @@ export class SunHubScene extends Phaser.Scene {
         await this.playIntroA();
         return 'correct';
       }
+      // 惜しい・大喜利（不正解に数えない）：返事のあと、すぐもう一度入力できる（いろいろ試して遊べるように）
+      if (result === 'close' || result === 'oogiri' || result === 'empty') continue;
       if (result !== 'badEnd') return result;
       await this.riddle.badEnd(this.player, (m) => this.say(m));
     }
