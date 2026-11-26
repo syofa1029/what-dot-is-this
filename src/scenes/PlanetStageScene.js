@@ -20,6 +20,7 @@ import { dust, hitStop, sparkle } from '../systems/Feel.js';
 import { Observer, isRequestDone } from '../objects/Observer.js';
 import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
 import { openJournal } from './JournalScene.js';
+import { drawOrbitDiagram } from '../objects/OrbitDiagram.js';
 
 const BANNER_Y = 60; // 部屋の名前の表示の高さ（画面に固定）
 
@@ -884,21 +885,7 @@ export class PlanetStageScene extends Phaser.Scene {
   // （DESIGN.md「謎解き」の配置のルートの手がかり。惑星の名前そのものではなく1文字ずつ）
   showDiagram(kind) {
     const c = this.add.container(480, 260).setScrollFactor(0).setDepth(1001);
-    const g = this.add.graphics();
-    g.fillStyle(0x1a140c, 0.94).fillRect(-200, -200, 400, 400);
-    g.lineStyle(2, 0xc8b574).strokeRect(-200, -200, 400, 400);
-    c.add(g);
-    if (kind === 'orbit') {
-      const labels = ['水', '金', '地', '火', '木', '土', '天', '海'];
-      g.lineStyle(1, 0x8a7a58, 0.8);
-      labels.forEach((_, i) => g.strokeCircle(0, 0, 40 + i * 19)); // 円い道
-      g.lineStyle(2, 0xe8d9a0).strokeCircle(0, 0, 26); // 真ん中の空白の円
-      labels.forEach((t, i) => {
-        const a = -Math.PI / 2 + i * 0.78;
-        const r = 40 + i * 19;
-        c.add(this.add.text(Math.cos(a) * r, Math.sin(a) * r, t, { fontFamily: FONT, fontSize: '16px', color: '#f4ecc8' }).setOrigin(0.5));
-      });
-    }
+    if (kind === 'orbit') drawOrbitDiagram(this, c); // objects/OrbitDiagram.js（記録帳でも小さく出す）
     c.add(this.add.text(0, 182, '▼', { fontFamily: FONT, fontSize: '14px', color: '#c8b574' }).setOrigin(0.5));
     return new Promise((resolve) => {
       const kb = this.input.keyboard;

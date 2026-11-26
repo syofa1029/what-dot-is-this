@@ -40,7 +40,7 @@ export function entryText(id) {
     const text = part === 'a' ? o.before : o.after;
     return text.startsWith('（') ? `${o.name}${text}` : `${o.name}「${text.replace(/\n/g, '')}」`;
   }
-  if (id === 'saturnDiagram') return `${CLUES.saturnOpened}\n真ん中の空白の円を、「水 金 地 火 木 土 天 海」の文字が囲んでいる。`;
+  if (id === 'saturnDiagram') return CLUES.saturnOpened; // 図そのものは JournalScene が文の下に小さく描く
   return clueText(id);
 }
 

@@ -3,6 +3,7 @@ import { FONT, displayHubName, displayRoomName } from '../config/planets.js';
 import { JOURNAL_ROOMS, roomEntries } from '../config/journal.js';
 import { GameState } from '../systems/GameState.js';
 import { Sound } from '../systems/Sound.js';
+import { drawOrbitDiagram } from '../objects/OrbitDiagram.js';
 
 // 記録帳（DESIGN.md「記録帳」）。赤い部屋・惑星の部屋で C（または Tab）を押すと、その場面を止めて上に開く。
 // 左に部屋の一覧（↑↓で選ぶ）、右にその部屋で読んだメモと観測者の言葉（手に入れた順。まだのところは「……」）。
@@ -15,6 +16,7 @@ const PANEL_X = 300;
 const PANEL_W = 610;
 const PANEL_TOP = 92;
 const PANEL_BOTTOM = 470;
+const DIAGRAM_S = 0.4; // 記録帳の砂時計の図の大きさ（一辺160px）
 
 export class JournalScene extends Phaser.Scene {
   constructor() {
@@ -79,7 +81,7 @@ export class JournalScene extends Phaser.Scene {
     const r = this.rooms[this.index];
     this.header?.destroy();
     this.header = this.add.text(PANEL_X, 46, this.labels[this.index].name, { fontFamily: FONT, fontSize: '22px', color: '#f2e6e0' });
-    const items = [...r.read.map((e) => ({ text: e.text, read: true })), ...Array.from({ length: r.unread }, () => ({ text: '……', read: false }))];
+    const items = [...r.read.map((e) => ({ id: e.id, text: e.text, read: true })), ...Array.from({ length: r.unread }, () => ({ text: '……', read: false }))];
     // 欄に収まるまで文字を小さくする
     for (const size of [16, 15, 14, 13, 12]) {
       this.panel.removeAll(true);
@@ -95,6 +97,14 @@ export class JournalScene extends Phaser.Scene {
         const dot = this.add.text(PANEL_X, y, '・', { fontFamily: FONT, fontSize: `${size}px`, color: '#8a7a70' });
         this.panel.add([dot, t]);
         y += t.height + Math.round(size * 0.8);
+        if (it.id === 'saturnDiagram') {
+          // 砂時計の台座の中の図を、文字ではなく図そのまま小さく
+          const half = DIAGRAM_S * 200;
+          const c = this.add.container(PANEL_X + 14 + half, y + half);
+          drawOrbitDiagram(this, c, { s: DIAGRAM_S, labelSize: 10 });
+          this.panel.add(c);
+          y += half * 2 + Math.round(size * 0.8);
+        }
       }
       if (y <= PANEL_BOTTOM) break;
     }

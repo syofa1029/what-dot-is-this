@@ -9,7 +9,7 @@
 // 頼みごとの進み具合はセーブの obs[id]、済んだ頼みは requests（isRequestDone）。話した言葉は clues に 'obs-<id>-a'（聞く前）/
 // 'obs-<id>-b'（聞いたあと）として残し、記録帳に出す。
 import Phaser from 'phaser';
-import { FONT } from '../config/planets.js';
+import { FONT, TILE } from '../config/planets.js';
 import { CLUES } from '../config/clues.js';
 import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
 import { GameState } from '../systems/GameState.js';
@@ -20,6 +20,7 @@ import { sparkle } from '../systems/Feel.js';
 const BODY = 0xd4dcee; // 半透明の人影の色
 const SKIN = 0xe8e2d8;
 const CLOTH = 0xf6f2e6; // 包帯
+const PAGE_AHEAD = 45; // 取り逃したページが飛んでいく先（プレイヤーの何マス先か。全速で走っても、着く前に降りている距離）
 
 export function isRequestDone(id) {
   return (GameState.data.requests ?? []).includes(id);
@@ -314,9 +315,14 @@ export class Observer {
     for (const p of this.pages) {
       if (p.got) continue;
       // ひらひら舞う（風に流されては戻る）
-      p.g.setPosition(p.x + Math.sin(time / 260 + p.ph) * 5, p.y + Math.sin(time / 410 + p.ph) * 4);
-      p.g.setAngle(Math.sin(time / 180 + p.ph) * 35);
-      if (paused) continue;
+      p.g.setPosition(p.x + Math.sin(time / 260 + p.ph) * 5, p.y + (p.hop ?? 0) + Math.sin(time / 410 + p.ph) * 4);
+      p.g.setAngle(Math.sin(time / 180 + p.ph) * (p.flying ? 160 : 35));
+      if (paused || p.flying) continue;
+      // 取り逃した（追い風の向きに追い越した）：ページが追い風に運ばれて、少し先へ飛んでいく（戻らなくていいように）
+      if (player.x > p.x + 48 && !isRequestDone('jupiter')) {
+        this.flyAhead(p, player);
+        continue;
+      }
       if (Math.abs(player.x - p.g.x) < 14 && Math.abs(player.y - 14 - p.g.y) < 20) {
         p.got = true;
         const got = [...(progress('jupiter').pages ?? []), p.i];
@@ -327,6 +333,35 @@ export class Observer {
         this.toast(this.data.lines.picked(got.length));
       }
     }
+  }
+
+  // 追い風に運ばれて、プレイヤーの少し先（約30マス先。台座の右の台地まで）の、平らな地面の上へ飛んでいく。
+  // 窪地（大赤斑）や坂の途中には降りない。高さは地面の1.4行上（走りながら触れる高さ）
+  flyAhead(p, player) {
+    const f = this.features;
+    const s = f.cm.terrainSurface;
+    const toCol = (x) => Math.floor((x - f.mapX) / TILE);
+    const last = s.length - 4;
+    const flat = (c) => s[c] > 0 && [-2, -1, 1, 2].every((d) => s[c + d] === s[c]);
+    // 観測者（台座の手前）を大きく越えた先までは飛ばない。それでもプレイヤーの後ろになるときは、すぐ前へ
+    let c = Math.min(toCol(player.x) + PAGE_AHEAD + p.i * 3, toCol(this.x) + 12, last);
+    if (c <= toCol(player.x) + 2) c = toCol(player.x) + 4;
+    while (c < last && !flat(c)) c += 1;
+    if (!flat(c)) return; // 降りる場所がない（ふつうは起きない）
+    const tx = f.mapX + (c + 0.5) * TILE;
+    const ty = f.mapY + (s[c] - 1.4) * TILE;
+    p.flying = true;
+    Sound.play('page');
+    this.scene.tweens.add({
+      targets: p,
+      x: tx,
+      duration: 1400,
+      ease: 'Sine.easeInOut',
+      onComplete: () => (p.flying = false),
+    });
+    this.scene.tweens.add({ targets: p, y: ty, duration: 1400, ease: 'Sine.easeInOut' });
+    p.hop = 0;
+    this.scene.tweens.add({ targets: p, hop: -56, duration: 700, yoyo: true, ease: 'Sine.easeOut' }); // 一度ふわっと舞い上がってから降りる
   }
 
   toast(text) {
