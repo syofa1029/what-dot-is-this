@@ -186,6 +186,17 @@ const TRACKS = {
       { type: 'drum', vol: 0.4, notes: P('K h s h K K s h') },
     ],
   },
+  // エンドロール：静かで温かい曲。居間の懐かしい旋律、輪の部屋の回る分散和音、深海の遠い高い音、タイトルの低い音をつなげた印象
+  ending: {
+    bpm: 78,
+    stepsPerBeat: 2,
+    voices: [
+      { type: 'triangle', vol: 0.15, gate: 0.9, attack: 0.04, release: 0.6, notes: P('E5 - G5 - C6 - - - B5 - A5 - G5 - - - F5 - E5 - D5 - E5 - C5 - - - - - - - A4 - C5 - E5 - - - D5 - C5 - A4 - - - G4 - A4 - C5 - D5 - C5 - - - - - - -') },
+      { type: 'triangle', vol: 0.12, gate: 0.85, notes: P('C3 G3 E4 G3 A2 E3 C4 E3 F2 C3 A3 C3 G2 D3 B3 D3') },
+      { type: 'sine', vol: 0.035, release: 1.5, gate: 0.3, notes: P('. . . . . . . . . . . . . . G6 . . . . . . . . . . . . . . . E6 . . . . . . . . . . . . . . . C7 . . . . . . . . . . . . . . . D6 .') },
+    ],
+    drones: [{ type: 'sine', freq: 65.4, vol: 0.05, lfo: { rate: 0.1, depth: 0.04 } }],
+  },
   // 逃走パートの回し車：追われる速い曲（低音が駆け足で刻み、上で短い警報のような音）
   escape: {
     bpm: 168,

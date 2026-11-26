@@ -12,6 +12,7 @@
 //   F10    無敵の切り替え（ボス戦の攻撃の見た目・回し車の確認のため）
 //   Shift + 1〜7  その星（1=水星 … 7=天王星）の回し車から直接始める（phase を 'escape' にし、前の星の星珠は持っている）
 //   Shift + 8     海王星のフィナーレの最初から（星珠を7つ持って、海王星につないだエレベーターの中）
+//   Shift + 9     エンドロールから（そのあと目覚め → タイトル）
 //
 // URL に &go=wheel:mercury のように付けると、開いてすぐその場面から始める（画面の確認用）
 import { PLANET_ORDER, RING, offsetOf, displayRoomName } from '../config/planets.js';
@@ -66,6 +67,8 @@ export function installDebug(game) {
     const keys = game.scene.getScenes(true).map((s) => s.scene.key);
     if (keys.includes('EscapeWheel')) return game.scene.getScene('EscapeWheel');
     if (keys.includes('Finale')) return game.scene.getScene('Finale');
+    if (keys.includes('Ending')) return game.scene.getScene('Ending');
+    if (keys.includes('WakeUp')) return game.scene.getScene('WakeUp');
     if (keys.includes('PlanetStage')) return game.scene.getScene('PlanetStage');
     if (keys.includes('SunHub')) return game.scene.getScene('SunHub');
     if (keys.includes('Boss')) return game.scene.getScene('Boss');
@@ -90,7 +93,7 @@ export function installDebug(game) {
     lines.push('F6 正解した直後からムービー');
     lines.push('F7/F8/F9 ボス戦のフェーズ1/2/3から');
     lines.push(`F10 無敵（ボス戦・回し車）：${game.registry.get('bossInvincible') ? 'ON' : 'OFF'}`);
-    lines.push('Shift+1〜7 その星の回し車から  Shift+8 フィナーレから');
+    lines.push('Shift+1〜7 その星の回し車から  Shift+8 フィナーレ  Shift+9 エンドロール');
     lines.push('  1=水星 2=金星 3=地球 4=火星 5=木星 6=土星 7=天王星');
     hud.textContent = lines.join('\n');
   };
@@ -178,6 +181,11 @@ export function installDebug(game) {
     say(`${n}の星の回し車から`);
   };
   for (let n = 1; n <= 7; n++) actions[`Shift+Digit${n}`] = () => startWheel(n);
+  actions['Shift+Digit9'] = () => {
+    escapeState(7);
+    (active() ?? game.scene.getScene('Boot')).scene.start('Ending');
+    say('エンドロールから');
+  };
   actions['Shift+Digit8'] = () => {
     escapeState(7);
     (active() ?? game.scene.getScene('Boot')).scene.start('PlanetStage', { entry: 'resume' });
@@ -192,6 +200,8 @@ export function installDebug(game) {
       const [kind, arg] = go.split(':');
       if (kind === 'wheel') startWheel(ESCAPE_ORDER.indexOf(arg) + 1);
       else if (kind === 'finale') actions['Shift+Digit8']();
+      else if (kind === 'ending') actions['Shift+Digit9']();
+      else if (kind === 'wakeup') active().scene.start('WakeUp');
       else if (kind === 'room' || kind === 'back') {
         // room：逃走パートでその星につないだエレベーターの中から。back：その星の回し車を抜けて戻ってきたところから
         const n = ESCAPE_ORDER.indexOf(arg);

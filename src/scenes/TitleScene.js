@@ -34,14 +34,15 @@ export class TitleScene extends Phaser.Scene {
     this.add.image(0, 0, 'noise').setOrigin(0).setScale(8).setAlpha(0.05).setDepth(30);
     this.time.addEvent({ delay: 120, loop: true, callback: () => redrawNoise(this.textures.get('noise')) });
 
-    // 赤い太陽と、黒い点
+    // 赤い太陽と、黒い点（クリア後は、黒い点は消えている）
+    const cleared = !!GameState.data.cleared;
     const sun = this.add.circle(cx, 200, 90, 0xc81a10);
-    this.add.circle(cx + 26, 184, 9, 0x000000);
+    if (!cleared) this.add.circle(cx + 26, 184, 9, 0x000000);
     this.tweens.add({ targets: sun, scale: 1.04, duration: 1800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
     // タイトル：赤い光がゆっくり脈打つ（後ろに赤い文字を重ねて、明るさと広がりを揺らす）。
     // 名前は表示名のルールどおり（明かされるまでは「赤い部屋」）
-    const name = displayGameTitle(GameState.data.phase);
+    const name = displayGameTitle(cleared ? 'end' : GameState.data.phase);
     const style = { fontFamily: FONT, fontSize: '48px', color: '#f2e6e0' };
     const glow = this.add.text(cx, 340, name, { ...style, color: '#ff2a14', stroke: '#ff2a14', strokeThickness: 10 }).setOrigin(0.5).setAlpha(0.15);
     const title = this.add.text(cx, 340, name, style).setOrigin(0.5);
@@ -52,12 +53,26 @@ export class TitleScene extends Phaser.Scene {
     }
     // 文字の真ん中あたりに、小さな黒い点をそっと置く（気づく人だけ気づく小ネタ）
     // （まわりにかすかな暗い赤の縁。黒い背景の上でも、よく見ればわかる）
-    this.add.circle(cx + 7, 336, 3.6, 0x6a1008, 0.9);
-    this.add.circle(cx + 7, 336, 2.2, 0x000000);
+    // クリア後は、この黒い点が小さな太陽に変わる（「クリア済み」の印）
+    if (cleared) {
+      const halo = this.add.circle(cx + 7, 336, 6, 0xffd060, 0.35);
+      this.add.circle(cx + 7, 336, 3, 0xfff4c0);
+      this.tweens.add({ targets: halo, scale: { from: 0.8, to: 1.5 }, alpha: { from: 0.45, to: 0.1 }, duration: 1600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    } else {
+      this.add.circle(cx + 7, 336, 3.6, 0x6a1008, 0.9);
+      this.add.circle(cx + 7, 336, 2.2, 0x000000);
+    }
 
-    const hasSave = GameState.hasSave();
+    // クリアした後（phase が 'end'）は、つづきから はない。はじめからにしても「クリア済み」は残す
+    const hasSave = GameState.hasSave() && GameState.data.phase !== 'end';
     this.options = [
-      { label: 'はじめから', action: () => GameState.reset() },
+      {
+        label: 'はじめから',
+        action: () => {
+          GameState.reset();
+          if (cleared) GameState.set({ cleared: true });
+        },
+      },
       { label: 'つづきから', action: () => GameState.load(), disabled: !hasSave },
     ];
     this.index = hasSave ? 1 : 0;
