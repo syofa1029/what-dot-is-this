@@ -1,7 +1,7 @@
 // 記録帳（DESIGN.md「記録帳」）：これまでに読んだメモと、観測者の言葉を、部屋ごとに一覧で見る。
 // 部屋の並びは、最初の部屋 → 探索で回る順。部屋ごとに、手に入れた順（セーブの clues の順）に並べ、
 // まだ読んでいないところは「……」にする。文面は clues.js と story.js のものをそのまま使う。
-import { CLUES, MEASURE_SUN } from './clues.js';
+import { CLUES, MEASURE_SUN, clueKind } from './clues.js';
 import { OBSERVERS, WHISPERS } from './story.js';
 import { PLANETS, RING } from './planets.js';
 
@@ -16,7 +16,7 @@ const ENTRIES = {
   venus: [...obs('venus'), 'venusMirror', 'measure-venus'],
   mars: [...obs('mars'), 'marsMemo', 'measure-mars'],
   jupiter: [...obs('jupiter'), 'jupiterGalileo', 'jupiterSpot', 'jupiterDoor', 'measure-jupiter'],
-  saturn: [...obs('saturn'), 'obs-saturn-h', 'saturnHourglass', 'saturnDiagram', 'saturnWheelMemo', 'measure-saturn'],
+  saturn: [...obs('saturn'), 'obs-saturn-h', 'saturnHourglass', 'saturnDiagram', 'saturnWheelTop', 'saturnWheelMemo', 'measure-saturn'],
   uranus: [...obs('uranus'), 'uranusTelescope', 'uranusMemo', 'measure-uranus'],
   neptune: [...obs('neptune'), 'neptuneMemo', 'neptuneEmblem', 'measure-neptune'],
 };
@@ -44,9 +44,15 @@ export function entryText(id) {
   return clueText(id);
 }
 
-// 部屋の項目：読んだもの（手に入れた順）と、まだ読んでいない数
+// 部屋の項目を、メモの種類ごとに分ける（謎のヒントが先、仕掛けのヒントが後）。
+// それぞれ、読んだもの（手に入れた順）と、まだ読んでいない数
 export function roomEntries(room, clues) {
   const all = ENTRIES[room] ?? [];
-  const read = clues.filter((id) => all.includes(id));
-  return { read: read.map((id) => ({ id, text: entryText(id) })), unread: all.length - read.length };
+  const group = (kind) => {
+    const ids = all.filter((id) => clueKind(id) === kind);
+    const read = clues.filter((id) => ids.includes(id));
+    return { kind, read: read.map((id) => ({ id, text: entryText(id) })), unread: ids.length - read.length };
+  };
+  const groups = [group('riddle'), group('mechanism')].filter((g) => g.read.length + g.unread > 0);
+  return { groups, read: groups.flatMap((g) => g.read), unread: groups.reduce((a, g) => a + g.unread, 0) };
 }

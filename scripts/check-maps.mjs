@@ -11,6 +11,7 @@ import { buildCircleMap, escapeClimb, PAD } from '../src/systems/CircleMap.js';
 import { PLANETS, BASE_GRAVITY, WALK_SPEED, JUMP_VELOCITY, TILE } from '../src/config/planets.js';
 import { STAGES } from '../src/stages/index.js';
 import { OBSERVERS } from '../src/config/story.js';
+import { CLUES, CLUE_KIND } from '../src/config/clues.js';
 
 const BODY_W = 12;
 const BODY_H = 26;
@@ -338,6 +339,18 @@ for (const id of ids) {
     : '';
   const belowText = r.below ? `（溶岩の下で戻れない場所 ${r.below} か所。溶岩で入り口へ戻される）` : '';
   console.log(`${r.ok ? 'OK  ' : 'NG  '}${PLANETS[id].name.padEnd(4, '　')} 逃走：崩れた岩の階段（${r.step}行ずつ）で棚の奥の穴まで ${r.reached ? '行ける' : '行けない'}、どこからでも棚へ戻れる${stuckText}${belowText}`);
+}
+// メモの種類（DESIGN.md「メモの種類」）：CLUES のメモは、かならず謎（riddle）か仕掛け（mechanism）のどちらかに決めてある
+console.log('');
+const noKind = Object.keys(CLUES).filter((k) => !['riddle', 'mechanism'].includes(CLUE_KIND[k]));
+const noClue = Object.entries(STAGES).flatMap(([sid, st]) => (st?.notes ?? []).filter((n) => n.clue && !CLUES[n.clue]).map((n) => `${sid}:${n.clue}`));
+if (noKind.length || noClue.length) {
+  failed = true;
+  if (noKind.length) console.log(`NG  メモの種類が決まっていない：${noKind.join('・')}（config/clues.js の CLUE_KIND に足す）`);
+  if (noClue.length) console.log(`NG  文面のないメモ：${noClue.join('・')}`);
+} else {
+  const n = (k) => Object.values(CLUE_KIND).filter((v) => v === k).length;
+  console.log(`OK  メモの種類：謎のヒント ${n('riddle')}・仕掛けのヒント ${n('mechanism')}（すべて決まっている）`);
 }
 if (failed) {
   console.error('\nマップの確認に失敗しました。');

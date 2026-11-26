@@ -10,7 +10,7 @@
 // 'obs-<id>-b'（聞いたあと）として残し、記録帳に出す。
 import Phaser from 'phaser';
 import { FONT, TILE } from '../config/planets.js';
-import { CLUES } from '../config/clues.js';
+import { CLUES, NOTE_TEXT_COLOR } from '../config/clues.js';
 import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
 import { GameState } from '../systems/GameState.js';
 import { Sound } from '../systems/Sound.js';
@@ -430,7 +430,7 @@ export class Observer {
       await this.narr(L.give);
       await this.say(L.reply);
       rememberClue('jupiterGalileo');
-      for (const page of CLUES.jupiterGalileo) await this.dialog.message(page);
+      for (const page of CLUES.jupiterGalileo) await this.dialog.message(page, { color: NOTE_TEXT_COLOR.riddle }); // 謎のヒント（琥珀色の文字）
       await this.complete();
       return this.after();
     }
@@ -471,7 +471,7 @@ export class Observer {
     } else {
       await this.say(L.catch3);
       rememberClue('mercuryEnvelope');
-      for (const page of CLUES.mercuryEnvelope) await this.dialog.message(page);
+      for (const page of CLUES.mercuryEnvelope) await this.dialog.message(page, { color: NOTE_TEXT_COLOR.riddle }); // 謎のヒント（琥珀色の文字）
       await this.complete();
       return this.after();
     }
@@ -486,14 +486,15 @@ export class Observer {
     this.dialog = this.scene.dialog;
     const L = this.data.lines;
     await this.narr(L.end);
-    await this.say(L.clue);
+    await this.say(L.clue, true); // 鏡文字と同じ言葉：謎のヒント
     rememberClue('venusMirror');
     await this.complete();
     return this.after();
   }
 
-  say(text) {
-    return this.dialog.message(text, { name: this.name, portrait: this.portrait });
+  // riddle：謎のヒント（物語のかけら）として、文字を琥珀色にする（DESIGN.md「メモの種類」）。頼みごとのやりとりは白のまま
+  say(text, riddle = false) {
+    return this.dialog.message(text, { name: this.name, portrait: this.portrait, color: riddle ? NOTE_TEXT_COLOR.riddle : undefined });
   }
 
   narr(text) {
@@ -502,19 +503,19 @@ export class Observer {
 
   async before() {
     rememberClue(`obs-${this.id}-a`);
-    await this.say(this.data.before);
+    await this.say(this.data.before, true);
   }
 
   // 時の番人：帰りのパズル（水門と水車）のヒントの一言。まだ言っていなければ言う（記録帳に残る）
   async sayHint() {
     if (GameState.data.clues.includes('obs-saturn-h')) return;
     rememberClue('obs-saturn-h');
-    await this.say(this.data.lines.hint);
+    await this.say(this.data.lines.hint, true);
   }
 
   async after() {
     rememberClue(`obs-${this.id}-b`);
-    await this.say(this.data.after);
+    await this.say(this.data.after, true);
   }
 
   // 頼みが済んだ：玉の台座を覆っていた膜が消える

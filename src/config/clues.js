@@ -38,6 +38,8 @@ export const CLUES = {
   saturnOpened: '開いた台座の中に、古い図が描かれている。',
   // 水車のそばの浜のメモ（帰りのパズルのヒント）
   saturnWheelMemo: '水車の柱に、文字が刻まれている。\n「水が満ちれば、輪はまわる」',
+  // 右上の台地の、玉の台座の後ろの壁の古い紙（配置のルートをそっと後押しする）
+  saturnWheelTop: '台座の後ろの壁に、古い紙が貼られている。\n「どの輪にも、まんなかがある」',
 
   // 天王星（傾いた部屋）。「太陽」はわざと置いている手がかり（DESIGN.md「表示名」）。望遠鏡の持ち主の名前は書かない
   uranusMemo: '望遠鏡のそばの貼り紙。\n「太陽を決して直接見るな」',
@@ -53,6 +55,41 @@ export const CLUES = {
   // 火星（赤錆の部屋）
   marsMemo: '壁際に、錆の色がにじんだ紙切れ。\n「この部屋も赤い。だが、あの部屋ほどではない」',
 };
+
+// メモの2つの種類（DESIGN.md「メモの種類」）。CLUES に足すメモは、かならずここでどちらかに決める（npm run check で確かめる）
+//   riddle    謎のヒント：黒点の答えにつながるもの。古びた紙・羊皮紙（琥珀色〜金色、ふちが焼けている）。メッセージの文字も琥珀色
+//   mechanism 仕掛けのヒント：その場のパズルや進み方。石や金属に刻まれた札（青緑色）。メッセージの文字は白のまま
+// 観測者の言葉（obs-…）・赤い部屋のささやき（whisper-…）・巻尺で測った記録（measure-…）は、いつも riddle
+export const CLUE_KIND = {
+  calendar: 'riddle',
+  tvStatic: 'riddle',
+  tvNews: 'riddle',
+  mercuryEnvelope: 'riddle',
+  venusMirror: 'riddle',
+  jupiterGalileo: 'riddle',
+  jupiterSpot: 'riddle',
+  jupiterDoor: 'mechanism', // 閉ざされた扉（逃走時だけ開く近道）
+  saturnHourglass: 'riddle',
+  saturnLocked: 'mechanism', // 鍵穴がある（鍵で開く仕掛け）
+  saturnUnlock: 'mechanism',
+  saturnOpened: 'riddle', // 中の図
+  saturnWheelMemo: 'mechanism', // 水が満ちれば、輪はまわる
+  saturnWheelTop: 'riddle', // どの輪にも、まんなかがある
+  uranusMemo: 'riddle',
+  uranusTelescope: 'mechanism', // 黒いガラスの覆いが外れて落ちている（横たわる者の頼みごと）
+  neptuneMemo: 'riddle',
+  neptuneEmblem: 'riddle',
+  marsMemo: 'riddle',
+};
+
+// その記録の種類（'riddle' | 'mechanism'）。saturnDiagram（砂時計の台座の中の図）も riddle
+export function clueKind(id) {
+  if (/^(obs|whisper|measure)-/.test(id) || id === 'saturnDiagram') return 'riddle';
+  return CLUE_KIND[id] ?? 'riddle';
+}
+
+// メッセージの文字の色（謎のヒントは少し琥珀色）
+export const NOTE_TEXT_COLOR = { riddle: '#f2d49a', mechanism: '#f4ece6' };
 
 export const ITEMS = {
   tape: {

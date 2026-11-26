@@ -1,6 +1,6 @@
 import { PAD, T } from '../systems/CircleMap.js';
 import { TILE, PLANET_ORDER } from '../config/planets.js';
-import { CLUES, ITEMS, measureText } from '../config/clues.js';
+import { CLUES, ITEMS, measureText, clueKind } from '../config/clues.js';
 import { GameState } from '../systems/GameState.js';
 import { Moon } from './Moon.js';
 import { Shadow } from './Shadow.js';
@@ -169,11 +169,15 @@ export class RoomFeatures {
       });
 
     // 調べられる物
+    // メモの種類（DESIGN.md「メモの種類」）：謎のヒントは琥珀色の古い紙、仕掛けのヒントは青緑色の刻まれた札。
+    // 紙や札でない物（カレンダー・テレビ・砂時計など）は、うしろにその色の淡い光を置いて見分ける
     this.notes = (stage?.notes ?? []).map((n) => {
       const [x, y] = this.toWorld(n.col, n.row);
+      const kind = noteKind(n);
+      if (n.kind !== 'memo') this.objects.push(drawKindGlow(scene, x, y, kind));
       if (n.kind === 'calendar') this.objects.push(drawCalendar(scene, x, y));
       if (n.kind === 'envelope') this.objects.push(drawEnvelope(scene, x, y));
-      if (n.kind === 'memo') this.objects.push(drawMemo(scene, x, y));
+      if (n.kind === 'memo') this.objects.push(kind === 'mechanism' ? drawPlaque(scene, x, y) : drawParchment(scene, x, y, n.onWall));
       if (n.kind === 'mirrorNote') this.objects.push(drawMirrorWriting(scene, x, y));
       if (n.kind === 'sealedDoor') this.objects.push(drawSealedDoor(scene, x, y));
       if (n.kind === 'hourglass') this.objects.push(drawHourglass(scene, x, y));
@@ -815,9 +819,9 @@ export class RoomFeatures {
       const orbs = Object.keys(GameState.data.orbs).filter((k) => PLANET_ORDER.includes(k)).length;
       id = orbs >= 5 ? 'tvNews' : 'tvStatic'; // 玉を5個集めた後だけ、砂嵐の向こうから声がする
     }
-    if (note.kind === 'hourglass') return this.readHourglass();
+    if (note.kind === 'hourglass') return { kind: 'riddle', pages: this.readHourglass() };
     remember(id);
-    return CLUES[id];
+    return { kind: clueKind(id), pages: CLUES[id] };
   }
 
   // 土星の砂時計の台座：文字はいつでも読める。台座は火星の錆びた鍵で開き、中の図が見られる（鍵がなくても先へ進める）
@@ -829,22 +833,23 @@ export class RoomFeatures {
       pages.push(CLUES.saturnOpened, { diagram: 'orbit' });
     } else if (GameState.data.items.includes('rustyKey')) {
       remember('saturnDiagram');
-      pages.push(CLUES.saturnUnlock, { diagram: 'orbit' });
+      // 鍵で開ける文は仕掛けのヒント（白い文字）。中の図は謎のヒント
+      pages.push({ text: CLUES.saturnUnlock, kind: 'mechanism' }, { diagram: 'orbit' });
       // 時の番人の頼み（砂時計の台座を開けてくれ）が済む：玉の台座を覆っていた膜が消える
       if (!isRequestDone('saturn')) {
         markRequestDone('saturn');
-        pages.push(OBSERVERS.saturn.lines.nod);
-        if (this.scene.dissolveMembrane?.()) pages.push(OBSERVER_TEXT.unveiled);
+        pages.push({ text: OBSERVERS.saturn.lines.nod, kind: 'mechanism' });
+        if (this.scene.dissolveMembrane?.()) pages.push({ text: OBSERVER_TEXT.unveiled, kind: 'mechanism' });
       }
     } else {
-      pages.push(CLUES.saturnLocked);
+      pages.push({ text: CLUES.saturnLocked, kind: 'mechanism' });
     }
     return pages;
   }
 
   measure() {
     remember(`measure-${this.planet.id}`);
-    return measureText(this.planet.meters);
+    return { kind: 'riddle', pages: measureText(this.planet.meters) }; // 巻尺で測った記録は謎のヒント
   }
 
   // 円の枠（いちばん外側の壁・床）に触れているか
@@ -1105,9 +1110,44 @@ function drawSealedDoor(scene, x, y) {
   return g;
 }
 
-function drawMemo(scene, x, y) {
+// 調べる物の種類：テレビは手がかり（謎）。ほかは clue の種類（config/clues.js の CLUE_KIND）。clue のない物は謎
+function noteKind(n) {
+  if (n.kind === 'sealedDoor') return 'mechanism';
+  return n.clue ? clueKind(n.clue) : 'riddle';
+}
+
+// 謎のヒントの古い紙（羊皮紙）：琥珀色〜金色で、ふちが焼けている。onWall：壁に貼られた紙（少し大きく、まっすぐ）
+function drawParchment(scene, x, y, onWall = false) {
+  const g = scene.add.graphics({ x, y }).setDepth(onWall ? -1 : 1);
+  if (onWall) {
+    g.fillStyle(0x5a2e10, 0.9).fillRect(-9, -11, 18, 22); // 焼けたふち
+    g.fillStyle(0xd8a850).fillRect(-8, -10, 16, 20);
+    g.fillStyle(0xf0cc7a).fillRect(-6, -8, 12, 16);
+    g.fillStyle(0x7a4a1a).fillRect(-8, -10, 3, 2).fillRect(6, 7, 2, 3).fillRect(-8, 8, 2, 2); // 焦げ
+    g.lineStyle(1, 0x8a5a22, 0.9).lineBetween(-4, -5, 4, -5).lineBetween(-4, -2, 3, -2).lineBetween(-4, 1, 4, 1).lineBetween(-4, 4, 2, 4);
+    return g;
+  }
+  g.fillStyle(0x5a2e10, 0.9).fillTriangle(-8, 7, 8, 5, 6, -2).fillTriangle(-8, 7, 6, -2, -7, -1); // 焼けたふち
+  g.fillStyle(0xe0b060).fillTriangle(-7, 6, 7, 4, 5, -1).fillTriangle(-7, 6, 5, -1, -6, 0);
+  g.fillStyle(0xf4d48a).fillTriangle(-4, 4, 4, 3, 3, 0);
+  g.lineStyle(1, 0x8a5a22).lineBetween(-4, 2, 3, 1).lineBetween(-4, 4, 4, 3);
+  return g;
+}
+
+// 仕掛けのヒントの札：石や金属に刻まれた、青緑色の札（鋲どめ）
+function drawPlaque(scene, x, y) {
   const g = scene.add.graphics({ x, y }).setDepth(1);
-  g.fillStyle(0xd8c8a8).fillTriangle(-7, 6, 7, 4, 5, -1).fillTriangle(-7, 6, 5, -1, -6, 0);
-  g.lineStyle(1, 0x9a6a4a).lineBetween(-4, 2, 3, 1).lineBetween(-4, 4, 4, 3);
+  g.fillStyle(0x1e4a48).fillRoundedRect(-9, -7, 18, 13, 2);
+  g.fillStyle(0x3aa89c).fillRoundedRect(-8, -6, 16, 11, 2);
+  g.lineStyle(1, 0x1e4a48, 1).lineBetween(-5, -2, 5, -2).lineBetween(-5, 1, 3, 1); // 刻まれた線
+  g.fillStyle(0xbff0e8).fillCircle(-6, -4, 1).fillCircle(6, -4, 1).fillCircle(-6, 3, 1).fillCircle(6, 3, 1); // 鋲
+  return g;
+}
+
+// 紙や札でない物のうしろの淡い光（謎：琥珀色、仕掛け：青緑色）
+function drawKindGlow(scene, x, y, kind) {
+  const color = kind === 'mechanism' ? 0x4ad8c8 : 0xf0b850;
+  const g = scene.add.circle(x, y, 22, color, 0.12).setDepth(-1.2);
+  scene.tweens.add({ targets: g, fillAlpha: { from: 0.06, to: 0.18 }, duration: 1600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
   return g;
 }

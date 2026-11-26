@@ -21,6 +21,7 @@ import { Observer, isRequestDone } from '../objects/Observer.js';
 import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
 import { openJournal } from './JournalScene.js';
 import { drawOrbitDiagram } from '../objects/OrbitDiagram.js';
+import { NOTE_TEXT_COLOR } from '../config/clues.js';
 
 const BANNER_Y = 60; // 部屋の名前の表示の高さ（画面に固定）
 
@@ -768,11 +769,17 @@ export class PlanetStageScene extends Phaser.Scene {
   async say(text) {
     this.busy = true;
     this.player.lock();
-    // ページは文字列か { text, mirror }（鏡文字）か { diagram }（図）
-    for (const page of Array.isArray(text) ? text : [text]) {
-      if (typeof page === 'string') await this.dialog.message(page);
+    // text は文字列・ページの配列・{ kind, pages }（メモの種類つき。謎のヒントは文字が琥珀色）
+    // ページは文字列か { text, mirror, kind }（鏡文字・そのページだけの種類）か { diagram }（図）
+    let kind = null;
+    let pages = text;
+    if (text && typeof text === 'object' && !Array.isArray(text) && 'pages' in text) ({ kind, pages } = text);
+    for (const page of Array.isArray(pages) ? pages : [pages]) {
+      const k = (typeof page === 'object' && page.kind) || kind;
+      const color = k ? NOTE_TEXT_COLOR[k] : undefined;
+      if (typeof page === 'string') await this.dialog.message(page, { color });
       else if (page.diagram) await this.showDiagram(page.diagram);
-      else await this.dialog.message(page.text, { mirror: page.mirror });
+      else await this.dialog.message(page.text, { mirror: page.mirror, color });
     }
     this.busy = false;
     this.player.unlock();

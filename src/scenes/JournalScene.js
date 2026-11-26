@@ -16,6 +16,11 @@ const PANEL_X = 300;
 const PANEL_W = 610;
 const PANEL_TOP = 92;
 const PANEL_BOTTOM = 470;
+// メモの種類の見分け（DESIGN.md「メモの種類」）：見出し・印の色・文字の色
+const KIND_LOOK = {
+  riddle: { label: '謎のヒント', mark: '#e0a848', text: '#f2d49a' },
+  mechanism: { label: '仕掛けのヒント', mark: '#4ad8c8', text: '#e8dcd4' },
+};
 const DIAGRAM_S = 0.4; // 記録帳の砂時計の図の大きさ（一辺160px）
 
 export class JournalScene extends Phaser.Scene {
@@ -81,20 +86,33 @@ export class JournalScene extends Phaser.Scene {
     const r = this.rooms[this.index];
     this.header?.destroy();
     this.header = this.add.text(PANEL_X, 46, this.labels[this.index].name, { fontFamily: FONT, fontSize: '22px', color: '#f2e6e0' });
-    const items = [...r.read.map((e) => ({ id: e.id, text: e.text, read: true })), ...Array.from({ length: r.unread }, () => ({ text: '……', read: false }))];
+    // メモの種類ごとに分けて並べる（謎のヒントが先、仕掛けのヒントが後）。見出しと印の色で見分ける
+    const items = [];
+    for (const g of r.groups) {
+      items.push({ header: g.kind });
+      for (const e of g.read) items.push({ id: e.id, text: e.text, read: true, kind: g.kind });
+      for (let i = 0; i < g.unread; i++) items.push({ text: '……', read: false, kind: g.kind });
+    }
     // 欄に収まるまで文字を小さくする
     for (const size of [16, 15, 14, 13, 12]) {
       this.panel.removeAll(true);
       let y = PANEL_TOP;
       for (const it of items) {
+        const look = KIND_LOOK[it.kind ?? it.header];
+        if (it.header) {
+          const h = this.add.text(PANEL_X, y, look.label, { fontFamily: FONT, fontSize: `${size - 2}px`, color: look.mark });
+          this.panel.add(h);
+          y += h.height + Math.round(size * 0.4);
+          continue;
+        }
         const t = this.add.text(PANEL_X + 14, y, it.text, {
           fontFamily: FONT,
           fontSize: `${size}px`,
-          color: it.read ? '#e8dcd4' : '#5a5250',
+          color: it.read ? look.text : '#5a5250',
           lineSpacing: 5,
           wordWrap: { width: PANEL_W - 14, useAdvancedWrap: true },
         });
-        const dot = this.add.text(PANEL_X, y, '・', { fontFamily: FONT, fontSize: `${size}px`, color: '#8a7a70' });
+        const dot = this.add.text(PANEL_X, y, '◆', { fontFamily: FONT, fontSize: `${size - 6}px`, color: it.read ? look.mark : '#4a4240' }).setOrigin(0, -0.3);
         this.panel.add([dot, t]);
         y += t.height + Math.round(size * 0.8);
         if (it.id === 'saturnDiagram') {

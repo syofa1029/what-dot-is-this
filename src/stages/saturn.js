@@ -96,8 +96,10 @@ export default {
   notes: [
     // 台地の砂時計の台座。火星の錆びた鍵で開くと、図が見られる
     { kind: 'hourglass', col: 245.5, row: 288.4, rangeX: 30, rangeY: 40 },
-    // 水車のそばの浜のメモ（帰りのパズルのヒント）
+    // 水車のそばの浜のメモ（帰りのパズルのヒント：仕掛けのヒントの札）
     { kind: 'memo', clue: 'saturnWheelMemo', col: 81.5, row: 332.6 },
+    // 玉の台座の後ろの壁に貼られた古い紙（謎のヒント）。台座の上に立っても、横に立っても読める
+    { kind: 'memo', clue: 'saturnWheelTop', col: 281, row: 287, onWall: true, rangeX: 30, rangeY: 48 },
   ],
 
   // npm run check 用：水に浮くことはシミュレーションする（水面に浮いて立てる・水からのジャンプは弱い）。

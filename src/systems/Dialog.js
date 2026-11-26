@@ -2,6 +2,7 @@ import { FONT } from '../config/planets.js';
 import { Sound } from './Sound.js';
 
 const CHAR_MS = 32; // 1文字ずつ表示する間隔
+const TEXT_COLOR = '#f4ece6';
 
 // メッセージウィンドウと選択肢。カメラに固定して表示する。
 // message() / choose() は Promise を返す。
@@ -61,6 +62,7 @@ export class Dialog {
     this.open = true;
     this._clearOptions();
     this._speaker(opts);
+    this.text.setColor(opts.color ?? TEXT_COLOR); // opts.color：文字の色（謎のヒントは琥珀色。config/clues.js の NOTE_TEXT_COLOR）
     this.box.setVisible(true);
     this.text.setFlipX(!!opts.mirror);
     const chars = Array.from(text);
@@ -106,6 +108,7 @@ export class Dialog {
     this.box.setVisible(true);
     this.cursor.setVisible(false);
     this._speaker();
+    this.text.setColor(TEXT_COLOR);
     this.text.setText(prompt);
     this.text.setFlipX(false);
     this._clearOptions();

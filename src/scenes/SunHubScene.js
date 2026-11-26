@@ -5,7 +5,7 @@ import { Dialog } from '../systems/Dialog.js';
 import { Player } from '../objects/Player.js';
 import { redrawNoise } from '../systems/Textures.js';
 import { drawOrb } from '../systems/Orbs.js';
-import { MEASURE_SUN } from '../config/clues.js';
+import { MEASURE_SUN, NOTE_TEXT_COLOR } from '../config/clues.js';
 import { SteleRiddle } from '../objects/SteleRiddle.js';
 import { BossMovie } from '../objects/BossIntro.js';
 import { Sound } from '../systems/Sound.js';
@@ -467,7 +467,7 @@ export class SunHubScene extends Phaser.Scene {
     this.busy = true;
     this.player.lock();
     if (!GameState.data.clues.includes('measure-sun')) GameState.set({ clues: [...GameState.data.clues, 'measure-sun'] });
-    await this.dialog.message(MEASURE_SUN);
+    await this.dialog.message(MEASURE_SUN, { color: NOTE_TEXT_COLOR.riddle }); // 巻尺で測った記録は謎のヒント
     this.busy = false;
     this.player.unlock();
   }
