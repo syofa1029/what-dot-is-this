@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { FONT } from '../config/planets.js';
 import { Run, HEARTS } from '../systems/Run.js';
+import { Sound } from '../systems/Sound.js';
 
 // 今の数字（ストーリー：被弾数、チャレンジ：タイムとハート）を、ほかのすべての場面の上に重ねて出す。
 // 別のシーンなので、ほかの場面のカメラ（ズーム・揺れ・天王星の傾き）に影響されない。
@@ -28,14 +29,60 @@ export class HudScene extends Phaser.Scene {
       .text(480, 250, '力尽きた……', { fontFamily: FONT, fontSize: '40px', color: '#ff8a70', stroke: '#000000', strokeThickness: 6 })
       .setOrigin(0.5)
       .setAlpha(0);
-    this.game.events.on('run-dead', () => {
+    // ボスの声（逃走パート）：流れを止めない字幕。場面が切り替わっても（出口に飛び込んで暗転しても）残る。
+    // 傾いた画面（天王星）でもまっすぐ読める。o.shake：文字が震える、o.glitch：文字が乱れる、o.weak：少し弱い声
+    this.voice = this.add
+      .text(480, 478, '', { fontFamily: FONT, fontSize: '27px', color: '#ff9c84', stroke: '#000000', strokeThickness: 5 })
+      .setOrigin(0.5)
+      .setAlpha(0);
+    this.voiceO = {};
+    this.game.events.on('boss-say', (text, o = {}) => this.say(text, o));
+        this.game.events.on('run-dead', () => {
       this.dead.setAlpha(0).setScale(1.3);
       this.tweens.add({ targets: this.dead, alpha: 1, scale: 1, duration: 400, ease: 'Back.easeOut' });
       this.tweens.add({ targets: this.dead, alpha: 0, delay: 2200, duration: 500 });
     });
   }
 
+  say(text, o = {}) {
+    const v = this.voice;
+    this.voiceTimer?.remove();
+    this.tweens.killTweensOf(v);
+    this.voiceO = o;
+    this.voiceFull = text;
+    v.setFontSize(o.weak ? 22 : o.big ? 34 : 27).setColor(o.weak ? '#e0a090' : '#ff9c84').setAlpha(o.weak ? 0.85 : 1).setText('');
+    const chars = Array.from(text);
+    let shown = 0;
+    this.voiceTimer = this.time.addEvent({
+      delay: o.fast ? 25 : 40,
+      repeat: chars.length - 1,
+      callback: () => {
+        shown += 1;
+        this.voiceShown = chars.slice(0, shown).join('');
+        if (shown % 2 === 1 && !/[\s　、。…！？「」]/.test(chars[shown - 1])) Sound.play('text', { low: true });
+        if (shown >= chars.length) this.tweens.add({ targets: v, alpha: 0, delay: o.hold ?? 1500, duration: 300 });
+      },
+    });
+    this.voiceShown = '';
+  }
+
+  // 字幕の文字（乱れ・震え）
+  updateVoice() {
+    const v = this.voice;
+    if (v.alpha <= 0) return;
+    const o = this.voiceO;
+    let t = this.voiceShown ?? '';
+    if (o.glitch && Math.random() < 0.35) {
+      const noise = 'ア゛ぁ#%ァ■□！？';
+      t = Array.from(t).map((ch) => (Math.random() < 0.25 ? noise[Math.floor(Math.random() * noise.length)] : ch)).join('');
+    }
+    v.setText(t);
+    const j = o.glitch ? 5 : o.shake ? 2.5 : 0;
+    v.setPosition(480 + (Math.random() - 0.5) * j, 478 + (Math.random() - 0.5) * j);
+  }
+
   update(time, delta) {
+    this.updateVoice();
     const active = this.game.scene.getScenes(true).map((s) => s.scene.key);
     const show = PLAY_SCENES.some((k) => active.includes(k)) && !this.registry.get('hudHidden'); // hudHidden：画面を写して割る演出の間は隠す
     this.c.setVisible(show);

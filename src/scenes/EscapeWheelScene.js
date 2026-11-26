@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { FONT, PLANETS } from '../config/planets.js';
-import { WHEELS, EXIT_HOLE, ORB_HEIGHT, STAR_SYMBOLS } from '../stages/escape.js';
+import { WHEELS, EXIT_HOLE, ORB_HEIGHT, STAR_SYMBOLS, BOSS_VOICE, ESCAPE_ORDER } from '../stages/escape.js';
 import { GameState } from '../systems/GameState.js';
 import { Player } from '../objects/Player.js';
 import { WheelFeatures } from '../objects/WheelFeatures.js';
@@ -117,8 +117,14 @@ export class EscapeWheelScene extends Phaser.Scene {
     this.hum = Sound.start('magmaHum');
     this.events.once('shutdown', () => this.cleanup());
 
-    Music.play('escape');
+    // ボスの感情の高まり：星が進むほど（level 0〜6）、BGM が速く激しく、割れ目の向こうの溶岩が明るく、画面がよく揺れる
+    this.level = Math.max(0, ESCAPE_ORDER.indexOf(id));
+    this.voice = BOSS_VOICE[id] ?? {};
+    Music.play(`escape${this.level}`);
+    this.nextRumble = this.time.now + 3000;
     this.cameras.main.fadeIn(400, 0, 0, 0);
+    // 入ったときのボスの声（天王星は、傾く「ガン」のあと）
+    this.time.delayedCall(cfg.tilt ? 1100 : 600, () => this.bossSay(this.voice.enter, this.voice.enterO));
     if (cfg.tilt) this.tiltIn();
     this.render(this.time.now);
   }
@@ -294,7 +300,9 @@ export class EscapeWheelScene extends Phaser.Scene {
     // トンネルの中（床から天井まで）
     this.sector(g, this.viewS - Math.PI * this.R, this.viewS + Math.PI * this.R, 0, H, colors.tunnel);
     // 部屋の中（天井の奥）は溶岩で満たされ、オレンジに光る
-    g.fillStyle(mix(LAVA, LAVA_HI, 0.3 + 0.3 * pulse), 1).fillCircle(this.CX, this.CY, Math.max(0, this.R - H));
+    // 星が進むほど明るく、速く脈打つ（ボスの感情の高まり）
+    const lp = 0.5 + 0.5 * Math.sin(time / (700 - this.level * 70));
+    g.fillStyle(mix(LAVA, 0xfff0a0, Math.min(0.85, 0.2 + this.level * 0.08 + 0.3 * lp)), 1).fillCircle(this.CX, this.CY, Math.max(0, this.R - H));
     this.features.drawInterior(g, time);
 
     const i0 = Math.floor((this.viewS - this.win * this.R) / T) - 1;
@@ -315,7 +323,7 @@ export class EscapeWheelScene extends Phaser.Scene {
         this.quad(g, i * T, i * T + T, H, H + 2, shade(this.frameColor(ic, 5), 0.7));
       } else {
         // 割れ目のふちが溶岩の光で明るい
-        this.quad(g, i * T, i * T + T, H, H + CEIL_ROWS * T, LAVA_HI, 0.25 + 0.2 * pulse);
+        this.quad(g, i * T, i * T + T, H, H + CEIL_ROWS * T, LAVA_HI, Math.min(0.95, (0.25 + 0.2 * pulse) * (1 + this.level * 0.22)));
       }
     }
     // 床：タイル2段（穴のところはない）。上を流れる縞（ランニングマシン）
@@ -514,6 +522,12 @@ export class EscapeWheelScene extends Phaser.Scene {
       }
     }
 
+    // ボスの感情の高まり：星が進むほど、ときどき画面が揺れる（間隔が短く、強く）
+    if (this.level > 0 && time > this.nextRumble && !this.busy) {
+      this.nextRumble = time + Math.max(1400, 6000 - this.level * 750) * (0.7 + Math.random() * 0.6);
+      this.cameras.main.shake(260 + this.level * 40, 0.0015 + this.level * 0.0007);
+    }
+
     // うなり：マグマが近いほど大きい
     this.hum.setLevel(this.magmaActive() ? 0.12 + 0.88 * (this.edgeK ?? 0) ** 1.4 : 0);
     this.render(time);
@@ -527,6 +541,12 @@ export class EscapeWheelScene extends Phaser.Scene {
     sparkle(this, q.x, q.y, { color: 0xc8f4ff });
     this.cameras.main.flash(160, 180, 230, 255);
     this.showHud('出口が開いた');
+    this.bossSay(this.voice.orb, this.voice.orbO);
+  }
+
+  // ボスの声（流れを止めない字幕。HudScene が出すので、暗転しても残る）
+  bossSay(text, o = {}) {
+    if (text) this.game.events.emit('boss-say', text, o);
   }
 
   // ---------- 攻撃を受けた（systems/Run.js）。死なずに弾かれて、1秒点滅 ----------
@@ -604,6 +624,9 @@ export class EscapeWheelScene extends Phaser.Scene {
     Sound.play('fall');
     const st = GameState.data;
     GameState.set({ starOrbs: [...new Set([...(st.starOrbs ?? []), this.pid])] });
+    // 出口に飛び込んだときのボスの声（木星だけは声なし。遠くで低いうなり）
+    if (this.voice.exit) this.bossSay(this.voice.exit, this.voice.exitO);
+    else Sound.play('deepHum', { dur: 2.5 });
     this.hum.stop(0.6);
     const cam = this.cameras.main;
     cam.fadeOut(600, 0, 0, 0);

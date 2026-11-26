@@ -231,6 +231,28 @@ const TRACKS = {
   },
 };
 
+// 逃走パートの回し車：星が進むほど、速く激しくする（escape0 = 水星 … escape6 = 天王星）。ボスの感情が高まっていくのに合わせる
+//   2つ目の星から裏のハイハット、4つ目から低いうなりの刻み、6つ目から高い警報のような音を重ねる
+for (let i = 0; i < 7; i++) {
+  const voices = [...TRACKS.escape.voices];
+  if (i >= 1) voices.push({ type: 'drum', vol: 0.2, notes: P('. h . h . h . h') });
+  if (i >= 3) voices.push({ type: 'sawtooth', vol: 0.03, gate: 0.45, notes: P('D2 . D2 . D2 . C2 . Bb1 . Bb1 . C2 . C2 .') });
+  if (i >= 5) voices.push({ type: 'square', vol: 0.025, gate: 0.3, notes: P('D6 A5 D6 A5 F6 E6 D6 C6 D6 A5 D6 A5 G6 F6 E6 C#6') });
+  if (i >= 6) voices.push({ type: 'drum', vol: 0.24, notes: P('K K s K K K s s') });
+  TRACKS[`escape${i}`] = { ...TRACKS.escape, bpm: 158 + i * 10, voices };
+}
+// 木星の豪雨のあと、追い風の区間：明るく盛り上がる（長調、軽い刻み）
+TRACKS.escapeBright = {
+  bpm: 184,
+  stepsPerBeat: 2,
+  voices: [
+    { type: 'square', vol: 0.08, gate: 0.5, notes: P('D2 D3 A2 D3 G2 G3 D3 G3 B1 B2 F#2 B2 A1 A2 E2 C#3') },
+    { type: 'square', vol: 0.05, gate: 0.85, notes: P('F#5 - A5 - D6 - . C#6 B5 - A5 - G5 - F#5 - E5 - . A4 C#5 - E5 - A5 - G5 - F#5 - E5 -') },
+    { type: 'triangle', vol: 0.07, gate: 0.4, notes: P('D6 . A5 . F#5 . A5 . G5 . D6 . B5 . G5 .') },
+    { type: 'drum', vol: 0.3, notes: P('K h s h K h s h K h s h K K s s') },
+  ],
+};
+
 const FADE_OUT = 0.8;
 const FADE_IN = 1.0;
 let current = null; // 今鳴っている曲 { name, out, timer, ... }

@@ -40,6 +40,19 @@ export const WHEELS = Object.fromEntries(
   Object.entries(RAW_WHEELS).map(([id, w]) => [id, { ...w, magmaSpeed: Math.round(w.L / (w.time + 2.5)) }]),
 );
 
+// ボスの感情（DESIGN.md「逃走パートのボス」）。水星から離れていくほど、エスカレートする。
+//   mood：感情、enter：回し車に入ったとき、orb：星珠を取ったとき、exit：出口に飛び込んだとき（null なら声なし）
+//   字幕は流れを止めない（HudScene の boss-say）。o は字幕の見せ方（glitch：文字が乱れて震える、weak：少し弱い声）
+export const BOSS_VOICE = {
+  mercury: { mood: '苛立ち', enter: '……待て', orb: 'どこへ行く', exit: '逃げられると思うな' },
+  venus: { mood: '嘲り', enter: '霧に隠れたつもりか。私には見えている', orb: 'はは……震えているぞ', exit: '次の部屋でも、同じことだ' },
+  earth: { mood: '怒り', enter: '……いい加減にしろ', orb: 'それを返せ', exit: '……許さん' },
+  mars: { mood: '執着', enter: 'お前の目を、必ず焼く', orb: '見たな。見たな、見たな', exit: 'どこまでも、どこまでも' },
+  jupiter: { mood: '激昂', enter: '焼け。焼けろ。焼け落ちろ！', orb: 'なぜだ……なぜ止まらない', exit: null, rain: '……雨、だと……！？' },
+  saturn: { mood: '焦り', enter: '……もう手下はいらん。私が、直接やる', orb: '戻れ……戻ってこい……！', exit: '待て、待ってくれ……', exitO: { weak: true } },
+  uranus: { mood: '狂乱', enter: 'あああああああ！', enterO: { glitch: true, big: true, fast: true }, orb: '見るな、見るな、見るなぁ！', orbO: { shake: true }, exit: '……海、だと……？　そこへ行くな……' },
+};
+
 // 逃走パートで回る順（エレベーターの外周は惑星の順に並び直る）
 export const ESCAPE_ORDER = ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'];
 
