@@ -197,6 +197,16 @@ const SFX = {
   },
   // フレアの雨の予告：こもった雨音
   rain: () => noise({ dur: 1.2, vol: 0.05, filter: 'lowpass', f0: 1000, attack: 0.3 }),
+  // 土星：鉄球が水に落ちた「ちゃぷん」
+  splash: () => {
+    noise({ dur: 0.3, vol: 0.09, filter: 'bandpass', f0: 700, f1: 300, q: 1 });
+    tone({ type: 'sine', f0: 420, f1: 180, dur: 0.12, vol: 0.06 });
+  },
+  // 土星：輪の破片が鉄球に当たって砕ける「コツン」
+  rockHit: () => {
+    tone({ type: 'triangle', f0: 520, f1: 260, dur: 0.08, vol: 0.1 });
+    noise({ dur: 0.12, vol: 0.08, filter: 'bandpass', f0: 1200, q: 1.5 });
+  },
   // 天王星：落ちてくる氷塊（ひゅう、と低く）
   iceFall: () => noise({ dur: 0.45, vol: 0.06, filter: 'bandpass', f0: 900, f1: 380, q: 1.2 }),
   drip: () => tone({ type: 'triangle', f0: 950, f1: 600, dur: 0.07, vol: 0.1 }),
