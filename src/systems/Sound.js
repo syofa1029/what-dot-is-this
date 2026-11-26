@@ -223,6 +223,47 @@ const SFX = {
     noise({ dur: 0.35, vol: 0.35, f0: 700, f1: 100 });
   },
   voice: () => tone({ type: 'triangle', f0: 68, dur: 1.4, vol: 0.12, attack: 0.15, vib: { rate: 5, depth: 4 } }),
+  // ---------- 逃走パート ----------
+  // ひびの岩が崩れ落ちる「ガラガラ」
+  rockfall: () => {
+    noise({ dur: 1.1, vol: 0.3, f0: 900, f1: 180, q: 0.8 });
+    [0, 0.12, 0.26, 0.41, 0.6].forEach((at, i) => tone({ type: 'triangle', f0: 160 - i * 14, f1: 60, dur: 0.16, vol: 0.2, at }));
+  },
+  // 溶岩が扉の外に押し寄せる「ドン」
+  lavaSlam: () => {
+    tone({ type: 'triangle', f0: 90, f1: 30, dur: 0.6, vol: 0.5 });
+    noise({ dur: 0.8, vol: 0.32, f0: 700, f1: 90 });
+  },
+  // 星珠を取った「チン」（出口が開いた）
+  starOrb: () => {
+    tone({ type: 'sine', f0: 1568, dur: 1.0, vol: 0.15 });
+    tone({ type: 'sine', f0: 2349, dur: 0.7, vol: 0.07, at: 0.08 });
+    tone({ type: 'triangle', f0: 784, dur: 0.5, vol: 0.06, at: 0.02 });
+  },
+  // 床の穴へ落ちる
+  fall: () => tone({ type: 'triangle', f0: 600, f1: 120, dur: 0.5, vol: 0.12 }),
+  // 星珠が紋章の穴にはまる（1つごとに少しずつ高く。o.i：何個目か）
+  emblemSocket: (o = {}) => {
+    const f = 523 * 2 ** ((o.i ?? 0) / 12 * 2);
+    tone({ type: 'sine', f0: f, dur: 0.8, vol: 0.13 });
+    tone({ type: 'triangle', f0: f / 2, dur: 0.3, vol: 0.12 });
+  },
+  // 海が割れる・大洪水
+  flood: (o = {}) => {
+    const d = o.dur ?? 3;
+    noise({ dur: d, vol: 0.34, filter: 'lowpass', f0: 300, f1: 1800, swell: true });
+    tone({ type: 'triangle', f0: 40, f1: 60, dur: d, vol: 0.2 });
+  },
+  // 海竜の咆哮
+  roar: () => {
+    tone({ type: 'sawtooth', f0: 110, f1: 70, dur: 1.4, vol: 0.12, vib: { rate: 8, depth: 10 } });
+    noise({ dur: 1.4, vol: 0.18, filter: 'bandpass', f0: 500, f1: 260, q: 1.2 });
+  },
+  // スマホのアラームの振動「ブーッ」
+  buzz: () => {
+    tone({ type: 'square', f0: 62, dur: 0.42, vol: 0.12, attack: 0.02, vib: { rate: 30, depth: 6 } });
+    noise({ dur: 0.42, vol: 0.05, filter: 'lowpass', f0: 180 });
+  },
 };
 
 // ---------- 鳴り続ける音 ----------
@@ -249,6 +290,28 @@ const LOOPS = {
     o.start();
     g.gain.exponentialRampToValueAtTime(0.25, now() + 1.5);
     return { gain: g, nodes: [src, o] };
+  },
+  // 逃走パートのマグマの低いうなり。音量は setLevel(0〜1) で変える（マグマが近いほど大きい）
+  magmaHum: () => {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 200;
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.value = 41;
+    const og = ctx.createGain();
+    og.gain.value = 0.7;
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    src.connect(f).connect(g);
+    o.connect(og).connect(g);
+    g.connect(sfxBus);
+    src.start();
+    o.start();
+    return { gain: g, nodes: [src, o], max: 0.34 };
   },
 };
 
@@ -307,11 +370,16 @@ export const Sound = {
   },
 
   start(name) {
-    const dummy = { stop() {} };
+    const dummy = { stop() {}, setLevel() {} };
     if (!ctx || !LOOPS[name]) return dummy;
     try {
       const h = LOOPS[name]();
       const handle = {
+        // 音量を変える（0〜1。h.max が最大。max のない音では何もしない）
+        setLevel(k) {
+          if (!h.max || !loops.has(handle)) return;
+          h.gain.gain.setTargetAtTime(Math.max(0.0001, h.max * Math.min(1, Math.max(0, k))), now(), 0.12);
+        },
         stop(fade = 0.4) {
           if (!loops.has(handle)) return;
           loops.delete(handle);

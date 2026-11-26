@@ -9,8 +9,12 @@
 //   F5     セーブを消して最初から（タイトルへ）
 //   F6     正解した直後からボス戦前のムービーを流す（玉を8個はめた状態にして、赤い部屋で）
 //   F7〜F9 ボス戦のフェーズ1〜3から
-//   F10    ボス戦の無敵の切り替え（攻撃の見た目を確認するため）
+//   F10    無敵の切り替え（ボス戦の攻撃の見た目・回し車の確認のため）
+//   Shift + 1〜7  その星（1=水星 … 7=天王星）の回し車から直接始める（phase を 'escape' にし、前の星の星珠は持っている）
+//
+// URL に &go=wheel:mercury のように付けると、開いてすぐその場面から始める（画面の確認用）
 import { PLANET_ORDER, RING, offsetOf, displayRoomName } from '../config/planets.js';
+import { ESCAPE_ORDER } from '../stages/escape.js';
 import { GameState } from '../systems/GameState.js';
 
 const ALL_ITEMS = ['tape', 'rustyKey', 'solarFilter'];
@@ -59,6 +63,7 @@ export function installDebug(game) {
 
   const active = () => {
     const keys = game.scene.getScenes(true).map((s) => s.scene.key);
+    if (keys.includes('EscapeWheel')) return game.scene.getScene('EscapeWheel');
     if (keys.includes('PlanetStage')) return game.scene.getScene('PlanetStage');
     if (keys.includes('SunHub')) return game.scene.getScene('SunHub');
     if (keys.includes('Boss')) return game.scene.getScene('Boss');
@@ -82,7 +87,9 @@ export function installDebug(game) {
     lines.push('F5 セーブを消して最初から');
     lines.push('F6 正解した直後からムービー');
     lines.push('F7/F8/F9 ボス戦のフェーズ1/2/3から');
-    lines.push(`F10 ボス戦の無敵：${game.registry.get('bossInvincible') ? 'ON' : 'OFF'}`);
+    lines.push(`F10 無敵（ボス戦・回し車）：${game.registry.get('bossInvincible') ? 'ON' : 'OFF'}`);
+    lines.push('Shift+1〜7 その星の回し車から');
+    lines.push('  1=水星 2=金星 3=地球 4=火星 5=木星 6=土星 7=天王星');
     hud.textContent = lines.join('\n');
   };
   renderHud();
@@ -130,7 +137,7 @@ export function installDebug(game) {
     F10: () => {
       const on = !game.registry.get('bossInvincible');
       game.registry.set('bossInvincible', on);
-      say(`ボス戦の無敵：${on ? 'ON' : 'OFF'}`);
+      say(`無敵：${on ? 'ON' : 'OFF'}`);
     },
     F5: () => {
       GameState.clear();
@@ -150,10 +157,55 @@ export function installDebug(game) {
     };
   }
 
+  // 逃走パートの途中の状態にそろえる（n = ESCAPE_ORDER の番号。その星の前までの星珠は持っている）
+  const escapeState = (n) => {
+    GameState.set({
+      orbs: Object.fromEntries(PLANET_ORDER.map((id) => [id, 'placed'])),
+      phase: n >= 7 ? 'finale' : 'escape',
+      bossPhase: 'pinch',
+      escapeAt: n,
+      starOrbs: ESCAPE_ORDER.slice(0, Math.min(n, 7)),
+      revolutions: n + 1,
+    });
+  };
+  const startWheel = (n) => {
+    const id = ESCAPE_ORDER[n - 1];
+    escapeState(n - 1);
+    const s = active();
+    (s ?? game.scene.getScene('Boot')).scene.start('EscapeWheel', { planet: id });
+    say(`${n}の星の回し車から`);
+  };
+  for (let n = 1; n <= 7; n++) actions[`Shift+Digit${n}`] = () => startWheel(n);
+
+  // URL の &go=…（開いてすぐその場面から）
+  const go = new URLSearchParams(location.search).get('go');
+  if (go) {
+    const run = () => {
+      if (!active()) return setTimeout(run, 100);
+      const [kind, arg] = go.split(':');
+      if (kind === 'wheel') startWheel(ESCAPE_ORDER.indexOf(arg) + 1);
+      else if (actions[kind]) actions[kind](arg);
+    };
+    setTimeout(run, 300);
+  }
+  // 画面の確認用：&inv で無敵、&hold=ArrowRight でそのキーを押しっぱなしにする
+  const qs = new URLSearchParams(location.search);
+  if (qs.has('inv')) game.registry.set('bossInvincible', true);
+  const hold = qs.get('hold');
+  if (hold) {
+    const codes = { ArrowRight: 39, ArrowLeft: 37, ArrowUp: 38, Space: 32 };
+    setTimeout(() => {
+      const ev = new KeyboardEvent('keydown', { key: hold, code: hold });
+      Object.defineProperty(ev, 'keyCode', { get: () => codes[hold] });
+      window.dispatchEvent(ev);
+    }, Number(qs.get('holdAt') ?? 600));
+  }
+
   window.addEventListener(
     'keydown',
     (e) => {
-      const key = /^F([1-9]|10)$/.test(e.key) ? e.key : e.code;
+      const base = /^F([1-9]|10)$/.test(e.key) ? e.key : e.code;
+      const key = e.shiftKey && actions[`Shift+${base}`] ? `Shift+${base}` : base;
       const act = actions[key];
       if (!act) return;
       if (document.activeElement?.tagName === 'INPUT') return; // 答えの入力中は数字をそのまま打てるように

@@ -186,6 +186,27 @@ const TRACKS = {
       { type: 'drum', vol: 0.4, notes: P('K h s h K K s h') },
     ],
   },
+  // 逃走パートの回し車：追われる速い曲（低音が駆け足で刻み、上で短い警報のような音）
+  escape: {
+    bpm: 168,
+    stepsPerBeat: 2,
+    voices: [
+      { type: 'square', vol: 0.09, gate: 0.5, notes: P('D2 D3 D2 D3 D2 D3 C3 D3 Bb1 Bb2 Bb1 Bb2 C2 C3 C2 E3') },
+      { type: 'square', vol: 0.05, gate: 0.8, notes: P('D5 - . A4 D5 - E5 - F5 - E5 - D5 - C5 - Bb4 - . F4 Bb4 - C5 - D5 - C5 - A4 - . .') },
+      { type: 'triangle', vol: 0.08, gate: 0.4, notes: P('. . . . . . . . . . . . . . A5 . . . . . . . . . . . . . E5 . F5 .') },
+      { type: 'drum', vol: 0.32, notes: P('K h s h K K s h') },
+    ],
+  },
+  // 逃走パートの部屋（扉から棚まで）：低く鳴り続ける不安な音と速い鼓動
+  escapeRoom: {
+    bpm: 132,
+    stepsPerBeat: 2,
+    voices: [
+      { type: 'drum', vol: 0.36, notes: P('K . K . . . . . K . K . . . . .') },
+      { type: 'square', vol: 0.04, gate: 0.3, notes: P('. . . . . . . . . . . . . . A5 . . . . . . . . . . . . . . G#5 . .') },
+    ],
+    drones: [{ type: 'sawtooth', freq: 36.7, vol: 0.07, filter: 180, lfo: { rate: 0.5, depth: 0.3 } }],
+  },
   // 正解したあとのムービー：太陽の全景で大きく広がる音（静寂は Music.stop で作る）
   vast: {
     bpm: 50,

@@ -62,7 +62,14 @@ export class PlanetStageScene extends Phaser.Scene {
       .setDepth(20)
       .setVisible(false);
 
-    if (this.entry === 'resume') {
+    if (this.entry === 'wheelReturn') {
+      // 回し車の出口の穴に落ちた：エレベーターの真上から落ちてきて、扉の前に着地する
+      this.buildRoom(data.planet);
+      this.room.entered = true;
+      this.curtain.setAlpha(0);
+      this.elevator.open(0);
+      this.player.body.reset(ELEV.MAP_X + 2 * TILE, -60);
+    } else if (this.entry === 'resume') {
       // 途中の部屋に戻る：最後にいた部屋につないで扉を開ける
       this.buildRoom(roomAt(GameState.data.ringOffset));
       this.time.delayedCall(600, () => this.openDoor());
