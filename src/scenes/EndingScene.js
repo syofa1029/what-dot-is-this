@@ -4,6 +4,9 @@ import { GameState } from '../systems/GameState.js';
 import { Music } from '../systems/Music.js';
 import { drawOrb } from '../systems/Orbs.js';
 import { holdSkip } from '../systems/Cutscene.js';
+import { drawObserverPose } from '../objects/Observer.js';
+import { OBSERVERS } from '../config/story.js';
+import { RING } from '../config/planets.js';
 
 // エンドロール（DESIGN.md「エンドロール」）。黒い画面に白い文字が、下から上へゆっくり流れる。
 // 背景を水星から海王星までの玉が順番に横切っていき、最後に太陽が白く輝いて終わる。そのあと目覚め（WakeUpScene）へ。
@@ -33,6 +36,7 @@ const CREDITS = [
   ['end', 'Thank you for playing'],
 ];
 const SCROLL = 34; // 文字が流れる速さ（px/秒）
+const OBS_RISE = 46; // 観測者が昇っていく速さ（px/秒）
 
 export class EndingScene extends Phaser.Scene {
   constructor() {
@@ -73,6 +77,22 @@ export class EndingScene extends Phaser.Scene {
       g.setPosition(fromLeft ? -60 : 1020, 90 + ((i * 137) % 360));
       this.tweens.add({ targets: g, x: fromLeft ? 1020 : -60, y: g.y + (i % 3 - 1) * 40, duration: 9000, delay: 1500 + i * 3200, ease: 'Linear' });
     });
+    // 8人の観測者が、出会った順に1人ずつ、左右交互に下から昇っていく。呼び名だけ出す。
+    // 後の人ほど包帯がほどけていき、最後の「目のない者」は途中で止まって、小さく手を振る
+    this.observers = RING.map((id, i) => {
+      const d = OBSERVERS[id];
+      const last = i === RING.length - 1;
+      const x = i % 2 === 0 ? 170 : 790;
+      const c = this.add.container(x, 600).setDepth(4).setAlpha(0);
+      const g = this.add.graphics().setScale(2.2);
+      const label = this.add.text(0, 14, d.name, { fontFamily: FONT, fontSize: '15px', color: '#b8b0b8' }).setOrigin(0.5, 0);
+      c.add([g, label]);
+      const o = { id, d, c, g, last, bandage: 1 - (i / (RING.length - 2)) * 0.92, at: 1200 + i * 3000, stopY: last ? 330 : null };
+      this.tweens.add({ targets: c, alpha: 0.8, duration: 900, delay: o.at });
+      return o;
+    });
+    this.startTime = this.time.now;
+
     // 最後に太陽が白く輝く
     this.sun = this.add.circle(480, 270, 60, 0xffffff, 0).setDepth(3);
     this.sunGlow = this.add.circle(480, 270, 120, 0xfff6d8, 0).setDepth(3);
@@ -84,6 +104,7 @@ export class EndingScene extends Phaser.Scene {
   update(time, delta) {
     if (this.done) return;
     this.credits.y -= SCROLL * (delta / 1000);
+    this.updateObservers(time, delta);
     // 文字が流れきる少し前から、太陽が白く輝き始める
     const left = this.credits.y + this.creditsH;
     if (left < 420 && !this.shining) {
@@ -91,6 +112,18 @@ export class EndingScene extends Phaser.Scene {
       this.tweens.add({ targets: this.sun, fillAlpha: 1, scale: 1.4, duration: 4000, ease: 'Sine.easeInOut' });
       this.tweens.add({ targets: this.sunGlow, fillAlpha: 0.35, scale: 2.4, duration: 4500, ease: 'Sine.easeInOut' });
       this.time.delayedCall(6500, () => this.finish());
+    }
+  }
+
+  updateObservers(time, delta) {
+    const t = time - this.startTime;
+    for (const o of this.observers) {
+      if (t < o.at) continue;
+      // 昇っていく（目のない者は途中で止まる）
+      if (o.stopY === null || o.c.y > o.stopY) o.c.y -= OBS_RISE * (delta / 1000) * (o.stopY !== null ? Math.max(0.15, Math.min(1, (o.c.y - o.stopY) / 120)) : 1);
+      const waving = o.last && o.c.y < o.stopY + 6;
+      drawObserverPose(o.g, o.d.pose, { bandage: o.d.pose === 'eyeless' ? 0 : o.bandage, t: time, arm: waving ? 'wave' : undefined, wave: time / 160 });
+      if (o.c.y < -120) o.c.setVisible(false);
     }
   }
 
