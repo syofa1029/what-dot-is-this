@@ -27,6 +27,7 @@ import { UltCutIn } from '../objects/UltCutIn.js';
 // フェーズ名は画面に出さない。
 
 const { W, FLOOR_Y, FX_DEPTH, STAND_BEAM_Y, JUMP_BEAM_Y } = A;
+const FIRST_ATTACK_DELAY = 500; // フェーズが始まってから最初の攻撃までに足す間（ミリ秒）
 const ELEV_X = W / 2;
 const BOSS_Y = 34; // 本体の中心（上半分は画面の外）
 const EYE_R = 18;
@@ -402,6 +403,9 @@ export class BossScene extends Phaser.Scene {
     this.busy = false;
     p.unlock();
     if (mode !== 'retry') this.say(START_LINES[phase]); // 始まりのセリフ（戦いは止めない）
+    // 最初の攻撃までの間を少し長く（心の準備）。最初の攻撃だけ予告も長い（BossAttacks.js の firstWarnMul）
+    if (!(await this.w(gen, FIRST_ATTACK_DELAY))) return;
+    this.firstWarn = { at: null, extra: 0 };
     this.fight(gen);
   }
 
@@ -1320,6 +1324,12 @@ export class BossScene extends Phaser.Scene {
 
   // 待ったあと、まだ同じ流れ（ミスしていない）なら true
   async w(gen, ms) {
+    // フェーズの最初の攻撃で予告がのびたぶんを、そのあとの最初の待ちにたす（攻撃の間隔がつまらないように）
+    const f = this.firstWarn;
+    if (f?.extra && !f.used) {
+      f.used = true;
+      ms += f.extra * 1000;
+    }
     await this.wait(ms);
     return gen === this.gen;
   }

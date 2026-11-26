@@ -103,11 +103,29 @@ function add(scene, h) {
   return hz;
 }
 
+// ---------- 各フェーズの最初の攻撃（DESIGN.md「ボス戦」共通ルール） ----------
+// フェーズの最初（やり直しも）の攻撃だけ、予告を FIRST_WARN 倍にする。同じ瞬間（30ミリ秒以内）に出た攻撃はすべて。
+// BossScene が scene.firstWarn = { at: null, extra: 0 } を置く。のびた予告のぶん（秒）は extra に残し、
+// BossScene の次の待ち（w）にたして、そのあとの攻撃の間隔がつまらないようにする
+export const FIRST_WARN = 2;
+function firstWarnMul(scene, previewSec) {
+  const f = scene.firstWarn;
+  if (!f) return 1;
+  if (f.at === null) f.at = scene.time.now;
+  if (scene.time.now - f.at > 30) {
+    scene.firstWarn = null;
+    return 1;
+  }
+  f.extra = Math.max(f.extra, previewSec * (FIRST_WARN - 1));
+  return FIRST_WARN;
+}
+
 // ---------- 触手の叩きつけ ----------
 // style 'shadow'（フェーズ1）：落ちる場所に影が広がる。'fire'（フェーズ2・3）：炎をまとい、落ちる場所の地面が赤く光る。
 // burnLife：落ちた場所のまわりが燃え続ける秒数
 export function slam(scene, x, { preview = 0.8, stay = 0.45, style = 'shadow', burnLife = 0 } = {}) {
   x = Phaser.Math.Clamp(x, 30, W - 30);
+  preview *= firstWarnMul(scene, preview); // フェーズの最初の攻撃は、予告が長い（0.8秒 → 1.6秒）
   const g = scene.add.graphics().setDepth(FX_DEPTH);
   const warn = scene.add.graphics().setDepth(FX_DEPTH - 1);
   const top = -10;
@@ -246,7 +264,7 @@ export function flare(scene, from, tx) {
 
 // ---------- 床を這う黒い影（フェーズ1） ----------
 export function crawler(scene, dir, speed) {
-  const WARN = 0.6;
+  const WARN = 0.6 * firstWarnMul(scene, 0.6);
   const startX = dir > 0 ? -40 : W + 40;
   const xAt = (tt) => startX + dir * speed * Math.max(0, tt - WARN);
   const g = scene.add.graphics().setDepth(FX_DEPTH);
@@ -281,20 +299,22 @@ export function crawler(scene, dir, speed) {
 // ---------- 目の光線（横一直線） ----------
 // 目が茎の先について画面の端（side：-1 左 / 1 右）まで伸び、高さ y で横一直線に撃つ。
 //   0.45秒 伸びる → 0.6秒 細い照準線 → 0.4秒 照準線が赤く点滅 → 0.35秒 太い光線 → 0.4秒 戻る
+//   （フェーズの最初の攻撃のときは、細い照準線が2倍の1.2秒）
 // root()：茎の根元（本体の上の位置）を返す関数
 export const HBEAM_FIRE_AT = 0.45 + 0.6 + 0.4; // 出てから撃つまで（秒）
 export function hbeam(scene, { y, side, root }) {
   const ex = side < 0 ? 22 : W - 22;
   const T_GO = 0.45;
-  const T_AIM = 0.6;
+  const T_AIM = 0.6 * firstWarnMul(scene, 0.6);
   const T_BLINK = 0.4;
   const T_FIRE = 0.35;
   const T_BACK = 0.4;
   const END = T_GO + T_AIM + T_BLINK + T_FIRE + T_BACK;
+  const FIRE_AT = T_GO + T_AIM + T_BLINK;
   const stalk = scene.add.graphics().setDepth(FX_DEPTH);
   const g = scene.add.graphics().setDepth(FX_DEPTH + 1);
   const dir = -side;
-  const firing = (tt) => tt >= HBEAM_FIRE_AT && tt < HBEAM_FIRE_AT + T_FIRE;
+  const firing = (tt) => tt >= FIRE_AT && tt < FIRE_AT + T_FIRE;
   return add(scene, {
     kind: 'hbeam',
     step(t, dt) {
@@ -320,7 +340,7 @@ export function hbeam(scene, { y, side, root }) {
         g.fillStyle(0xff3020, 0.5).fillCircle(eyeX, eyeY, 26);
       } else if (firing(t)) {
         // 効果音：光線「ビーッ」
-        if (t - dt < HBEAM_FIRE_AT) Sound.play('beam');
+        if (t - dt < FIRE_AT) Sound.play('beam');
         g.fillStyle(0xff5020, 0.45).fillRect(Math.min(x0, x1), y - 12, Math.abs(x1 - x0), 24);
         g.fillStyle(0xfff0e0, 1).fillRect(Math.min(x0, x1), y - 5, Math.abs(x1 - x0), 10);
       }
