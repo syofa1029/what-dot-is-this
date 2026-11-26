@@ -12,6 +12,8 @@ import { Sound } from '../systems/Sound.js';
 import { Music } from '../systems/Music.js';
 import { holdSkip } from '../systems/Cutscene.js';
 import { WHISPERS, unrestLevel } from '../config/story.js';
+import { openJournal } from './JournalScene.js';
+import { rememberClue } from '../objects/Observer.js';
 
 // 闇の部屋の明かり：中心が透明で、ふちへ向かって黒が残る（RenderTexture の erase に使う）
 function ensureLightTextures(scene) {
@@ -94,6 +96,10 @@ export class SunHubScene extends Phaser.Scene {
       .setVisible(false);
 
     this.busy = false;
+    // 記録帳（C か Tab）
+    this.wantJournal = false;
+    this.input.keyboard.addCapture('TAB');
+    for (const k of ['keydown-C', 'keydown-TAB']) this.input.keyboard.on(k, () => (this.wantJournal = true));
     if (prologue) this.playPrologue();
     else cam.fadeIn(500, 0, 0, 0);
     if (data?.from === 'elevator') this.redBloom();
@@ -537,6 +543,7 @@ export class SunHubScene extends Phaser.Scene {
         .filter((n) => n > before && n <= placed && placed < 8)
         .pop();
       if (heard) {
+        rememberClue(`whisper-${heard}`); // 記録帳に残る
         await this.whisper(WHISPERS[heard]);
         this.applyUnrest(unrestLevel(placed)); // 声がしたあとは、赤の揺らめきが少し強くなる
       }
@@ -711,6 +718,9 @@ export class SunHubScene extends Phaser.Scene {
   // ---------- 毎フレーム ----------
   update(time, delta) {
     const p = this.player;
+    // 記録帳：C か Tab が押されたか（ムービー中などに押したぶんは捨てる）
+    const wantJournal = this.wantJournal;
+    this.wantJournal = false;
     p.update(time);
     this.riddle.update(time, delta);
     if (this.darkRoom) {
@@ -724,6 +734,10 @@ export class SunHubScene extends Phaser.Scene {
       return;
     }
     if (this.inMovie) return; // ボス戦前のムービー中は、霧や↑の表示をいじらない（ムービーが消していく）
+    if (wantJournal && !this.busy && !this.dialog.open && document.activeElement?.tagName !== 'INPUT') {
+      openJournal(this, 'hub');
+      return;
+    }
 
     // 見えない壁：端では押し戻される
     if (p.x < EDGE) p.x += (EDGE - p.x) * 0.15;

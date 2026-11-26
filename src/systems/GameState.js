@@ -24,6 +24,7 @@ const defaults = () => ({
   starOrbs: [],
   clues: [], // 読んだメモと、観測者の言葉（'obs-earth-a' など）のid。手に入れた順（記録帳の並び）
   items: [],
+  visited: [], // 入ったことのある部屋（記録帳で部屋の名前を出す）
   requests: [], // 観測者の頼みごとが済んだ部屋（玉の台座の膜が消える）
   obs: {}, // 観測者ごとの進み具合（{ earth: { met: true }, mercury: { catches: 2 }, jupiter: { pages: [0, 2] }, … }）
   wrongAnswers: 0,

@@ -105,7 +105,7 @@ export class TitleScene extends Phaser.Scene {
     this.showMain(hasSave ? 1 : 0);
 
     this.add
-      .text(cx, 515, '←→ 移動　Z / Space ジャンプ　↑ 乗る・調べる　Enter 決定　M 音のオン／オフ', {
+      .text(cx, 515, '←→ 移動　Z / Space ジャンプ　↑ 乗る・調べる　Enter 決定　C 記録帳　M 音のオン／オフ', {
         fontFamily: FONT,
         fontSize: '14px',
         color: '#8a7f7a',

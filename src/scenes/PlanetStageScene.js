@@ -19,6 +19,7 @@ import { Music } from '../systems/Music.js';
 import { dust, hitStop, sparkle } from '../systems/Feel.js';
 import { Observer, isRequestDone } from '../objects/Observer.js';
 import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
+import { openJournal } from './JournalScene.js';
 
 const BANNER_Y = 60; // 部屋の名前の表示の高さ（画面に固定）
 
@@ -74,6 +75,10 @@ export class PlanetStageScene extends Phaser.Scene {
     cam.startFollow(this.player, true, 0.15, 0.15);
 
     this.dialog = new Dialog(this);
+    // 記録帳（C か Tab）。押されたことだけ覚えて、update で開く
+    this.wantJournal = false;
+    this.input.keyboard.addCapture('TAB');
+    for (const k of ['keydown-C', 'keydown-TAB']) this.input.keyboard.on(k, () => (this.wantJournal = true));
     this.banner = this.add
       .text(480, BANNER_Y, '', { fontFamily: FONT, fontSize: '28px', color: '#ffffff', stroke: '#000000', strokeThickness: 4 })
       .setOrigin(0.5)
@@ -781,7 +786,7 @@ export class PlanetStageScene extends Phaser.Scene {
       }
       if (!room.entered) {
         room.entered = true;
-        GameState.set({ lastRoom: room.planet.id });
+        GameState.set({ lastRoom: room.planet.id, visited: [...new Set([...(GameState.data.visited ?? []), room.planet.id])] });
       }
       // 台座の左（台座の上面から6行下まで）に地面があればそこへ（坂の途中の台座は、左の地面が少し低い）。
       // 浮いた台座（水星など）で下に地面がなければ、台座の左端の上へ（玉にすぐ届く）
@@ -833,7 +838,7 @@ export class PlanetStageScene extends Phaser.Scene {
     cam.fadeIn(260, 0, 0, 0);
     if (!room.entered) {
       room.entered = true;
-      GameState.set({ lastRoom: room.planet.id });
+      GameState.set({ lastRoom: room.planet.id, visited: [...new Set([...(GameState.data.visited ?? []), room.planet.id])] });
       this.showBanner(displayRoomName(room.planet.id, GameState.data.phase));
     }
     this.busy = false;
@@ -994,6 +999,12 @@ export class PlanetStageScene extends Phaser.Scene {
   update(time, delta) {
     if (this.__hitStop) return; // ヒットストップ中は、すべて止める
     const p = this.player;
+    const wantJournal = this.wantJournal;
+    this.wantJournal = false;
+    if (wantJournal && !this.busy && !this.dialog.open) {
+      openJournal(this, this.room?.entered ? this.room.planet.id : null);
+      return;
+    }
     p.update(time);
     const room = this.room;
     room?.features.update(time, delta, p);
@@ -1065,7 +1076,7 @@ export class PlanetStageScene extends Phaser.Scene {
     if (room && !room.entered && p.x > room.enterX) {
       // 惑星の部屋に入った
       room.entered = true;
-      GameState.set({ lastRoom: room.planet.id });
+      GameState.set({ lastRoom: room.planet.id, visited: [...new Set([...(GameState.data.visited ?? []), room.planet.id])] });
       this.showBanner(displayRoomName(room.planet.id, GameState.data.phase));
     }
 
