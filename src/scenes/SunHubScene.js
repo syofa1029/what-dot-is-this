@@ -11,6 +11,7 @@ import { BossMovie } from '../objects/BossIntro.js';
 import { Sound } from '../systems/Sound.js';
 import { Music } from '../systems/Music.js';
 import { holdSkip } from '../systems/Cutscene.js';
+import { WHISPERS, unrestLevel } from '../config/story.js';
 
 // 闇の部屋の明かり：中心が透明で、ふちへ向かって黒が残る（RenderTexture の erase に使う）
 function ensureLightTextures(scene) {
@@ -231,20 +232,72 @@ export class SunHubScene extends Phaser.Scene {
         )
         .setScrollFactor(0.4)
         .setDepth(-10);
+      blob.homeX = blob.x;
       this.blobs.push(blob);
+    }
+    // 解像度の低いノイズ（画面に固定）
+    this.noise = this.add.image(0, 0, 'noise').setOrigin(0).setScale(8).setScrollFactor(0).setAlpha(0.06).setDepth(30);
+    this.noiseEvent = this.time.addEvent({ delay: 120, loop: true, callback: () => redrawNoise(this.textures.get('noise')) });
+    // 石碑にはめた玉が増えるほど、赤の揺らめきが強くなる（8個そろうと静かになる）
+    const placed = PLANET_ORDER.filter((id) => GameState.data.orbs[id] === 'placed').length;
+    this.applyUnrest(GameState.data.phase === 'explore' ? unrestLevel(placed) : 0);
+  }
+
+  // 赤の揺らめきの強さ（0〜4）。強いほど濃く、速く、大きく揺れる
+  applyUnrest(level) {
+    this.unrest = level;
+    for (const blob of this.blobs) {
+      this.tweens.killTweensOf(blob);
+      blob.x = blob.homeX;
       this.tweens.add({
         targets: blob,
-        alpha: { from: 0.05, to: 0.3 },
-        x: blob.x + Phaser.Math.Between(-120, 120),
-        duration: Phaser.Math.Between(3000, 6000),
+        alpha: { from: 0.05 + 0.02 * level, to: 0.3 + 0.07 * level },
+        x: blob.homeX + Phaser.Math.Between(-120, 120) * (1 + 0.25 * level),
+        duration: Phaser.Math.Between(3000, 6000) * (1 - 0.13 * level),
         yoyo: true,
         repeat: -1,
         ease: 'Sine.easeInOut',
       });
     }
-    // 解像度の低いノイズ（画面に固定）
-    this.noise = this.add.image(0, 0, 'noise').setOrigin(0).setScale(8).setScrollFactor(0).setAlpha(0.06).setDepth(30);
-    this.noiseEvent = this.time.addEvent({ delay: 120, loop: true, callback: () => redrawNoise(this.textures.get('noise')) });
+    this.noise?.setAlpha(0.06 + 0.012 * level);
+  }
+
+  // 封印の中のあれの声：画面の端に小さく、震える字幕（1文字ずつ。ノイズの音）。消えたら Promise が終わる
+  whisper(text) {
+    Sound.play('whisper');
+    this.cameras.main.shake(500, 0.002);
+    const t = this.add
+      .text(32, 150, '', { fontFamily: FONT, fontSize: '19px', color: '#ffd8cc', stroke: '#3a0402', strokeThickness: 5 })
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(960)
+      .setAlpha(0.9);
+    const chars = Array.from(text);
+    let shown = 0;
+    const jitter = this.time.addEvent({ delay: 45, loop: true, callback: () => t.setPosition(32 + (Math.random() - 0.5) * 3, 150 + (Math.random() - 0.5) * 3) });
+    return new Promise((resolve) => {
+      this.time.addEvent({
+        delay: 90,
+        repeat: chars.length - 1,
+        callback: () => {
+          shown += 1;
+          t.setText(chars.slice(0, shown).join(''));
+          if (shown % 2 === 1 && !/[\s　、。…！？]/.test(chars[shown - 1])) Sound.play('text', { low: true });
+          if (shown < chars.length) return;
+          this.tweens.add({
+            targets: t,
+            alpha: 0,
+            delay: 1900,
+            duration: 700,
+            onComplete: () => {
+              jitter.remove();
+              t.destroy();
+              resolve();
+            },
+          });
+        },
+      });
+    });
   }
 
   makeFloor() {
@@ -475,9 +528,21 @@ export class SunHubScene extends Phaser.Scene {
         Sound.play('socket');
       }
       const placed = PLANET_ORDER.filter((id) => GameState.data.orbs[id] === 'placed').length;
+      const before = placed - carried.length;
       const names = carried.map((id) => displayOrbName(id, GameState.data.phase)).join('・');
       await this.dialog.message(`${names}が、穴に吸い込まれた。（${placed} / 8）`);
+      // 赤い部屋のどこかから、封印の中のあれの声がする（いちばん大きい数の1つだけ）。8個そろったときは声なし
+      const heard = Object.keys(WHISPERS)
+        .map(Number)
+        .filter((n) => n > before && n <= placed && placed < 8)
+        .pop();
+      if (heard) {
+        await this.whisper(WHISPERS[heard]);
+        this.applyUnrest(unrestLevel(placed)); // 声がしたあとは、赤の揺らめきが少し強くなる
+      }
       if (placed === 8) {
+        // 静かになる（揺らめきが収まる）
+        this.applyUnrest(0);
         // 8個そろった：玉は穴にはまったまま。石碑がかすかに光り、「これ何点？」が浮かぶ
         await this.dialog.message('8つの穴がすべて埋まった。');
         await this.riddle.awaken();
