@@ -399,7 +399,7 @@ export class RoomFeatures {
       g.lineStyle(2, 0xe8f8ff, 0.7).strokeCircle(x, y, r);
       g.fillStyle(0xffffff, 0.6).fillCircle(x - r * 0.4, y - r * 0.4, r * 0.15);
       this.objects.push(g);
-      return { x, y, r };
+      return { x, y, r, gfx: g, popped: false }; // popped：フィナーレでボスの叩きつけに当たってはじけた（元に戻らない）
     });
 
     // 黒い渦（大暗斑）：ゆっくり回る渦巻き。真ん中は真っ黒
@@ -449,7 +449,7 @@ export class RoomFeatures {
     player.water = inWater ? { mode: 'swim' } : null;
 
     // 呼吸：水の中で減り、空気だまりと水の外で戻る。0になったらミス
-    const inAir = !inWater || this.airPockets.some((a) => Math.hypot(pcx - a.x, pcy - a.y) < a.r);
+    const inAir = !inWater || this.airPockets.some((a) => !a.popped && Math.hypot(pcx - a.x, pcy - a.y) < a.r);
     if (!paused) {
       if (inAir) this.breath = Math.min(this.breathMax, this.breath + dt * 25);
       else this.breath -= dt;

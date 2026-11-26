@@ -201,6 +201,19 @@ const SFX = {
     tone({ type: 'triangle', f0: 320, f1: 90, dur: 0.35, vol: 0.3, vib: { rate: 18, depth: 20 } });
     noise({ dur: 0.15, vol: 0.25, f0: 260 });
   },
+  // 海王星のフィナーレ：叩きつけの予告の泡の筋「ごぼごぼっ」、触手が突き出す「ぶおん」、空気だまりがはじける「ぱちん」
+  bubbleRush: () => {
+    noise({ dur: 0.6, vol: 0.14, filter: 'bandpass', f0: 500, f1: 1800, q: 3 });
+    [0, 0.12, 0.24, 0.36].forEach((at) => tone({ type: 'sine', f0: 380, f1: 760, dur: 0.06, vol: 0.06, at }));
+  },
+  tentacle: () => {
+    noise({ dur: 0.35, vol: 0.26, filter: 'lowpass', f0: 900, f1: 200 });
+    tone({ type: 'triangle', f0: 140, f1: 60, dur: 0.3, vol: 0.2 });
+  },
+  pocketPop: () => {
+    tone({ type: 'sine', f0: 900, f1: 300, dur: 0.12, vol: 0.14 });
+    noise({ dur: 0.35, vol: 0.12, filter: 'highpass', f0: 2500, at: 0.04 });
+  },
   pop: () => {
     tone({ type: 'triangle', f0: 260, f1: 520, dur: 0.3, vol: 0.12 });
     noise({ dur: 0.2, vol: 0.3, f0: 2200, f1: 300, at: 0.3 });
