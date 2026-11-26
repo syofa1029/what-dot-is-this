@@ -15,7 +15,7 @@ import { Music } from '../systems/Music.js';
 //                        予告：割れ目が赤く光る（0.6秒）。水たまり（土星）の中には届かず、水の上に湯気が上がる
 //   偽物の影（ghost）    金星の鏡ゾーンの中に、プレイヤーの偽物の影が映り、0.7秒遅れて同じ動きで追ってくる
 //   豪雨（rain）         木星の中盤：雷鳴と一緒に嵐の豪雨。手下は湯気を上げて消え、マグマが少し後ろに下がる。それ以降、手下は出ない
-const IMP_H = 18;
+const IMP_H = 22;
 const IMP_RUN = 150; // 前から走ってくる速さ
 const IMP_CHASE = 112; // すれ違ったあと、後ろから追う速さ（ふつうに走れば追いつかれない）
 const SWARM_SPEED = 210;
@@ -29,6 +29,7 @@ const ARM = { warn: 600, down: 130, stay: 300, up: 320 };
 const PLAN = {
   mercury: {},
   venus: { ghost: true, swarms: [{ f: 0.64, band: 'low', n: 4 }] },
+  earth: { imps: [{ furniture: 1 }, { furniture: 3 }, { furniture: 4 }] },
 };
 
 export class WheelMinions {
@@ -374,11 +375,11 @@ export class WheelMinions {
         const tip = scene.toScreen(m.s - 6 + i * 4 - dir * 6, m.h + IMP_H + 6 + fl);
         g.fillStyle(i % 2 ? 0xff9a20 : 0xff5a10, 0.9).fillTriangle(base.x - 4, base.y, base.x + 4, base.y, tip.x, tip.y);
       }
-      q(g, m.s - 5, m.s + 5, m.h, m.h + IMP_H - 5, 0x1a0a08);
-      const head = scene.toScreen(m.s, m.h + IMP_H - 4);
-      g.fillStyle(0x1a0a08).fillCircle(head.x, head.y, 5.5);
-      const eye = scene.toScreen(m.s + dir * 2, m.h + IMP_H - 4);
-      g.fillStyle(0xfff4c0).fillCircle(eye.x - 1.5, eye.y, 1.3).fillCircle(eye.x + 1.5, eye.y, 1.3);
+      q(g, m.s - 6, m.s + 6, m.h + 3, m.h + IMP_H - 6, 0x1a0a08);
+      const head = scene.toScreen(m.s, m.h + IMP_H - 5);
+      g.fillStyle(0x1a0a08).fillCircle(head.x, head.y, 7);
+      const eye = scene.toScreen(m.s + dir * 2, m.h + IMP_H - 5);
+      g.fillStyle(0xfff4c0).fillCircle(eye.x - 2, eye.y, 1.7).fillCircle(eye.x + 2, eye.y, 1.7);
       // 走る脚
       const lg = Math.sin(time / 50) * 3;
       q(g, m.s - 4 + lg, m.s - 1 + lg, m.h, m.h + 5, 0x1a0a08);
