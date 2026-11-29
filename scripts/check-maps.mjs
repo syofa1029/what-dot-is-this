@@ -44,10 +44,12 @@ function checkPlanet(id) {
 // プレイヤーの動きをシミュレーションして、行ける場所と、そこから goal へ行けるかを調べる
 //   windDir：追い風の向き（0 なら風なし）。from：'door'（扉の前）か 'pedestal'（台座の上）
 //   goal：'door'（扉の前）か 'orbOrDoor'（玉に届く所か扉の前）
-function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [], useItems = true, waterTop = null, waterTo = null, links: linkList = null, starts = [], deadBelowY = null }) {
+function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [], useItems = true, waterTop = null, waterTo = null, links: linkList = null, starts = [], deadBelowY = null, solids = [] }) {
   const { data, cols, rows, floorRow, pedestal } = cm;
   const tw = STAGES[id]?.tailwind;
-  const solidCell = (c, r) => r < 0 || r >= rows || c < 0 || c >= cols || data[r][c] >= 0;
+  // solids：仕掛けで閉じている所（土星の門など。stage.checkStates の solids）
+  const extra = solids.map((b) => ({ c0: PAD + b.col0, c1: PAD + b.col1, r0: PAD + b.row0, r1: PAD + b.row1 }));
+  const solidCell = (c, r) => r < 0 || r >= rows || c < 0 || c >= cols || data[r][c] >= 0 || extra.some((b) => c >= b.c0 && c <= b.c1 && r >= b.r0 && r <= b.r1);
   const hit = (x, y) => {
     // x: 中心, y: 足元（px）
     const c0 = Math.floor((x - BODY_W / 2) / TILE);
@@ -68,23 +70,14 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
   }));
   const crossWind = (x, y) => winds.find((w) => y - 13 > w.top && y - 13 < w.bottom && x > w.x0 && x < w.x1)?.v ?? 0;
   // 水（土星 stage.water）：浮いて、足は水面の4px下で止まる（そこに立てる）。水からのジャンプは0.75倍の速さ（Player.js と同じ）。
-  // waterTop：水面の行（水位が上がった後を調べるとき）
+  // waterTop：水面の行（水位が上がった後を調べるとき）。水位が変わるのは rises の水だけ（土星の谷。飛び石の池は変わらない）
   const waters = (STAGES[id]?.water ?? []).map((w) => ({
     x0: (PAD + w.from) * TILE,
-    x1: (PAD + (waterTo ?? w.to) + 1) * TILE,
-    float: (PAD + (waterTop ?? w.top)) * TILE + 4,
+    x1: (PAD + ((w.rises && waterTo) || w.to) + 1) * TILE,
+    float: (PAD + ((w.rises && waterTop) || w.top)) * TILE + 4,
   }));
   const floatAt = (x) => waters.find((w) => x >= w.x0 && x < w.x1)?.float ?? null;
   const floating = (x, y) => floatAt(x) === y;
-  // 止まった坂の歩道（土星 stage.puzzle.belt）：坂の上に立つと滑り落ちる（跳べない・右へ歩けない）。休み場は滑らない。
-  // 鉄球がないと歩道は動かないので、ここは鉄球なしでは登れない（パズル2は checkLinks で書く）
-  const bp = STAGES[id]?.puzzle?.belt;
-  const slipCol = (c) => !!bp && c >= PAD + bp.points[0][0] && c < PAD + bp.points[bp.points.length - 1][0] && !(c >= PAD + bp.rest.from && c <= PAD + bp.rest.to);
-  const slipping = (x, y) => {
-    // 体の下の両はし（段の角に立っていても）
-    return [Math.floor((x - BODY_W / 2) / TILE), Math.floor((x + BODY_W / 2 - 0.01) / TILE)].some((c) => slipCol(c) && cm.terrainSurface[c] * TILE === y);
-  };
-
   // 天王星のように扉が円のてっぺんにある部屋：足がてっぺんの穴（内側の上端より上）に入ったら、エレベーターに戻れたことにする
   const topDoor = cm.topDoor;
   const exitY = topDoor ? topDoor.interiorTop * TILE : null;
@@ -162,12 +155,11 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
         if (p !== EXIT && !(deadBelowY !== null && p[1] > deadBelowY)) queue.push(p);
       }
     };
-    const slip = slipping(x, y);
-    for (const dx of slip ? [-8] : [-8, 8]) {
+    for (const dx of [-8, 8]) {
       const nx = x + dx;
       if (!hit(nx, y)) add(hit(nx, y + 1) || floating(nx, y) ? [nx, y] : sim(nx, y, false, 0, 0, 0));
     }
-    if (!slip) for (const p of plans) add(sim(x, y, true, ...p));
+    for (const p of plans) add(sim(x, y, true, ...p));
     // 動く足場・弾き飛ばしでつながる場所（stage.checkLinks）：from の範囲に立てたら to へ行ける
     for (const l of links) if (y === l.fy && x >= l.x0 && x < l.x1) add([l.tx, l.ty]);
     edges.set(keyOf(x, y), out);
@@ -209,11 +201,12 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
   return { id, nodes: nodes.size, trapped, orbReached, goalReached, missed, startCanReturn: canReturn.has(keyOf(...start)) };
 }
 
-// 仕掛けで地形が変わる部屋（土星の水門：水位が上がる前と後）を、状態ごとに調べる（stage.checkStates）。
+// 仕掛けで地形が変わる部屋（土星：水位の高い・低い、門の開け閉め）を、状態ごとに調べる（stage.checkStates）。
 //   goal：{ col0, col1, row }  その列のその行に立っていれば（row は水面なら 334.25 のように）「行けた」とみなす
 //     （そこで仕掛けを動かして、次の状態へ進める）
 //   waterTop：水面の行（上がった後）、links：その状態の checkLinks、start：{ col, row } 出発点を足す
-// 最初の状態で、玉に届くか・アイテムや観測者に届くかも調べる
+//   solids：その状態で閉じている所（門）
+// 玉・アイテム・観測者は、どれかの状態で届けばよい
 function checkStates(id, planet, cm, states) {
   const results = states.map((st, i) => {
     const gw = st.goal;
@@ -224,21 +217,33 @@ function checkStates(id, planet, cm, states) {
       from: 'door',
       goal: gw ? 'fn' : 'door',
       goalFn,
-      spots: i === 0 ? spotsOf(id) : [],
+      spots: spotsOf(id),
       waterTop: st.waterTop ?? null,
       waterTo: st.waterTo ?? null,
       links: st.links ?? null,
+      solids: st.solids ?? [],
       starts,
     });
   });
-  const first = results[0];
+  // 出発点から goal に行けること（行けないと次の状態へ進めない）。orb: true の状態では玉にも届くこと。
+  // goal がない状態では、出発点から扉の前へ戻れること
+  const fails = states.flatMap((st, i) => {
+    const r = results[i];
+    const out = [];
+    if (st.goal && !r.goalReached) out.push(`${st.label}：次へ進む所に行けない`);
+    if (st.orb && !r.orbReached) out.push(`${st.label}：玉に届かない`);
+    if (!st.goal && !r.startCanReturn) out.push(`${st.label}：扉へ戻れない`);
+    return out;
+  });
   return {
     id,
     nodes: results.reduce((a, r) => a + r.nodes, 0),
-    trapped: results.flatMap((r) => r.trapped),
-    orbReached: first.orbReached,
-    missed: first.missed,
-    note: '  ' + states.map((st, i) => `${st.label} ${results[i].nodes}${results[i].trapped.length ? `（戻れない ${results[i].trapped.length}）` : ''}`).join('・'),
+    trapped: [...results.flatMap((r) => r.trapped), ...fails.map(() => [0, 0])],
+    failText: fails,
+    // 玉・アイテム・調べる物は、どれかの状態で届けばよい（土星は門を開けた後でないと台地へ行けない）
+    orbReached: results.some((r) => r.orbReached),
+    missed: results[0].missed.filter((label) => results.every((r) => r.missed.includes(label))),
+    note: (fails.length ? `  NG: ${fails.join(' / ')}` : '') + '  ' + states.map((st, i) => `${st.label} ${results[i].nodes}${results[i].trapped.length ? `（戻れない ${results[i].trapped.length}）` : ''}`).join('・'),
   };
 }
 

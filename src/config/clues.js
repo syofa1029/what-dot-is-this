@@ -40,6 +40,8 @@ export const CLUES = {
   saturnWheelMemo: '水車の柱に、文字が刻まれている。\n「水が満ちれば、輪はまわる」',
   // 浜のレバーの札（帰りのパズルのヒント：水位が上がると管の口が沈む）
   saturnLeverMemo: 'レバーの札に、文字が刻まれている。\n「満ちれば、沈むものもある」',
+  saturnLatchMemo: '深い池のそばの浜に、札が立っている。\n「沈めたものは、いつか浮く」',
+  saturnPlateMemo: '棚のくぼみの前に、札が立っている。\n「重みのあるあいだだけ、門はひらく」',
   // 右上の台地の、玉の台座の後ろの壁の古い紙（配置のルートをそっと後押しする）
   saturnWheelTop: '台座の後ろの壁に、古い紙が貼られている。\n「どの輪にも、まんなかがある」',
 
@@ -77,6 +79,8 @@ export const CLUE_KIND = {
   saturnOpened: 'riddle', // 中の図
   saturnWheelMemo: 'mechanism', // 水が満ちれば、輪はまわる
   saturnLeverMemo: 'mechanism', // 満ちれば、沈むものもある
+  saturnLatchMemo: 'mechanism', // 沈めたものは、いつか浮く（深い池の留め金）
+  saturnPlateMemo: 'mechanism', // 重みのあるあいだだけ、門はひらく（棚の板と門）
   saturnWheelTop: 'riddle', // どの輪にも、まんなかがある
   uranusMemo: 'riddle',
   uranusTelescope: 'mechanism', // 黒いガラスの覆いが外れて落ちている（横たわる者の頼みごと）
