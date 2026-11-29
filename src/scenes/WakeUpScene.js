@@ -4,43 +4,57 @@ import { Sound } from '../systems/Sound.js';
 import { Music } from '../systems/Music.js';
 import { holdSkip } from '../systems/Cutscene.js';
 
-// 目覚め（DESIGN.md「目覚め（WakeUpScene）」）。文字は一切出さない。絵と動きと音だけ。
-// 芯は「見比べさせない」：絵は1枚だけ描き、切り替え・点滅・重ね合わせ・フェードでの往復はしない。気づくのはプレイヤーの頭の中。
-// カットを割らず、ひとつながりのカメラの動き（視線の動き）で見せる。寝室は1枚の大きな絵で、カメラがその上を動く：
+// 目覚め（DESIGN.md「目覚め（WakeUpScene）」、ending3.md）。約45秒。**文字は一切出さない**。吹き出しの中も絵だけ（時計・…・？・！）。
+// ゆっくり、落ち着いて見せる。始まりは主観（目を開ける・まばたきで黒い点が消える）、そこから三人称に引いて、部屋と子どもを見せ、最後に母親が入ってくる。
+// 夢のものは全部、この部屋に種がある：寝相（自転・公転・横倒し）、布団にぐるぐる巻きの汗（赤い部屋の熱）、スーパーボール8個（8つの玉）、
+// おねしょ（海竜と洪水）、スマホの振動（夢の中の轟き）、まぶしい光の残像（黒い点）、床の図鑑（黒い点のある光の玉の絵）。
 //
-//   ┌ 天井（寝たまま見上げた所）──┬ 壁と窓（カーテンの隙間から朝の光）┐   y 0〜540
-//   ├ 自分の体（濡れたズボン）────┼ シーツの染み（布団の下）───────┤   y 540〜1080
-//   x 0〜960                         x 960〜1920
+// 絵はワールド座標の上に「セット」として並べ、カメラを動かして見せる（カットを切るときは、カメラをそのセットへ飛ばす）：
+//   部屋（横から見た寝室）  x 0〜1280, y 0〜540
+//   天井（寝たまま見上げた所）x 0〜960,  y 1200〜1740
+//   染みの寄り              x 0〜960,  y 2400〜2940
+//   子どもの顔の寄り        x 0〜960,  y 3600〜4140
 //
-//   1. 真っ暗。洪水の低い轟きが、同じ低い音のまま細かく刻まれて、スマホの振動になる（3秒）
-//   2. 冷たい感じ（画面が一瞬青白い）。目が開く。天井（1.5秒）
-//   3. カメラが下へ。自分のズボンが濡れている（2秒）
-//   4. 止まる。動かない（1.5秒）
-//   5. 布団をめくる。カメラが横へ。シーツの染み（1秒）
-//   6. 染みを、長く見せる。カメラは止めたまま（4秒）。染みのふちの1か所だけ、玉座の竜の頭の三叉の冠の形。
-//      補強は音と光だけ、1回ずつ：映った瞬間に海竜の低い声をかすかに。カーテンの揺れで光が染みの上をゆっくり横切り、濡れたふちが一度だけ光る
-//   7. カメラが上へ。カーテンの隙間から朝の光（2秒）
-//   8. 目をそらす。視界に黒い点が浮かび、ゆっくり流れて、薄れて、消える。ボス戦の耳鳴りをごく小さく（3秒）
-//   9. スマホが鳴る。手に取る。画面の時計は遅い時刻と、鳴りっぱなしだった目覚ましの印（文字はない）。鳥と朝の音が戻る（2秒）
-//   → 黒い点がもう一度だけちらっと見えて、暗転してタイトルへ（タイトルの吹き出し「これ何点？」へつながる）
-// 2〜6はほぼ無音（衣擦れと、遠くの車だけ）。カメラは寄らない（ズームしない）。
+// 第1部 目覚め（主観）   1 まぶたの裏の赤と黒い点 → 2 まぶたが開く・天井に黒い点 → 3 まばたき3回で点が消える → 4 朝の光の筋・二度寝
+// 第2部 部屋（三人称）   5 ぐるぐる巻きで眠る → 6 回りながら動く寝返り、枕が落ちる → 7 床の図鑑とスーパーボール7個 → 8 台の上で震えるスマホ
+// 第3部 起きる           9 スマホが落ちて、がばっと起きる → 10 スーパーボールが1つこぼれて、8個そろう → 11 ズボンが濡れている → 12 布団の端をめくる
+// 第4部 染み             13 シーツの染みの寄り（カメラは止めたまま） → 14 子どもの顔、汗が1滴
+// 第5部 母               15 足音、布団で隠す → 16 ドアが開いて廊下の光 → 17 吹き出し（時計／…／？） → 18 カーテンを開ける、玉がきらっ → 19 光の中の黒い点
+// → ゆっくり暗転してタイトルへ（タイトルの吹き出し「これ何点？」へつながる）
+//
+// 染みは「2枚の絵を見比べさせない」：1枚だけ描き、切り替え・点滅・重ね合わせをしない。冠の形は、ふちの凸凹のひとつがたまたま三叉に見えるくらいに埋める。
 // 始まった時点で「クリア済み」。チャレンジモードは、このあとクリアタイム（ResultScene）。前に見たことがあれば Enter 長押しで飛ばせる。
+
 const SKIN = 0xf1c9a5;
+const HAIR = 0x3a2a20;
 const SHEET = 0xe8e4dc;
-const WET = 0xb8b2a6; // 濡れたシーツ（輪郭線は描かない。光らせない。色も変えない）
 const PAJAMA = 0xc8d4e4;
+const PAJAMA_D = 0xa8b4c8;
 const PANTS = 0x9ab0c8;
-const PANTS_WET = 0x6e86a2;
+const PANTS_WET = 0x667e9a;
 const FUTON = 0x3a5aa8;
 const FUTON_D = 0x2a4688;
-const WALL = 0x8a7e72;
+const FUTON_L = 0x5a7ac0;
+const WALL = 0x8e8274;
+const WOOD = 0x8a6a4a;
+const WOOD_D = 0x5e4632;
+const FLOOR_Y = 450; // 部屋の床
+const BED_TOP = 372; // マットレスの上の面
+const CEIL_Y = 1200; // 天井のセット
+const STAIN_Y = 2400; // 染みの寄りのセット
+const FACE_Y = 3600; // 顔の寄りのセット
+// スーパーボールの色（夢の中の8つの玉と同じ並び：灰・クリーム・青・赤茶・茶の縞・淡い金・水色・紺）
+const BALLS = [0x9a9a9a, 0xf2e2b0, 0x2f6fd8, 0xb5532c, 0xc89a6a, 0xe0c878, 0x7ad8e0, 0x2a48c0];
+const BALL_X0 = 1072; // 床の7個の左はし（8個目はいちばん右に止まる）
+const BALL_DX = 21;
+const BALL_Y = 482;
 
 export class WakeUpScene extends Phaser.Scene {
   constructor() {
     super('WakeUp');
   }
 
-  // data.cut：その番号から始める（デバッグの &go=wakeup:6 など）
+  // data.cut：その番号から始める（デバッグの &go=wakeup:13 など。それより前は早送りで済ませる）
   create(data) {
     const cam = this.cameras.main;
     cam.setBackgroundColor('#000000');
@@ -50,15 +64,21 @@ export class WakeUpScene extends Phaser.Scene {
     GameState.set({ phase: 'end', cleared: true });
     if (GameState.mode === 'story') GameState.setMeta({ storyCleared: true }); // チャレンジモードが選べるようになる
     this.done = false;
+    this.ff = false; // 早送り中（デバッグで途中から始めるとき）は音を鳴らさない
     this.loops = [];
+    this.kidState = { pose: 'burrito', s: -1, look: 'front', eyes: 'closed', flap: 0, mound: 0, lean: 0, sweat: 1 };
     this.drawRoom();
-    // 画面に貼りつく物：真っ暗・まぶた・冷たさ・黒い点・スマホ
-    this.black = this.add.rectangle(0, 0, 960, 540, 0x000000, 1).setOrigin(0).setScrollFactor(0).setDepth(100);
+    this.drawCeiling();
+    this.drawStainCloseUp();
+    this.drawFaceCloseUp();
+    this.makeEyelids();
+    this.black = this.add.rectangle(0, 0, 960, 540, 0x000000, 1).setOrigin(0).setScrollFactor(0).setDepth(200);
     this.skip = seenBefore ? holdSkip(this, () => this.finish(true)) : null;
-    cam.centerOn(480, 270);
+    cam.setScroll(0, CEIL_Y);
     this.run(data?.cut ?? 1);
   }
 
+  // ---------- 小さな道具 ----------
   wait(ms) {
     return new Promise((r) => this.time.delayedCall(ms, r));
   }
@@ -67,214 +87,778 @@ export class WakeUpScene extends Phaser.Scene {
     return new Promise((r) => this.tweens.add({ ...cfg, onComplete: r }));
   }
 
-  pan(x, y, ms) {
-    this.cameras.main.pan(x, y, ms, 'Sine.easeInOut');
-    return this.wait(ms);
+  counter(ms, fn, ease = 'Linear') {
+    return new Promise((r) => this.tweens.addCounter({ from: 0, to: 1, duration: ms, ease, onUpdate: (t) => fn(t.getValue()), onComplete: () => (fn(1), r()) }));
   }
 
-  update(time) {
-    for (const f of this.loops) f(time);
+  snd(name, o) {
+    if (!this.ff) Sound.play(name, o);
   }
 
-  // ---------- 寝室（1枚の大きな絵） ----------
+  // 部屋のカメラを、真ん中が cx になるよう、ゆっくり横へ
+  pan(cx, ms) {
+    const cam = this.cameras.main;
+    this.tweens.killTweensOf(cam);
+    return this.tween({ targets: cam, scrollX: cx - 480, duration: ms, ease: 'Sine.easeInOut' });
+  }
+
+  // カットを切る：カメラをそのセットへ飛ばす
+  cutTo(x, y) {
+    const cam = this.cameras.main;
+    this.tweens.killTweensOf(cam);
+    cam.setScroll(x, y);
+  }
+
+  update(time, delta) {
+    for (const f of this.loops) f(time, delta);
+  }
+
+  // ---------- 部屋（横から見た寝室） ----------
   drawRoom() {
-    const g = this.add.graphics();
-    // 天井（左上）：板目と照明
-    g.fillStyle(0xd8d0c4).fillRect(0, 0, 960, 560);
-    g.fillStyle(0xc8beb0);
-    for (let x = 60; x < 960; x += 150) g.fillRect(x, 0, 6, 560);
-    g.fillStyle(0xf4f0e8).fillCircle(480, 200, 46);
-    g.fillStyle(0xc8c0b0).fillCircle(480, 200, 30);
-    // 天井から体へのつなぎ（視界の手前の、ぼやけたパジャマの胸）
-    g.fillStyle(0xb8c4d4, 0.6).fillRect(0, 500, 960, 60);
-    // 壁と窓（右上）：カーテンの隙間から朝の光
-    g.fillStyle(WALL).fillRect(960, 0, 960, 560);
-    g.fillStyle(0xfff6d8).fillRect(1300, 70, 280, 300); // 窓（外は明るい）
-    g.fillStyle(0x7a3a48).fillRect(1270, 50, 150, 360).fillRect(1460, 50, 150, 360); // カーテン（隙間は 1420〜1460）
-    g.fillStyle(0x5a2a36).fillRect(1250, 40, 380, 14); // カーテンレール
-    this.sunbeam = this.add.graphics();
-    this.sunbeam.fillStyle(0xfff0b8, 0.35).fillPoints([{ x: 1420, y: 60 }, { x: 1460, y: 60 }, { x: 1560, y: 560 }, { x: 1470, y: 560 }], true);
-    this.tweens.add({ targets: this.sunbeam, alpha: { from: 0.7, to: 1 }, duration: 1600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    // 体（左下）：寝たまま見下ろした胸・おなか・ズボン。ズボンが濡れている
-    const b = this.add.graphics();
-    b.fillStyle(SHEET).fillRect(0, 540, 1920, 540);
-    b.fillStyle(PAJAMA).fillRoundedRect(250, 520, 420, 300, 60); // パジャマの上
-    b.fillStyle(0xb0bccc).fillRect(455, 540, 10, 260); // 前合わせ
-    b.fillStyle(SKIN).fillEllipse(200, 760, 90, 60).fillEllipse(720, 760, 90, 60); // 両手
-    b.fillStyle(PANTS).fillRoundedRect(280, 790, 360, 300, 40); // ズボン
-    b.fillStyle(PANTS_WET).fillEllipse(460, 880, 230, 150).fillEllipse(400, 960, 120, 160).fillEllipse(530, 950, 110, 150); // 濡れて色が濃い
-    // シーツの染み（右下）：ふつうの水たまりの形。ふちの1か所（左上）だけ、玉座の竜の頭の三叉の冠の形
-    const st = this.add.graphics();
-    st.fillStyle(WET, 1);
-    for (const [x, y, r] of [[1440, 830, 130], [1350, 800, 90], [1550, 850, 100], [1460, 930, 80], [1300, 880, 60], [1590, 770, 60], [1400, 720, 70]]) st.fillCircle(x, y, r);
-    // 冠：ふちから伸びる3本のとがり（真ん中がいちばん長い）。三角形でなく、根元の太い、なめらかなとがり
-    const prong = (bx, by, len, ang, w) => {
-      const pts = [];
-      for (let i = 0; i <= 10; i++) {
-        const u = i / 10;
-        const hw = w * (1 - u) ** 1.4;
-        const cx = bx + Math.cos(ang) * len * u;
-        const cy = by + Math.sin(ang) * len * u;
-        pts.push({ x: cx + Math.cos(ang + Math.PI / 2) * hw, y: cy + Math.sin(ang + Math.PI / 2) * hw });
-      }
-      for (let i = 10; i >= 0; i--) {
-        const u = i / 10;
-        const hw = w * (1 - u) ** 1.4;
-        const cx = bx + Math.cos(ang) * len * u;
-        const cy = by + Math.sin(ang) * len * u;
-        pts.push({ x: cx - Math.cos(ang + Math.PI / 2) * hw, y: cy - Math.sin(ang + Math.PI / 2) * hw });
-      }
-      st.fillPoints(pts, true);
+    const g = this.add.graphics().setDepth(0);
+    // 壁と、うすい縦縞の壁紙
+    g.fillStyle(WALL).fillRect(0, 0, 1280, FLOOR_Y);
+    g.fillStyle(0x82766a, 0.5);
+    for (let x = 0; x < 1280; x += 48) g.fillRect(x, 0, 2, FLOOR_Y);
+    g.fillStyle(0x6a5a4a).fillRect(0, FLOOR_Y - 10, 1280, 10); // 幅木
+    // 床（板張り）
+    g.fillStyle(0x7a5a3c).fillRect(0, FLOOR_Y, 1280, 90);
+    g.fillStyle(0x6a4c32);
+    for (let y = FLOOR_Y + 22; y < 540; y += 24) g.fillRect(0, y, 1280, 2);
+    for (let i = 0; i < 30; i++) g.fillRect((i * 173) % 1280, FLOOR_Y + 2 + (i % 4) * 24, 2, 20);
+
+    // ドア（左。開くと廊下の光）
+    g.fillStyle(WOOD_D).fillRect(58, 188, 144, FLOOR_Y - 188);
+    g.fillStyle(0x1a1612).fillRect(70, 200, 120, FLOOR_Y - 200); // 廊下（暗い）
+    this.hallLight = this.add.rectangle(70, 200, 120, FLOOR_Y - 200, 0xfff0c8, 0).setOrigin(0).setDepth(0.5);
+    this.door = this.add.graphics().setPosition(70, 200).setDepth(1); // 蝶番（左）を軸に、横に縮めて開く
+    this.door.fillStyle(0xb89a78).fillRect(0, 0, 120, FLOOR_Y - 200);
+    this.door.lineStyle(2, 0x8a6e52).strokeRect(14, 16, 92, 90).strokeRect(14, 126, 92, 100);
+    this.door.fillStyle(0xd8c090).fillCircle(104, 130, 5);
+    this.floorLight = this.add.graphics().setDepth(0.6).setAlpha(0).setBlendMode(Phaser.BlendModes.ADD); // 床に落ちる四角い光
+    this.floorLight.fillStyle(0xfff0c0, 0.45).fillPoints([{ x: 70, y: FLOOR_Y }, { x: 190, y: FLOOR_Y }, { x: 360, y: 540 }, { x: 150, y: 540 }], true);
+
+    // 壁の時計（秒針が動く）
+    g.fillStyle(0xf4eee2).fillCircle(270, 120, 22);
+    g.lineStyle(2, 0x4a3a2a).strokeCircle(270, 120, 22);
+    g.fillStyle(0x4a3a2a);
+    for (let i = 0; i < 12; i++) g.fillCircle(270 + Math.cos((i / 12) * Math.PI * 2) * 17, 120 + Math.sin((i / 12) * Math.PI * 2) * 17, 1.2);
+    g.lineStyle(2.5, 0x2a2a2a).lineBetween(270, 120, 270 + 9, 120 - 5).lineBetween(270, 120, 270 - 2, 120 - 15);
+    const hand = this.add.graphics().setDepth(0.2);
+    let sec = 0;
+    this.loops.push((time) => {
+      const s = Math.floor(time / 1000);
+      if (s === sec) return;
+      sec = s;
+      const a = (s % 60) / 60 * Math.PI * 2 - Math.PI / 2;
+      hand.clear().lineStyle(1, 0xc03020).lineBetween(270, 120, 270 + Math.cos(a) * 18, 120 + Math.sin(a) * 18);
+      if (this.ticking) this.snd('tick');
+    });
+
+    // 窓（ベッドの奥の壁）。カーテンの隙間から朝の光
+    g.fillStyle(0xf0e6d0).fillRect(596, 66, 228, 218);
+    this.windowGlass = this.add.rectangle(602, 72, 216, 206, 0xfff6d8, 1).setOrigin(0).setDepth(0.3);
+    this.add.rectangle(602 + 106, 72, 4, 206, 0xd8ccb4).setOrigin(0).setDepth(0.31);
+    this.windowGlow = this.add.rectangle(602, 72, 216, 206, 0xffffff, 0).setOrigin(0).setDepth(0.32).setBlendMode(Phaser.BlendModes.ADD);
+    const curtain = (w) => {
+      const c = this.add.graphics().setDepth(1.2);
+      c.fillStyle(0x7a3a48).fillRect(0, 0, w, 240);
+      c.fillStyle(0x6a2e3c);
+      for (let x = 10; x < w; x += 22) c.fillRect(x, 0, 6, 240);
+      return c;
     };
-    const up = -Math.PI / 2;
-    prong(1385, 665, 70, up - 0.35, 18);
-    prong(1412, 655, 110, up - 0.05, 20);
-    prong(1442, 662, 72, up + 0.3, 18);
-    // 布団（右下の染みと、足のほうを覆っている）。めくると右へ滑ってなくなる
-    this.futon = this.add.graphics();
-    this.futon.fillStyle(FUTON).fillRoundedRect(660, 560, 1300, 520, 60);
-    this.futon.fillStyle(FUTON_D);
-    for (let y = 620; y < 1080; y += 110) this.futon.fillRect(700, y, 1240, 10);
-    // 光：カーテンの揺れで、染みの上をゆっくり一度だけ横切る帯（6）と、濡れたふちのきらめき（一度だけ）
-    this.lightBand = this.add.graphics().setAlpha(0);
-    this.lightBand.fillStyle(0xfff4d0, 0.22).fillRect(-90, 560, 180, 520);
-    this.lightBand.fillStyle(0xfff4d0, 0.12).fillRect(-140, 560, 280, 520);
-    this.glint = this.add.graphics().setAlpha(0);
-    this.glint.fillStyle(0xffffff, 0.9).fillEllipse(1405, 600, 5, 14).fillEllipse(1414, 640, 4, 10).fillEllipse(1378, 640, 4, 9);
+    this.curtainL = curtain(115).setPosition(590, 58); // 左の端を軸に縮む
+    this.curtainR = curtain(115).setPosition(830, 58).setScale(-1, 1); // 右の端を軸に縮む（裏返して描く）
+    g.fillStyle(0x5a2a36).fillRect(578, 50, 264, 10); // カーテンレール
+    // 隙間からの光の筋（ベッドの上へ）
+    this.beam = this.add.graphics().setDepth(1.1).setBlendMode(Phaser.BlendModes.ADD);
+    this.beam.fillStyle(0xfff0b8, 0.22).fillPoints([{ x: 703, y: 70 }, { x: 717, y: 70 }, { x: 800, y: BED_TOP + 6 }, { x: 760, y: BED_TOP + 6 }], true);
+    this.tweens.add({ targets: this.beam, alpha: { from: 0.7, to: 1 }, duration: 1800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+
+    // 枕元の台と、スマホ
+    g.fillStyle(WOOD).fillRect(226, 330, 98, 12);
+    g.fillStyle(WOOD_D).fillRect(232, 342, 8, FLOOR_Y - 342).fillRect(310, 342, 8, FLOOR_Y - 342).fillRect(232, 392, 86, 6);
+    this.phone = this.add.container(296, 330).setDepth(3);
+    const ph = this.add.graphics();
+    ph.fillStyle(0x151515).fillRoundedRect(-17, -6, 34, 6, 2);
+    this.phoneScreen = this.add.rectangle(-14, -5, 28, 2, 0x6a9aff, 0).setOrigin(0);
+    this.phone.add([ph, this.phoneScreen]);
+
+    // ベッド（左が頭のほう）
+    const b = this.add.graphics().setDepth(4);
+    b.fillStyle(WOOD_D).fillRoundedRect(338, 262, 22, FLOOR_Y - 262, 6); // ヘッドボード
+    b.fillStyle(WOOD_D).fillRoundedRect(892, 336, 16, FLOOR_Y - 336, 5); // フットボード
+    b.fillStyle(WOOD).fillRect(356, 410, 540, 26); // 枠
+    b.fillStyle(WOOD_D).fillRect(362, 436, 12, 14).fillRect(878, 436, 12, 14); // 脚
+    b.fillStyle(SHEET).fillRoundedRect(356, BED_TOP, 538, 40, 8); // マットレスとシーツ
+    b.fillStyle(0xd4cec4).fillRect(356, BED_TOP + 30, 538, 10);
+    this.pillow = this.add.graphics().setPosition(402, BED_TOP - 9).setDepth(5);
+    this.pillow.fillStyle(0xf8f6f0).fillEllipse(0, 0, 76, 22);
+    this.pillow.fillStyle(0xe4e0d8).fillEllipse(6, 4, 60, 10);
+
+    // 床：開いたままの図鑑（絵だけ。文字は描かない）。右のページに、黒い点のある大きな光の玉
+    const bk = this.add.graphics().setDepth(4);
+    bk.fillStyle(0x3a4a7a).fillPoints([{ x: 916, y: 500 }, { x: 1040, y: 500 }, { x: 1032, y: 470 }, { x: 924, y: 470 }], true); // 表紙
+    bk.fillStyle(0xf6f0e0).fillPoints([{ x: 922, y: 496 }, { x: 977, y: 498 }, { x: 977, y: 462 }, { x: 928, y: 466 }], true); // 左のページ
+    bk.fillStyle(0xfaf4e6).fillPoints([{ x: 979, y: 498 }, { x: 1034, y: 496 }, { x: 1028, y: 466 }, { x: 979, y: 462 }], true); // 右のページ
+    bk.lineStyle(1, 0xb8a888, 0.8).strokeEllipse(950, 481, 40, 14); // 左：軌道の輪と小さな玉
+    bk.fillStyle(0x6a8ac8).fillCircle(931, 479, 2.2);
+    bk.fillStyle(0xc87048).fillCircle(962, 487, 2);
+    bk.fillStyle(0xf0a038).fillCircle(950, 481, 4.5);
+    bk.fillStyle(0xffc860).fillCircle(1005, 480, 13); // 右：光の玉
+    bk.fillStyle(0xf08a28, 0.8).fillCircle(1005, 480, 10);
+    bk.fillStyle(0x1a0a04).fillCircle(1000, 477, 2.6); // 黒い点
+    bk.lineStyle(1, 0xffc860, 0.7);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      bk.lineBetween(1005 + Math.cos(a) * 15, 480 + Math.sin(a) * 15, 1005 + Math.cos(a) * 19, 480 + Math.sin(a) * 19);
+    }
+    // ひっくり返った小瓶と、スーパーボール7個
+    const jar = this.add.graphics().setDepth(4);
+    jar.fillStyle(0xbfe0f0, 0.55).fillRoundedRect(1036, 470, 30, 20, 6);
+    jar.lineStyle(1.5, 0x8ab0c8, 0.9).strokeRoundedRect(1036, 470, 30, 20, 6);
+    jar.fillStyle(0xd85a3a).fillRoundedRect(1030, 466, 6, 26, 2); // 外れかけのふた
+    this.balls = BALLS.slice(0, 7).map((c, i) => this.makeBall(BALL_X0 + i * BALL_DX, BALL_Y + [0, 2, -1, 3, 0, -2, 1][i], c));
+    this.brighten = this.add.rectangle(0, 0, 1280, 540, 0xfff0c0, 0).setOrigin(0).setDepth(15).setBlendMode(Phaser.BlendModes.ADD); // カーテンを開けたあとの朝の光
+
+    // 子ども（マットレスの上。最初はぐるぐる巻きで、頭は左）
+    this.kid = this.add.container(560, BED_TOP).setDepth(6);
+    this.kidG = this.add.graphics();
+    this.kid.add(this.kidG);
+    this.drawKid();
+    // 汗の湯気（ぐるぐる巻きの間だけ）
+    this.steamOn = false;
+    let nextSteam = 0;
+    this.loops.push((time) => {
+      if (!this.steamOn || time < nextSteam) return;
+      nextSteam = time + 260;
+      const x = this.kid.x + Phaser.Math.Between(-90, 90);
+      const w = this.add.circle(x, BED_TOP - 40, Phaser.Math.Between(4, 8), 0xffffff, 0.22).setDepth(7);
+      this.tweens.add({ targets: w, y: w.y - 50 - Math.random() * 30, x: x + (Math.random() - 0.5) * 20, alpha: 0, scale: 1.8, duration: 1600, onComplete: () => w.destroy() });
+    });
+
+    // 母親（廊下から。影だけ。顔ははっきり描かない）
+    this.mom = this.add.container(130, FLOOR_Y).setDepth(9).setAlpha(0);
+    this.momG = this.add.graphics();
+    this.mom.add(this.momG);
+    this.drawMom(0);
+    this.bubbles = this.add.graphics().setDepth(20);
   }
 
-  async run(from = 1) {
-    const steps = [this.s1, this.s2, this.s3, this.s4, this.s5, this.s6, this.s7, this.s8, this.s9, this.s10];
-    // 途中から始める（デバッグ）：それより前のカメラと布団の位置にそろえる
-    if (from > 1) {
-      this.black.setAlpha(0);
-      const at = { 3: [480, 270], 4: [480, 810], 5: [480, 810], 6: [1440, 810], 7: [1440, 810], 8: [1440, 270], 9: [1300, 300], 10: [1300, 300] }[from];
-      if (at) this.cameras.main.centerOn(...at);
-      if (from >= 6) this.futon.setVisible(false);
+  makeBall(x, y, color) {
+    const g = this.add.graphics().setPosition(x, y).setDepth(4.5);
+    g.fillStyle(0x000000, 0.25).fillEllipse(0, 8, 16, 4);
+    g.fillStyle(color).fillCircle(0, 0, 8);
+    g.fillStyle(0x000000, 0.15).fillCircle(2, 2, 6);
+    g.fillStyle(color).fillCircle(-1, -1, 6);
+    g.fillStyle(0xffffff, 0.7).fillCircle(-3, -3, 2);
+    return g;
+  }
+
+  // ---------- 子ども ----------
+  // 原点はマットレスの上の面。s：頭のある側（-1 左 / 1 右）。pose：'burrito'（ぐるぐる巻きで寝ている）／'sit'（起き上がっている）
+  drawKid() {
+    const g = this.kidG;
+    const k = this.kidState;
+    const s = k.s;
+    g.clear();
+    const rr = (x0, x1, y0, y1, r, color) => g.fillStyle(color).fillRoundedRect(Math.min(x0, x1), y0, Math.abs(x1 - x0), y1 - y0, r);
+    if (k.pose === 'burrito') {
+      // 布団にぐるぐる巻き（巻いた筋が斜めに走る）
+      rr(-112, 112, -46, 0, 22, FUTON);
+      g.lineStyle(4, FUTON_D);
+      for (let x = -90; x <= 90; x += 30) g.lineBetween(x - 8, -44, x + 8, -2);
+      g.fillStyle(FUTON_L, 0.6).fillRoundedRect(-104, -42, 208, 8, 4);
+      g.fillStyle(PAJAMA).fillEllipse(s * 110, -18, 16, 30); // 襟
+      // 頭（上を向いて眠っている。顔は少しこちらへ）
+      const hx = s * 128;
+      g.fillStyle(SKIN).fillCircle(hx, -20, 18);
+      g.fillStyle(HAIR).fillEllipse(hx + s * 8, -30, 30, 20);
+      g.fillStyle(0xf08070, 0.55).fillCircle(hx - s * 3, -12, 5); // ほてった頬
+      g.lineStyle(1.6, 0x3a2a20).beginPath();
+      g.arc(hx - s * 6, -20, 4, 0.2, Math.PI - 0.2);
+      g.strokePath();
+      g.fillStyle(0xc06050).fillCircle(hx - s * 12, -10, 1.6); // 口
+      if (k.sweat) {
+        g.fillStyle(0xd8f0ff, 0.9).fillEllipse(hx + s * 2, -40, 4, 6).fillEllipse(hx - s * 14, -32, 3, 5);
+      }
+      return;
     }
-    for (const s of steps.slice(Math.max(0, from - 1))) {
+    // 起き上がっている：腰から下は布団の中（脚は頭と反対の側へのびる）
+    const lean = k.lean;
+    if (k.mound > 0) {
+      // 布団をかぶせて、盛り上がった山にしてある（染みを隠す）
+      const h = 30 + 46 * k.mound;
+      g.fillStyle(FUTON).fillEllipse(-s * 120, -h / 2 + 4, 200, h);
+      g.lineStyle(4, FUTON_D, 0.8);
+      for (let i = -2; i <= 2; i++) g.lineBetween(-s * (120 + i * 34), -h + 10 + Math.abs(i) * 6, -s * (120 + i * 30 + 10), 0);
+      g.fillStyle(FUTON_L, 0.5).fillEllipse(-s * 110, -h + 12, 120, 12);
+    } else {
+      rr(-s * 18, -s * 172, -30, 0, 14, FUTON); // 脚にかかった布団
+      g.fillStyle(FUTON_D).fillRect(Math.min(-s * 60, -s * 64), -30, 4, 30).fillRect(Math.min(-s * 110, -s * 114), -30, 4, 30);
+      // 布団の端をめくる（腰のあたりの端が持ち上がる）
+      if (k.flap > 0) {
+        const f = k.flap;
+        g.fillStyle(FUTON_L).fillPoints([{ x: -s * 18, y: -30 }, { x: -s * 70, y: -30 }, { x: -s * 70 + s * 18 * f, y: -30 - 34 * f }, { x: -s * 24, y: -30 - 30 * f }], true);
+        g.fillStyle(SHEET).fillRect(Math.min(-s * 22, -s * 66), -6, 44, 6);
+        g.fillStyle(0xbdb6a8).fillEllipse(-s * 44, -3, 40 * f, 5 * f); // めくった奥に、うっすら染み
+      }
+    }
+    // ひざの上のズボン（濡れている）
+    rr(-s * 2, -s * 34, -18, 0, 6, PANTS);
+    g.fillStyle(PANTS_WET).fillEllipse(-s * 14, -8, 26, 14);
+    // 胴（パジャマ）
+    const tx = s * 2 + lean * -s * 6;
+    g.fillStyle(PAJAMA).fillRoundedRect(tx - 17, -66, 34, 54, 10);
+    g.fillStyle(PAJAMA_D).fillRect(tx - 1, -62, 2, 46);
+    // 腕（ひざの上へ）
+    g.lineStyle(9, PAJAMA).lineBetween(tx - s * 6, -56, -s * 22, -20);
+    g.fillStyle(SKIN).fillCircle(-s * 24, -18, 5);
+    // 頭
+    const down = k.look === 'down';
+    const toWindow = k.look === 'window';
+    const hx = tx + (down ? -s * 6 : 0);
+    const hy = down ? -80 : -86;
+    g.fillStyle(SKIN).fillCircle(hx, hy, 18);
+    g.fillStyle(HAIR).fillEllipse(hx + s * 9, hy - 9, 30, 22);
+    g.fillStyle(HAIR).fillEllipse(hx + s * 2, hy - 15, 26, 10);
+    // 目（顔は頭と反対の側＝脚のほうを向く。窓を見るときは上を見上げる）
+    const ex = hx - s * 9;
+    const ey = hy + (down ? 3 : toWindow ? -3 : 0);
+    if (k.eyes === 'wide') {
+      g.fillStyle(0xffffff).fillCircle(ex, ey, 4);
+      g.fillStyle(0x2a1a10).fillCircle(ex - s * 1, ey + (down ? 1.5 : 0), 2);
+    } else if (k.eyes === 'squint') {
+      g.lineStyle(2, 0x2a1a10).lineBetween(ex - 4, ey, ex + 4, ey - 1);
+      g.lineStyle(1.2, 0x2a1a10).lineBetween(ex - 3, ey - 4, ex + 3, ey - 5);
+    } else {
+      g.fillStyle(0x2a1a10).fillCircle(ex, ey, 2);
+    }
+    g.fillStyle(0xf08070, 0.5).fillCircle(hx - s * 4, hy + 7, 4);
+    if (k.sweat) g.fillStyle(0xd8f0ff, 0.95).fillEllipse(hx + s * 6, hy - 4, 4, 7);
+  }
+
+  // ---------- 母親（廊下の光を背にした影。エプロン。顔は描かない） ----------
+  drawMom(turn) {
+    const g = this.momG;
+    g.clear();
+    const D = 0x2a2230;
+    g.fillStyle(D).fillPoints([{ x: -26, y: -2 }, { x: 26, y: -2 }, { x: 16, y: -78 }, { x: -16, y: -78 }], true); // スカート
+    g.fillStyle(D).fillRoundedRect(-18, -132, 36, 60, 10); // 胴
+    g.fillStyle(D).fillRect(-14, -4, 10, 4).fillRect(4, -4, 10, 4); // 足もと
+    g.fillStyle(D).fillCircle(turn * 3, -148, 16); // 頭
+    g.fillStyle(D).fillCircle(-12 + turn * 4, -158, 9); // まとめた髪
+    g.lineStyle(9, D).lineBetween(-16, -124, -24, -78).lineBetween(16, -124, 24, -78); // 腕
+    // エプロン（ふちだけ、うっすら明るい）
+    g.lineStyle(2, 0x8a7e8c, 0.9);
+    g.strokeRoundedRect(-14, -110, 28, 92, 6);
+    g.lineBetween(-10, -110, -6, -134).lineBetween(10, -110, 6, -134);
+    g.fillStyle(0x8a7e8c, 0.9).fillTriangle(-20, -98, -14, -102, -14, -94).fillTriangle(20, -98, 14, -102, 14, -94); // 腰のひも
+  }
+
+  // 吹き出し（白・黒い枠）。中身は絵だけ：'clock' 時計 / 'dots' … / 'q' ？ / 'ex' ！
+  bubble(x, y, kind, tailX, tailY) {
+    const g = this.bubbles;
+    const w = kind === 'ex' ? 34 : 54;
+    const h = 40;
+    g.fillStyle(0xffffff).fillRoundedRect(x - w / 2, y - h / 2, w, h, 12);
+    g.fillTriangle(x - 7, y + h / 2 - 2, x + 7, y + h / 2 - 2, tailX, tailY);
+    g.lineStyle(2, 0x000000);
+    g.strokeRoundedRect(x - w / 2, y - h / 2, w, h, 12);
+    g.lineBetween(x - 7, y + h / 2, tailX, tailY).lineBetween(x + 7, y + h / 2, tailX, tailY);
+    g.fillStyle(0xffffff).fillRect(x - 6, y + h / 2 - 3, 12, 4);
+    g.fillStyle(0x000000);
+    if (kind === 'clock') {
+      g.lineStyle(2, 0x000000).strokeCircle(x, y, 12);
+      g.lineStyle(2.5, 0x000000).lineBetween(x, y, x, y - 8).lineBetween(x, y, x + 6, y + 3);
+      g.fillCircle(x, y, 1.8);
+    } else if (kind === 'dots') {
+      for (const dx of [-12, 0, 12]) g.fillCircle(x + dx, y + 4, 2.6);
+    } else if (kind === 'q') {
+      g.lineStyle(3.5, 0x000000).beginPath();
+      g.arc(x, y - 6, 7, Math.PI * 1.05, Math.PI * 2.35);
+      g.strokePath();
+      g.lineBetween(x + 2, y + 1, x, y + 5);
+      g.fillCircle(x, y + 11, 2.4);
+    } else if (kind === 'ex') {
+      g.fillRoundedRect(x - 2.5, y - 13, 5, 17, 2);
+      g.fillCircle(x, y + 11, 2.6);
+    }
+  }
+
+  // ---------- 天井（第1部。寝たまま見上げた所） ----------
+  drawCeiling() {
+    const g = this.add.graphics().setDepth(0);
+    const Y = CEIL_Y;
+    g.fillStyle(0xd8d0c4).fillRect(0, Y, 960, 540);
+    // 天井板（奥へすぼまる線）
+    g.lineStyle(2, 0xc4baac);
+    for (let i = -6; i <= 6; i++) g.lineBetween(480 + i * 70, Y, 480 + i * 160, Y + 540);
+    // 照明
+    g.fillStyle(0xf4f0e8).fillCircle(400, Y + 210, 58);
+    g.fillStyle(0xc8c0b0).fillCircle(400, Y + 210, 38);
+    g.lineStyle(2, 0xb8b0a0).strokeCircle(400, Y + 210, 58);
+    // 下のふち：壁の上とカーテンレール
+    g.fillStyle(WALL).fillRect(0, Y + 470, 960, 70);
+    g.fillStyle(0x5a2a36).fillRect(560, Y + 470, 400, 12);
+    g.fillStyle(0x7a3a48).fillRect(560, Y + 482, 175, 58).fillRect(755, Y + 482, 205, 58);
+    // カーテンの隙間からの朝の光の筋（4で浮かぶ）
+    this.ceilBeam = this.add.graphics().setDepth(1).setAlpha(0).setBlendMode(Phaser.BlendModes.ADD);
+    this.ceilBeam.fillStyle(0xfff0b8, 0.3).fillPoints([{ x: 735, y: Y + 482 }, { x: 755, y: Y + 482 }, { x: 420, y: Y + 40 }, { x: 330, y: Y + 70 }], true);
+  }
+
+  // まぶた（画面に固定）。閉じているときは、内側から見たまぶたの赤
+  makeEyelids() {
+    const lid = (top) => {
+      const g = this.add.graphics().setScrollFactor(0).setDepth(190);
+      const c = 0x8e140c;
+      if (top) {
+        g.fillStyle(c).fillRect(-20, -320, 1000, 590);
+        g.fillStyle(c).fillEllipse(480, 270, 1300, 120);
+        g.fillStyle(0x5a0806, 0.5).fillRect(-20, -320, 1000, 200);
+        g.lineStyle(6, 0x4a0604, 0.6).strokeEllipse(480, 270, 1300, 120);
+      } else {
+        g.fillStyle(c).fillRect(-20, 270, 1000, 600);
+        g.fillStyle(c).fillEllipse(480, 270, 1300, 120);
+        g.fillStyle(0x5a0806, 0.5).fillRect(-20, 400, 1000, 200);
+      }
+      return g;
+    };
+    this.lidBot = lid(false);
+    this.lidTop = lid(true);
+    this.afterDot = this.add.circle(480, 270, 10, 0x000000, 1).setScrollFactor(0).setDepth(195).setAlpha(0); // 残像の黒い点
+  }
+
+  // まぶたを開け閉めする（open：0 閉じている → 1 開いている）
+  lids(open, ms, ease = 'Sine.easeInOut') {
+    return Promise.all([
+      this.tween({ targets: this.lidTop, y: -340 * open, duration: ms, ease }),
+      this.tween({ targets: this.lidBot, y: 340 * open, duration: ms, ease }),
+    ]);
+  }
+
+  // ---------- 染みの寄り（第4部） ----------
+  // ふちを濃く、内側を薄く。輪郭は不規則なぎざぎざ。シーツの布目は、染みの上で沈んで見える。
+  // 冠の形は、ふちの凸凹のひとつがたまたま三叉に見えるくらい（ほかにも同じくらいの凸凹がある）
+  drawStainCloseUp() {
+    const Y = STAIN_Y;
+    const g = this.add.graphics().setDepth(0);
+    g.fillStyle(SHEET).fillRect(0, Y, 960, 540);
+    // 布目
+    const weave = (gg, alpha) => {
+      for (let x = 0; x < 960; x += 4) gg.fillStyle(x % 8 ? 0xffffff : 0x9a9488, alpha).fillRect(x, Y, 1, 540);
+      for (let y = 0; y < 540; y += 4) gg.fillStyle(y % 8 ? 0xffffff : 0x9a9488, alpha).fillRect(0, Y + y, 960, 1);
+    };
+    weave(g, 0.09);
+    // ゆるいしわ
+    g.lineStyle(10, 0xd8d2c6, 0.5);
+    g.beginPath().moveTo(0, Y + 120).lineTo(300, Y + 150).lineTo(960, Y + 100).strokePath();
+    g.beginPath().moveTo(80, Y + 540).lineTo(260, Y + 380).lineTo(380, Y + 300).strokePath();
+
+    // 染みの輪郭（極座標で、なめらかな揺れ＋細かいぎざぎざ＋冠になる凸凹）
+    let seed = 11;
+    const rand = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    const N = 220;
+    const jag = Array.from({ length: N }, () => rand());
+    const bumps = [
+      // [角度, 高さ, 幅]。いくつか同じくらいの凸凹を散らし、そのひとつ（左上）が3つ並んで三叉に見える
+      [-2.36 - 0.13, 0.1, 0.045],
+      [-2.36, 0.15, 0.05],
+      [-2.36 + 0.13, 0.095, 0.045],
+      [-0.9, 0.1, 0.09],
+      [0.45, 0.08, 0.06],
+      [1.3, 0.11, 0.1],
+      [2.4, 0.07, 0.05],
+      [2.62, 0.09, 0.07],
+      [-1.55, 0.06, 0.05],
+    ];
+    const cx = 500;
+    const cy = Y + 290;
+    const radius = (a, i) => {
+      let r = 1 + 0.09 * Math.sin(a * 2 + 0.7) + 0.06 * Math.sin(a * 3 - 1.1) + 0.04 * Math.sin(a * 7 + 2) + (jag[i] - 0.5) * 0.035;
+      for (const [b, h, w] of bumps) {
+        let d = a - b;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        r += h * Math.exp(-(d * d) / (2 * w * w));
+      }
+      return r;
+    };
+    const outline = (scale, wob = 0) =>
+      Array.from({ length: N }, (_, i) => {
+        const a = (i / N) * Math.PI * 2 - Math.PI;
+        const r = radius(a, i) * scale * (1 + wob * Math.sin(a * 5 + scale * 9));
+        return { x: cx + Math.cos(a) * 190 * r, y: cy + Math.sin(a) * 130 * r };
+      });
+    // ふち（いちばん濃い）→ 内側へ薄く
+    const st = this.add.graphics().setDepth(1);
+    const EDGE = [0xa9a294, 0xb7b0a2];
+    st.fillStyle(EDGE[0]).fillPoints(outline(1), true);
+    st.fillStyle(EDGE[1]).fillPoints(outline(0.975, 0.008), true);
+    const layers = 6;
+    for (let k = 0; k < layers; k++) {
+      const t = (k + 1) / layers;
+      const c = Phaser.Display.Color.Interpolate.ColorWithColor(Phaser.Display.Color.ValueToColor(0xc4bdb0), Phaser.Display.Color.ValueToColor(0xd2ccc0), layers, k);
+      st.fillStyle(Phaser.Display.Color.GetColor(c.r, c.g, c.b)).fillPoints(outline(0.95 - t * 0.42, 0.015), true);
+    }
+    // 染みの上では布目が沈んで見える（布目の暗い線を、染みの形で切り抜いて重ねる）
+    const sunk = this.add.graphics().setDepth(2);
+    for (let x = 0; x < 960; x += 4) sunk.fillStyle(0x6a6458, x % 8 ? 0.05 : 0.16).fillRect(x, Y, 1, 540);
+    for (let y = 0; y < 540; y += 4) sunk.fillStyle(0x6a6458, y % 8 ? 0.05 : 0.16).fillRect(0, Y + y, 960, 1);
+    const maskG = this.make.graphics({}, false);
+    maskG.fillStyle(0xffffff).fillPoints(outline(1), true);
+    sunk.setMask(maskG.createGeometryMask());
+    // カーテンの揺れで、光が一度だけ染みの上を横切る帯
+    this.stainLight = this.add.graphics().setDepth(3).setAlpha(0).setBlendMode(Phaser.BlendModes.ADD);
+    this.stainLight.fillStyle(0xfff4d0, 0.14).fillPoints([{ x: -60, y: Y }, { x: 60, y: Y }, { x: 140, y: Y + 540 }, { x: 20, y: Y + 540 }], true);
+    this.stainLight.fillStyle(0xfff4d0, 0.07).fillPoints([{ x: -120, y: Y }, { x: 110, y: Y }, { x: 190, y: Y + 540 }, { x: -40, y: Y + 540 }], true);
+  }
+
+  // ---------- 子どもの顔の寄り（第4部の14） ----------
+  drawFaceCloseUp() {
+    const Y = FACE_Y;
+    const g = this.add.graphics().setDepth(0);
+    g.fillStyle(0x6e6458).fillRect(0, Y, 960, 540); // 薄暗い部屋の壁
+    g.fillStyle(PAJAMA).fillRoundedRect(300, Y + 430, 360, 160, 60);
+    g.fillStyle(SKIN).fillCircle(480, Y + 270, 180);
+    g.fillStyle(HAIR).fillEllipse(480, Y + 130, 380, 170);
+    g.fillStyle(HAIR).fillEllipse(330, Y + 190, 90, 160).fillEllipse(640, Y + 180, 90, 150);
+    // 見開いた目
+    for (const ex of [410, 550]) {
+      g.fillStyle(0xffffff).fillEllipse(ex, Y + 280, 46, 54);
+      g.fillStyle(0x2a1a10).fillCircle(ex, Y + 290, 13);
+      g.fillStyle(0xffffff).fillCircle(ex - 4, Y + 285, 4);
+    }
+    g.lineStyle(4, 0x3a2a20).lineBetween(385, Y + 236, 430, Y + 244).lineBetween(575, Y + 236, 530, Y + 244); // 眉（困った形）
+    g.fillStyle(0xf08070, 0.4).fillCircle(370, Y + 340, 26).fillCircle(590, Y + 340, 26);
+    g.lineStyle(4, 0x8a4a3a).lineBetween(462, Y + 372, 498, Y + 370); // 口（ぎゅっと結ぶ）
+    this.faceSweat = this.add.graphics().setPosition(640, Y + 210).setDepth(1);
+    this.faceSweat.fillStyle(0xd8f0ff, 0.95).fillEllipse(0, 0, 14, 22).fillTriangle(-6, -4, 6, -4, 0, -20);
+    this.faceSweat.fillStyle(0xffffff, 0.9).fillCircle(-2, 2, 3);
+  }
+
+  // ---------- 流れ ----------
+  async run(from = 1) {
+    const steps = [
+      this.c1, this.c2, this.c3, this.c4,
+      this.c5, this.c6, this.c7, this.c8,
+      this.c9, this.c10, this.c11, this.c12,
+      this.c13, this.c14,
+      this.c15, this.c16, this.c17, this.c18, this.c19,
+      this.cEnd,
+    ];
+    for (const [i, s] of steps.entries()) {
       if (this.done) return;
+      // デバッグで途中から：それより前は早送り（音なし）で、絵とカメラの状態だけそろえる
+      const ff = i + 1 < from;
+      this.ff = ff;
+      this.time.timeScale = ff ? 100 : 1;
+      this.tweens.timeScale = ff ? 100 : 1;
       await s.call(this);
     }
     this.finish(false);
   }
 
-  // 1. 真っ暗。洪水の轟きが、だんだん細かく刻まれて、スマホの振動になる
-  async s1() {
-    Sound.play('rumbleToBuzz', { dur: 3 });
+  // ===== 第1部：目覚め（主観。約8秒） =====
+  // 1. 真っ赤（まぶたの裏）。真ん中に黒い点。洪水の低い轟きが、細かく刻まれてスマホの振動になる
+  async c1() {
+    this.black.setAlpha(0);
+    this.afterDot.setAlpha(1);
+    this.snd('rumbleToBuzz', { dur: 2.4 });
+    await this.wait(2000);
+  }
+
+  // 2. まぶたが開く（眠たげに、半分 → 全部）。天井。黒い点が天井に残っている。振動が遠くなる
+  async c2() {
+    this.snd('buzz', { vol: 0.5 });
+    this.time.delayedCall(800, () => this.snd('buzz', { vol: 0.25 }));
+    await this.lids(0.45, 700);
+    await this.wait(250);
+    await this.lids(1, 650);
+    await this.wait(400);
+  }
+
+  // 3. ぱち、ぱち、ぱち。まばたきのたびに黒い点が薄くなって、消える
+  async c3() {
+    for (const a of [0.55, 0.22, 0]) {
+      this.snd('blink');
+      await this.lids(0, 110, 'Sine.easeIn');
+      this.afterDot.setAlpha(a);
+      await this.lids(1, 170, 'Sine.easeOut');
+      await this.wait(550);
+    }
+  }
+
+  // 4. 静かな天井。カーテンの隙間からの朝の光の筋。……まぶたがゆっくり閉じる（二度寝）。鳥の声が遠くに1回
+  async c4() {
+    this.tweens.add({ targets: this.ceilBeam, alpha: 1, duration: 600 });
+    this.time.delayedCall(250, () => this.snd('birds', { vol: 0.4 }));
+    await this.wait(400);
+    await this.lids(0, 1100, 'Sine.easeIn');
+  }
+
+  // ===== 第2部：部屋（三人称。約14秒） =====
+  // 5. 部屋の全体。朝。ベッドで子どもが布団にぐるぐる巻きで眠っている。汗、うっすら湯気。寝息、時計の秒針
+  async c5() {
+    this.black.setAlpha(1);
+    this.lidTop.setVisible(false);
+    this.lidBot.setVisible(false);
+    this.cutTo(0, 0);
+    this.steamOn = true;
+    this.ticking = true;
+    this.tween({ targets: this.black, alpha: 0, duration: 900, ease: 'Sine.easeOut' });
+    this.breath = this.time.addEvent({ delay: 1500, startAt: 1200, loop: true, callback: () => this.snd('breath') });
     await this.wait(3000);
   }
 
-  // 2. 冷たい感じ。目が開く。天井
-  async s2() {
-    const cold = this.add.rectangle(0, 0, 960, 540, 0xc8e8ff, 0.45).setOrigin(0).setScrollFactor(0).setDepth(99);
-    const top = this.add.rectangle(0, 0, 960, 270, 0x000000).setOrigin(0).setScrollFactor(0).setDepth(101);
-    const bot = this.add.rectangle(0, 270, 960, 270, 0x000000).setOrigin(0).setScrollFactor(0).setDepth(101);
-    this.black.setAlpha(0);
-    this.tweens.add({ targets: cold, fillAlpha: 0, duration: 1500, ease: 'Sine.easeOut' });
-    await Promise.all([
-      this.tween({ targets: top, y: -270, duration: 900, ease: 'Sine.easeInOut' }),
-      this.tween({ targets: bot, y: 540, duration: 900, ease: 'Sine.easeInOut' }),
-    ]);
+  // 6. 寝返り：ゆっくり回りながら、ベッドの上を少し動いていく。止まったときには横向き（頭が足のほう）。枕が床に落ちる
+  //    （自転と公転と横倒し。説明しない。動きを見せるだけ）
+  async c6() {
+    const kid = this.kid;
+    const x0 = kid.x;
+    this.snd('rustle', { dur: 0.9 });
+    this.time.delayedCall(1700, () => this.snd('rustle', { dur: 0.8 }));
+    // 枕が押し出されて、床に落ちる
+    this.time.delayedCall(900, () => {
+      this.tweens.add({ targets: this.pillow, x: 380, y: FLOOR_Y + 14, angle: -28, duration: 520, ease: 'Quad.easeIn', onComplete: () => this.snd('softThud') });
+    });
+    await this.counter(
+      3400,
+      (k) => {
+        const th = k * Math.PI; // 半回転（頭と足が入れかわる）
+        kid.scaleX = Math.cos(th) || 0.001; // 手前へ回る
+        kid.angle = Math.sin(th) * 12; // 回りながら少し傾く
+        kid.x = x0 + 90 * k; // ベッドの上を動いていく
+        kid.y = BED_TOP - Math.sin(th) * 8;
+      },
+      'Sine.easeInOut',
+    );
+    // 止まった：頭は右（足のほう）。描き直して向きをそろえる
+    kid.setScale(1).setAngle(0).setY(BED_TOP);
+    this.kidState.s = 1;
+    this.drawKid();
     await this.wait(600);
   }
 
-  // 3. カメラが下へ。ズボンが濡れている
-  async s3() {
-    Sound.play('rustle', { dur: 0.6 });
-    await this.pan(480, 810, 2000);
+  // 7. カメラがゆっくり横へ。床に開いたままの図鑑、ひっくり返った小瓶と、スーパーボール7個。静か
+  async c7() {
+    await this.pan(800, 2600);
+    await this.wait(1400);
   }
 
-  // 4. 止まる。動かない
-  async s4() {
-    Sound.play('distantCar');
+  // 8. 枕元の台の上で、スマホが震えながら、少しずつ台の端へ動いていく。振動
+  async c8() {
+    this.pan(480, 1400);
+    await this.wait(600);
+    this.phoneScreen.fillAlpha = 1;
+    for (let i = 0; i < 4; i++) {
+      this.snd('buzz', { vol: 0.8 });
+      this.tweens.add({ targets: this.phone, angle: { from: -3, to: 3 }, duration: 40, yoyo: true, repeat: 4 });
+      await this.tween({ targets: this.phone, x: this.phone.x - 13, duration: 450, ease: 'Sine.easeOut' });
+      await this.wait(150);
+    }
+  }
+
+  // ===== 第3部：起きる（約8秒） =====
+  // 9. スマホが台から落ちる。ごとっ。子どもががばっと起き上がる
+  async c9() {
+    this.pan(560, 900);
+    await this.tween({ targets: this.phone, x: 210, y: FLOOR_Y + 6, angle: -80, duration: 340, ease: 'Quad.easeIn' });
+    this.snd('thud');
+    this.ticking = false;
+    this.steamOn = false;
+    this.breath?.remove();
+    this.cameras.main.shake(160, 0.004);
+    await this.wait(120);
+    // がばっ
+    Object.assign(this.kidState, { pose: 'sit', eyes: 'wide', look: 'front' });
+    this.kid.x += 92;
+    this.drawKid();
+    this.kid.scaleY = 0.6;
+    this.tween({ targets: this.kid, scaleY: 1, duration: 220, ease: 'Back.easeOut' });
+    this.snd('rustle', { dur: 0.3 });
+    this.bubbles.clear();
+    this.bubble(this.kid.x + 40, BED_TOP - 140, 'ex', this.kid.x + 14, BED_TOP - 108);
+    await this.wait(800);
+    this.bubbles.clear();
+    await this.wait(240);
+  }
+
+  // 10. 起き上がった拍子に、布団からスーパーボールが1つこぼれる。ぽん、ぽん、と跳ねて、床を転がって、7個のそばで止まる。
+  //     8個そろったところでカメラが1秒止まる
+  async c10() {
+    const sx = this.kid.x - 40;
+    const ball = this.makeBall(sx, BED_TOP - 30, BALLS[7]).setDepth(7);
+    this.balls.push(ball);
+    this.time.delayedCall(250, () => this.pan(800, 1500));
+    const arc = (x0, y0, x1, y1, h, ms) =>
+      this.counter(ms, (k) => {
+        ball.x = x0 + (x1 - x0) * k;
+        ball.y = y0 + (y1 - y0) * k - h * 4 * k * (1 - k);
+      });
+    await arc(sx, BED_TOP - 30, sx + 70, BED_TOP - 8, 50, 420);
+    this.snd('ballBounce');
+    await arc(sx + 70, BED_TOP - 8, 960, BALL_Y, 130, 600); // フットボードを越えて、床へ
+    this.snd('ballBounce', { vol: 0.7 });
+    ball.setDepth(4.5);
+    this.snd('ballRoll');
+    const xEnd = BALL_X0 + 7 * BALL_DX;
+    await this.counter(1020, (k) => {
+      const x0 = 960;
+      ball.x = x0 + (xEnd - x0) * k;
+      ball.rotation = (ball.x - x0) / 8;
+    }, 'Cubic.easeOut');
+    await this.wait(1000); // 8個そろった。カメラは止めたまま1秒
+  }
+
+  // 11. 子どもが止まる。自分のズボンを見下ろす。濡れている（無音）
+  async c11() {
+    this.pan(700, 900);
+    await this.wait(500);
+    Object.assign(this.kidState, { look: 'down', eyes: 'open', lean: 1 });
+    this.drawKid();
     await this.wait(1500);
   }
 
-  // 5. 布団をめくる。カメラが横へ。シーツの染み
-  async s5() {
-    Sound.play('rustle', { dur: 0.9 });
-    this.tweens.add({ targets: this.futon, x: 1300, duration: 1000, ease: 'Sine.easeIn' });
-    await this.pan(1440, 810, 1000);
-    this.futon.setVisible(false);
+  // 12. ゆっくり布団の端をめくる。衣擦れ
+  async c12() {
+    this.snd('rustle', { dur: 1.2 });
+    await this.counter(1300, (k) => {
+      this.kidState.flap = k;
+      this.drawKid();
+    }, 'Sine.easeInOut');
+    await this.wait(200);
   }
 
-  // 6. 染みを、長く見せる。カメラは止めたまま。音と光の補強は1回ずつ
-  async s6() {
-    this.time.delayedCall(250, () => Sound.play('dragonWhisper'));
-    const band = this.lightBand;
-    band.setPosition(1020, 0);
+  // ===== 第4部：染み（約5秒） =====
+  // 13. シーツの染みの寄り（寄った絵に切り替える）。カメラは止めたまま。映った瞬間に海竜の低い声をかすかに1回。
+  //     カーテンの揺れで、光が一度だけ染みを横切る
+  async c13() {
+    this.cutTo(0, STAIN_Y);
+    this.time.delayedCall(200, () => this.snd('dragonWhisper'));
+    const band = this.stainLight;
+    band.setX(0);
     this.time.delayedCall(500, () => {
       this.tweens.add({ targets: band, alpha: 1, duration: 500 });
-      this.tweens.add({ targets: band, x: 1880, duration: 3200, ease: 'Sine.easeInOut' });
-      this.tweens.add({ targets: band, alpha: 0, duration: 500, delay: 2700 });
+      this.tweens.add({ targets: band, x: 980, duration: 3000, ease: 'Sine.easeInOut' });
+      this.tweens.add({ targets: band, alpha: 0, duration: 500, delay: 2500 });
     });
-    // 光が冠のふちを通るときに、一度だけきらっと光る
-    this.time.delayedCall(500 + 3200 * 0.38, () => this.tweens.add({ targets: this.glint, alpha: { from: 0, to: 1 }, duration: 260, yoyo: true, hold: 120 }));
-    this.time.delayedCall(2200, () => Sound.play('distantCar'));
     await this.wait(4000);
   }
 
-  // 7. カメラが上へ。カーテンの隙間から朝の光
-  async s7() {
-    Sound.play('rustle', { dur: 0.4 });
-    await this.pan(1440, 270, 2000);
+  // 14. 子どもの顔。汗が1滴（無音）
+  async c14() {
+    this.cutTo(0, FACE_Y);
+    this.tween({ targets: this.faceSweat, y: this.faceSweat.y + 70, duration: 1000, ease: 'Quad.easeIn' });
+    await this.wait(1000);
   }
 
-  // 8. 目をそらす。黒い点が浮かんで、ゆっくり流れて、薄れて、消える
-  async s8() {
-    this.cameras.main.pan(1300, 300, 3000, 'Sine.easeInOut');
-    const dot = this.add.circle(540, 250, 9, 0x000000, 1).setScrollFactor(0).setDepth(98).setAlpha(0);
-    this.tweens.add({ targets: dot, alpha: 0.85, duration: 400 });
-    this.tweens.add({ targets: dot, x: 600, y: 285, duration: 3000, ease: 'Sine.easeInOut' });
-    this.tweens.add({ targets: dot, alpha: 0, duration: 1500, delay: 1400, ease: 'Sine.easeIn' });
-    Sound.play('kiinSoft');
-    await this.wait(3000);
+  // ===== 第5部：母（約10秒） =====
+  // 15. 廊下から足音。子どもがあわてて布団をかぶせて染みを隠す
+  async c15() {
+    this.cutTo(220, 0);
+    for (let i = 0; i < 5; i++) this.time.delayedCall(i * 380, () => this.snd('slipper', { vol: 0.35 + i * 0.16 }));
+    Object.assign(this.kidState, { look: 'front', eyes: 'wide', lean: 0, flap: 0 });
+    this.drawKid();
+    await this.wait(350);
+    this.snd('rustle', { dur: 0.35 });
+    this.kidState.sweat = 1;
+    await this.counter(450, (k) => {
+      this.kidState.mound = Phaser.Math.Easing.Back.Out(k);
+      this.drawKid();
+    });
+    this.pan(480, 1100);
+    await this.wait(1200);
+  }
+
+  // 16. ドアが開く。廊下の光が四角く床に落ちる。母親の後ろ姿の影（エプロン。顔ははっきり描かない）
+  async c16() {
+    this.snd('doorOpen');
+    this.tweens.add({ targets: this.hallLight, fillAlpha: 1, duration: 500 });
+    this.tweens.add({ targets: this.floorLight, alpha: 1, duration: 600 });
+    await this.tween({ targets: this.door, scaleX: 0.18, duration: 600, ease: 'Sine.easeOut' });
+    await this.tween({ targets: this.mom, alpha: 1, duration: 400 });
+    await this.wait(1000);
+  }
+
+  // 17. 母親の吹き出しに時計のマーク。子どもの吹き出しに「…」。母親が盛り上がった布団を見て「？」（声は出さない）
+  async c17() {
+    const mx = this.mom.x + 46;
+    const kx = this.kid.x + 30;
+    this.bubble(mx, FLOOR_Y - 210, 'clock', this.mom.x + 14, FLOOR_Y - 172);
+    await this.wait(800);
+    this.bubble(kx, BED_TOP - 140, 'dots', this.kid.x + 8, BED_TOP - 110);
+    await this.wait(700);
+    // 布団の山のほうを見る
+    this.drawMom(1);
+    this.bubbles.clear();
+    this.bubble(kx, BED_TOP - 140, 'dots', this.kid.x + 8, BED_TOP - 110);
+    this.bubble(mx, FLOOR_Y - 210, 'q', this.mom.x + 14, FLOOR_Y - 172);
+    await this.wait(1000);
+  }
+
+  // 18. 母親がカーテンを一気に開ける。朝の光が部屋いっぱいに入る。床の8個のスーパーボールが、夢の中の玉のようにきらっと光る
+  //     カーテンの音。鳥の声と朝の音が一気に戻る
+  async c18() {
+    this.bubbles.clear();
+    this.drawMom(0);
+    this.pan(760, 1100);
+    const walk = this.time.addEvent({ delay: 120, loop: true, callback: () => (this.mom.y = FLOOR_Y - (this.mom.y === FLOOR_Y ? 3 : 0)) });
+    await this.tween({ targets: this.mom, x: 670, duration: 900, ease: 'Sine.easeInOut' });
+    walk.remove();
+    this.mom.y = FLOOR_Y;
+    this.snd('curtain');
+    this.tweens.add({ targets: [this.curtainL], scaleX: 0.22, duration: 260, ease: 'Cubic.easeOut' });
+    this.tweens.add({ targets: [this.curtainR], scaleX: -0.22, duration: 260, ease: 'Cubic.easeOut' });
+    this.tweens.add({ targets: this.windowGlow, fillAlpha: 0.6, duration: 300 });
+    this.tweens.add({ targets: this.brighten, fillAlpha: 0.2, duration: 380 });
+    this.beam.setVisible(false);
+    const flood = this.add.graphics().setDepth(14).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
+    flood.fillStyle(0xfff0c0, 0.22).fillPoints([{ x: 602, y: 72 }, { x: 818, y: 72 }, { x: 1280, y: 540 }, { x: 520, y: 540 }], true);
+    this.tweens.add({ targets: flood, alpha: 1, duration: 380 });
+    this.snd('birds');
+    this.time.delayedCall(350, () => this.snd('birds'));
+    this.time.delayedCall(200, () => this.snd('distantCar'));
+    this.time.delayedCall(900, () => this.snd('birds'));
+    // スーパーボールがきらっ（ひとつずつ）
+    this.balls.forEach((b, i) => {
+      this.time.delayedCall(300 + i * 70, () => {
+        const sp = this.add.star(b.x - 2, b.y - 3, 4, 1.5, 7, 0xffffff, 1).setDepth(16).setScale(0);
+        this.tweens.add({ targets: sp, scale: 1.2, angle: 45, duration: 220, yoyo: true, onComplete: () => sp.destroy() });
+        if (i % 2 === 0) this.snd('glint');
+      });
+    });
+    await this.wait(1100);
+  }
+
+  // 19. 子どもがまぶしい窓を見る。目を細める。……光の中に、黒い点がふっと浮かんで、薄れて消える。ボス戦の高い耳鳴りを、ごく小さく
+  async c19() {
+    Object.assign(this.kidState, { look: 'window', eyes: 'squint', sweat: 0 });
+    this.drawKid();
+    await this.wait(500);
+    const cam = this.cameras.main;
+    const dot = this.add.circle(712 - cam.scrollX + 16, 160, 7, 0x000000, 1).setScrollFactor(0).setDepth(30).setAlpha(0);
+    this.snd('kiinSoft');
+    this.tweens.add({ targets: dot, alpha: 0.85, duration: 300, ease: 'Sine.easeOut' });
+    this.tweens.add({ targets: dot, x: dot.x + 24, y: dot.y + 14, duration: 1500, ease: 'Sine.easeInOut' });
+    this.tweens.add({ targets: dot, alpha: 0, duration: 900, delay: 600, ease: 'Sine.easeIn' });
+    await this.wait(1500);
     dot.destroy();
   }
 
-  // 9. スマホが鳴る。手に取る。寝坊している（文字はない：時計の針と、鳴りっぱなしだった目覚ましの印）
-  async s9() {
-    Sound.play('phoneRing');
-    Sound.play('buzz');
-    Sound.play('birds');
-    this.time.delayedCall(900, () => Sound.play('birds'));
-    const ph = this.add.container(480, 700).setScrollFactor(0).setDepth(97);
-    const g = this.add.graphics();
-    g.fillStyle(SKIN).fillEllipse(-70, 90, 90, 120).fillEllipse(70, 100, 80, 110); // 手
-    g.fillStyle(0x111111).fillRoundedRect(-80, -150, 160, 280, 18);
-    g.fillStyle(0x3a6ad8).fillRoundedRect(-70, -136, 140, 250, 10);
-    // 時計（遅い時刻：短い針がほぼ9、長い針が10）。針は赤い
-    g.fillStyle(0xffffff).fillCircle(0, -50, 48);
-    g.fillStyle(0x3a6ad8).fillCircle(0, -50, 42);
-    g.lineStyle(6, 0xff5040).lineBetween(0, -50, -24, -54).lineBetween(0, -50, -26, -82);
-    g.fillStyle(0xffffff).fillCircle(0, -50, 5);
-    // 鳴りっぱなしだった目覚ましの印：ベルが6つ
-    for (let i = 0; i < 6; i++) {
-      const x = -50 + i * 20;
-      const y = 40;
-      g.fillStyle(0xffd060).fillTriangle(x - 7, y + 6, x + 7, y + 6, x, y - 8).fillCircle(x, y - 2, 6).fillCircle(x, y + 8, 2);
-    }
-    ph.add(g);
-    await this.tween({ targets: ph, y: 330, duration: 450, ease: 'Back.easeOut' });
-    this.tweens.add({ targets: ph, angle: { from: -2, to: 2 }, duration: 60, yoyo: true, repeat: 6 }); // 震えている
-    this.cameras.main.shake(220, 0.006);
-    await this.wait(1550);
-  }
-
-  // → 黒い点が、もう一度だけちらっと見える。暗転してタイトルへ
-  async s10() {
-    const dot = this.add.circle(760, 140, 6, 0x000000, 1).setScrollFactor(0).setDepth(102).setAlpha(0);
-    await this.tween({ targets: dot, alpha: 0.7, duration: 180, yoyo: true, hold: 260 });
-    Sound.stopAll(0.4);
-    this.cameras.main.fadeOut(1300, 0, 0, 0);
-    await this.wait(1400);
+  // → ゆっくり暗転して、タイトルへ
+  async cEnd() {
+    Sound.stopAll(0.8);
+    this.tweens.killTweensOf(this.black);
+    await this.tween({ targets: this.black, alpha: 1, duration: 1600, ease: 'Sine.easeIn' });
+    await this.wait(300);
   }
 
   finish(skipped) {
     if (this.done) return;
     this.done = true;
     this.skip?.stop();
+    this.time.timeScale = 1;
+    this.tweens.timeScale = 1;
     Music.stop(1);
     const go = () => this.scene.start(GameState.mode === 'challenge' ? 'Result' : 'Title'); // チャレンジは、このあとクリアタイム
     if (skipped) {

@@ -34,7 +34,17 @@ const CREDITS = [
   ['gap'],
   ['gap'],
   ['end', 'Thank you for playing'],
+  ['gap'],
+  ['gap'],
+  ['gap'],
+  // いちばん最後のカード：製作者の名前。画面の真ん中で止めて、ほかより長く（1.5倍）見せる（ending3.md）
+  ['head', '製作', 'last'],
+  ['name', 'syofa', 'last'],
 ];
+// 文字は流れ続けるので、ひとつの行が画面の真ん中あたり（上下 1/3 の帯、180px）を通る時間を「1枚のカードの長さ」とみなし、
+// 最後のカードはその1.5倍、真ん中で止める
+const CARD_MS = (180 / 34) * 1000;
+const LAST_HOLD_MS = CARD_MS * 1.5;
 const SCROLL = 34; // 文字が流れる速さ（px/秒）
 const OBS_RISE = 46; // 観測者が昇っていく速さ（px/秒）
 
@@ -56,17 +66,20 @@ export class EndingScene extends Phaser.Scene {
     // 文字（下から上へ）
     this.credits = this.add.container(480, 580).setDepth(10);
     let y = 0;
-    for (const [kind, text] of CREDITS) {
+    let lastTop = null;
+    for (const [kind, text, tag] of CREDITS) {
       if (kind === 'gap') {
         y += 46;
         continue;
       }
       const size = kind === 'title' ? 44 : kind === 'head' ? 16 : kind === 'end' ? 30 : 24;
       const color = kind === 'head' ? '#a8a0a0' : '#ffffff';
+      if (tag === 'last' && lastTop === null) lastTop = y;
       this.credits.add(this.add.text(0, y, text, { fontFamily: FONT, fontSize: `${size}px`, color }).setOrigin(0.5, 0));
       y += size + 14;
     }
     this.creditsH = y;
+    this.lastMid = (lastTop + y) / 2; // 最後のカードの真ん中（文字の入れ物の中の位置）
 
     // 水星から海王星までの玉が、順番に背景を横切る
     PLANET_ORDER.forEach((id, i) => {
@@ -103,15 +116,20 @@ export class EndingScene extends Phaser.Scene {
 
   update(time, delta) {
     if (this.done) return;
-    this.credits.y -= SCROLL * (delta / 1000);
     this.updateObservers(time, delta);
-    // 文字が流れきる少し前から、太陽が白く輝き始める
-    const left = this.credits.y + this.creditsH;
-    if (left < 420 && !this.shining) {
-      this.shining = true;
-      this.tweens.add({ targets: this.sun, fillAlpha: 1, scale: 1.4, duration: 4000, ease: 'Sine.easeInOut' });
-      this.tweens.add({ targets: this.sunGlow, fillAlpha: 0.35, scale: 2.4, duration: 4500, ease: 'Sine.easeInOut' });
-      this.time.delayedCall(6500, () => this.finish());
+    if (this.stopped) return;
+    this.credits.y -= SCROLL * (delta / 1000);
+    // 最後のカード（製作）が画面の真ん中に来たら止める。1.5倍の長さ見せてから、文字が消えて、太陽が白く輝く
+    if (this.credits.y + this.lastMid <= 270) {
+      this.credits.y = 270 - this.lastMid;
+      this.stopped = true;
+      this.time.delayedCall(LAST_HOLD_MS, () => {
+        if (this.done) return;
+        this.tweens.add({ targets: this.credits, alpha: 0, duration: 900 });
+        this.tweens.add({ targets: this.sun, fillAlpha: 1, scale: 1.4, duration: 4000, delay: 500, ease: 'Sine.easeInOut' });
+        this.tweens.add({ targets: this.sunGlow, fillAlpha: 0.35, scale: 2.4, duration: 4500, delay: 500, ease: 'Sine.easeInOut' });
+        this.time.delayedCall(7000, () => this.finish());
+      });
     }
   }
 

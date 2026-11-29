@@ -343,14 +343,46 @@ const SFX = {
     noise({ dur: 1.4, vol: 0.18, filter: 'bandpass', f0: 500, f1: 260, q: 1.2 });
   },
   // スマホのアラームの振動「ブーッ」
-  buzz: () => {
-    tone({ type: 'square', f0: 62, dur: 0.42, vol: 0.12, attack: 0.02, vib: { rate: 30, depth: 6 } });
-    noise({ dur: 0.42, vol: 0.05, filter: 'lowpass', f0: 180 });
+  buzz: (o = {}) => {
+    const v = o.vol ?? 1; // 大きさの倍率（目覚めで、振動が遠くなる）
+    tone({ type: 'square', f0: 62, dur: 0.42, vol: 0.12 * v, attack: 0.02, vib: { rate: 30, depth: 6 } });
+    noise({ dur: 0.42, vol: 0.05 * v, filter: 'lowpass', f0: 180 });
   },
-  // 朝の鳥のさえずり（ちゅんちゅん）
-  birds: () => {
+  // 朝の鳥のさえずり（ちゅんちゅん）。vol：大きさの倍率（遠くの鳥は小さく）
+  birds: (o = {}) => {
     const base = 2600 + Math.random() * 500;
-    [0, 0.11, 0.42, 0.52].forEach((at, i) => tone({ type: 'sine', f0: base + (i % 2) * 300, f1: base + 700, dur: 0.07, vol: 0.05, at }));
+    const v = o.vol ?? 1;
+    [0, 0.11, 0.42, 0.52].forEach((at, i) => tone({ type: 'sine', f0: base + (i % 2) * 300, f1: base + 700, dur: 0.07, vol: 0.05 * v, at }));
+  },
+  // 目覚め：時計の秒針「チッ」
+  tick: () => tone({ type: 'square', f0: 2400, dur: 0.012, vol: 0.018 }),
+  // 目覚め：寝息（すう……）
+  breath: () => noise({ dur: 1.3, vol: 0.035, filter: 'lowpass', f0: 500, f1: 900, swell: true }),
+  // 目覚め：まばたき（小さく「ぱち」）
+  blink: () => {
+    noise({ dur: 0.04, vol: 0.04, filter: 'bandpass', f0: 1800, q: 2 });
+    tone({ type: 'sine', f0: 900, f1: 600, dur: 0.04, vol: 0.02, at: 0.12 });
+  },
+  // 目覚め：枕が床に落ちる「ぽふっ」
+  softThud: () => noise({ dur: 0.22, vol: 0.09, filter: 'lowpass', f0: 420, f1: 160 }),
+  // 目覚め：スーパーボールが跳ねる「ぽん」。vol：大きさの倍率
+  ballBounce: (o = {}) => {
+    const v = o.vol ?? 1;
+    tone({ type: 'triangle', f0: 620, f1: 340, dur: 0.09, vol: 0.13 * v });
+    noise({ dur: 0.03, vol: 0.05 * v, filter: 'highpass', f0: 2000 });
+  },
+  // 目覚め：スーパーボールが床を転がる（だんだん小さく）
+  ballRoll: () => noise({ dur: 1.0, vol: 0.035, filter: 'bandpass', f0: 1400, f1: 700, q: 2 }),
+  // 目覚め：廊下のスリッパの足音（ぱた）。vol：近づくほど大きく
+  slipper: (o = {}) => {
+    const v = o.vol ?? 1;
+    noise({ dur: 0.07, vol: 0.1 * v, filter: 'bandpass', f0: 700, q: 1.2 });
+    noise({ dur: 0.05, vol: 0.06 * v, filter: 'bandpass', f0: 1200, q: 1.5, at: 0.09 });
+  },
+  // 目覚め：カーテンを一気に開ける「シャッ」
+  curtain: () => {
+    noise({ dur: 0.32, vol: 0.16, filter: 'bandpass', f0: 2200, f1: 900, q: 1.1 });
+    for (let i = 0; i < 4; i++) tone({ f0: 1900 + i * 150, dur: 0.02, vol: 0.02, at: i * 0.05 });
   },
   // 目覚め：洪水の低い轟きが、同じ低い音のまま、だんだん細かく刻まれて、スマホの振動になる（切り替えない）
   rumbleToBuzz: (o = {}) => {
