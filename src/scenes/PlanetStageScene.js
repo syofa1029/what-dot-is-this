@@ -329,7 +329,13 @@ export class PlanetStageScene extends Phaser.Scene {
     const f = room.features;
     // 最初の1回だけ炎を吐き、水でジュッと消える →「……炎が……届かぬ……！」
     const onFireOut = () => this.game.events.emit('boss-say', '……炎が……届かぬ……！', { shake: true });
-    room.chase = new FinaleChase(this, { water: f.swim, layer: room.layer, pockets: f.airPockets, onFireOut });
+    // 進むほど激しくなる3段階（部屋に入った所から紋章まで、どこまで進んだか）。段階が変わるとボスの声
+    const emblem = f.notes.find((n) => n.kind === 'emblem');
+    const onStage = (n) => {
+      if (n === 2) this.game.events.emit('boss-say', '……まだ、逃げるか', { shake: true });
+      if (n === 3) this.game.events.emit('boss-say', 'オオオオオオ……！', { shake: true, hold: 1800 });
+    };
+    room.chase = new FinaleChase(this, { water: f.swim, layer: room.layer, pockets: f.airPockets, onFireOut, startX: room.enterX, goalX: emblem?.x ?? room.enterX + 3000, onStage });
     objs.push(room.chase);
     room.escapeObjs = objs;
   }
@@ -1046,6 +1052,9 @@ export class PlanetStageScene extends Phaser.Scene {
       if (hit && !this.busy && !this.registry.get('bossInvincible')) {
         // 攻撃は左（後ろ）から来るので、右へ弾かれる。ボスの体に触れたときは、少し強く
         Run.hit(this, p, { knock: { vx: hit === 'body' ? 320 : 220, vy: -120 } });
+        // 当たると息も少し減る（死なない。息切れになる手前で止める）
+        const rf = room.features;
+        if (rf.breath !== undefined) rf.breath = Math.max(Math.min(rf.breath, 4), rf.breath - 5);
       }
     }
 
