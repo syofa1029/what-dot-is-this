@@ -4,8 +4,8 @@ import { Sound } from '../systems/Sound.js';
 // 海王星のフィナーレ：ボスそのものが、エレベーター側（後ろ・左）から追ってくる（DESIGN.md「海王星（逃走の最終ステージ・フィナーレ）」）。
 // ラストにふさわしく、進むほど激しくなる3段階（部屋に入った所から紋章までの、どこまで進んだかで決まる）。
 //
-//   第1段（〜35%）  叩きつけ（横向き）と、光線1本（泡に当たると屈折）。1度に1つ
-//   第2段（〜65%）  叩きつけが2連発。光線が3本に枝分かれ。小竜が2匹、前（右）から突っ込んでくる。1度に1つ
+//   第1段           叩きつけ（横向き）と、光線1本（泡に当たると屈折）と、噴出（地形を無視する）。1度に1つ
+//   第2段           叩きつけが2連発。光線が3本に枝分かれ。小竜が2匹、前（右）から突っ込んでくる。噴出。1度に1つ
 //   第3段（65%〜）  1. 画面が揺れて、竜が咆哮する（一息置く。攻撃は止まる）
 //                   2. 竜が追い越して、振り返って正面から立ちふさがる（一度だけ）。正面の目から光線。近づくと下がる（道はふさがない）
 //                   3. 後ろから大波が迫る。ボスの進む速さが上がる
@@ -29,11 +29,11 @@ const FIRST_ATTACK_MS = 2600; // 部屋に入ってから、最初の攻撃ま�
 const GAP_MS = { 1: 1700, 2: 1300 }; // 攻撃が終わってから、次の攻撃まで（第1段・第2段）
 const STAGE_AT = [0.35, 0.65]; // 第2段・第3段に入る、進んだ割合
 const PATTERN = {
-  1: ['slam', 'beam', 'slam', 'slam', 'beam'],
-  2: ['slam2', 'beam3', 'dragons', 'slam2', 'dragons', 'beam3'],
+  1: ['slam', 'beam', 'erupt', 'slam', 'slam', 'beam', 'erupt'],
+  2: ['slam2', 'erupt', 'beam3', 'dragons', 'slam2', 'erupt', 'dragons', 'beam3'],
 };
 // 第3段：種類ごとに、ばらばらの間隔で来る（ミリ秒）。始まる時刻は、ほかの攻撃と少なくとも MIN_SEP ずらす
-const RAGE = { slam: [2400, 3200], beam3: [3000, 3900], dragons: [3600, 4800], whirl: [2600, 3600] };
+const RAGE = { slam: [2400, 3200], beam3: [3000, 3900], dragons: [3600, 4800], whirl: [2600, 3600], erupt: [2800, 3800] };
 const MIN_SEP = 700;
 const FIRST_WARN = 1.7; // 最初の攻撃と、はじめての種類の攻撃の予告の長さ（倍）
 
@@ -69,6 +69,14 @@ const WHIRL_LIFE = 4; // 渦が巻いている時間（秒）
 const WHIRL_R = 84; // 引っぱる範囲（px）
 const WHIRL_PULL = 70; // 真ん中での引く強さ（px/秒。死なない・吸い込まれない）
 
+// 噴出（地形を無視する。第1段から）：プレイヤーが向かっている所（少し先）の水が黒く渦を巻いて光り（予告）、真っ黒な水が噴き出す。
+// 岩の陰にいても届く（壁の陰を完全な安全地帯にしない）。高さも横もずれて泳げばよけられる
+const ERUPT_WARN = 0.95; // 予告（輪が縮みながら光る）
+const ERUPT_BURST = 0.35; // 噴き出している（当たり判定がある）
+const ERUPT_FADE = 0.35;
+const ERUPT_R = 40; // 当たる範囲（px）
+const ERUPT_LEAD = 0.45; // 何秒先の位置をねらうか（今の泳ぐ向きと速さから）
+
 const ROAR_MS = 1800; // 第3段の咆哮（一息置く）
 const FACE_IN = 0.8; // 正面に回りこむ
 const FACE_HOLD = 4.6; // 正面に立ちふさがっている
@@ -80,8 +88,9 @@ const BUBBLES = 26; // 画面のまわりに浮かべておく泡の数
 export class FinaleChase {
   // water：水の円 { cx, cy, r }。layer：岩のタイル。pockets：空気だまり（RoomFeatures の airPockets。はじけたら popped）
   // startX / goalX：部屋に入った所と紋章の x（どこまで進んだかで段階が決まる）。onStage(n)：段階が変わった（字幕を出す）
-  constructor(scene, { water, layer, pockets, onFireOut, startX = 0, goalX = 1, onStage = null, onImpact = null, onSweep = null, frontLimit = null }) {
+  constructor(scene, { water, layer, pockets, onFireOut, startX = 0, goalX = 1, onStage = null, onImpact = null, onSweep = null, frontLimit = null, onBody = null }) {
     this.onFireOut = onFireOut;
+    this.onBody = onBody; // ボスの体の先端（x）と体の高さ（上・下）。岩に届いたら砕く（CrackedWalls.crush）
     this.onImpact = onImpact;
     this.onSweep = onSweep;
     this.frontLimit = frontLimit;
@@ -174,6 +183,7 @@ export class FinaleChase {
       this.updateStage(time, player);
       if (time >= this.moveAt && !this.face) this.front += (this.wave ? WAVE_SPEED : CHASE_SPEED) * dt;
       if (this.frontLimit) this.front = Math.min(this.front, this.frontLimit());
+      if (!this.face && time >= this.moveAt) this.onBody?.(this.front, this.bodyY - 230, this.bodyY + 230);
       if (!this.face && player.body.left < this.front - 4) hit = 'body';
       if (this.face && this.stepFace(dt, player)) hit = 'body';
       this.schedule(time, pc, view, player);
@@ -293,6 +303,17 @@ export class FinaleChase {
       this.attacks.push(this.makeDragon(pc.y, DRAGON_WARN * m, time));
       const dy = Math.random() < 0.5 ? -DRAGON_DY : DRAGON_DY;
       this.queue.push({ at: time + (DRAGON_GAP + DRAGON_WARN * (m - 1)) * 1000, make: () => this.makeDragon(py() + dy, DRAGON_WARN, this.scene.time.now) });
+    } else if (kind === 'erupt') {
+      // 噴出：プレイヤーが向かっている所（少し先）。岩の陰でも届く
+      const v = player.body.velocity;
+      let x = pc.x + Phaser.Math.Clamp(v.x, -160, 160) * ERUPT_LEAD;
+      let y = pc.y + Phaser.Math.Clamp(v.y, -160, 160) * ERUPT_LEAD;
+      if (!this.inWater(x, y, ERUPT_R * 0.5)) {
+        x = pc.x;
+        y = pc.y;
+      }
+      Sound.play('bubbleRush');
+      this.attacks.push({ kind: 'erupt', t: 0, born: time, x, y, warn: ERUPT_WARN * m });
     } else if (kind === 'whirl') {
       // 渦：プレイヤーの少し前に巻く（真上・真下には出さない）
       const x = pc.x + 200 + Math.random() * 180;
@@ -539,6 +560,24 @@ export class FinaleChase {
         return true;
       }
       if (a.x < view.x - 80) return this.done(a, false);
+      return false;
+    }
+    if (a.kind === 'erupt') {
+      const tB = a.t - a.warn;
+      if (tB >= 0 && tB - dt < 0) {
+        Sound.play('splash');
+        Sound.play('tentacle');
+        this.scene.cameras.main.shake(140, 0.004);
+      }
+      if (tB >= 0 && tB < ERUPT_BURST && !a.hit) {
+        const cx = Phaser.Math.Clamp(a.x, r.left, r.right);
+        const cy = Phaser.Math.Clamp(a.y, r.top, r.bottom);
+        if (Math.hypot(cx - a.x, cy - a.y) < ERUPT_R) {
+          a.hit = true;
+          return true;
+        }
+      }
+      if (tB >= ERUPT_BURST + ERUPT_FADE) return this.done(a, false);
       return false;
     }
     if (a.kind === 'whirl') {
@@ -798,6 +837,27 @@ export class FinaleChase {
       g.fillStyle(0x10060c, 1).fillTriangle(x - 16, a.y, x + 4, a.y - 11, x + 4, a.y + 11); // 頭
       g.fillStyle(0xff3020, 1).fillCircle(x - 2, a.y - 3, 2.6);
       g.fillStyle(0x6a1020, 1).fillTriangle(x + 40, a.y - 4, x + 52, a.y - 16, x + 50, a.y); // ひれ
+      return;
+    }
+    if (a.kind === 'erupt') {
+      const tB = a.t - a.warn;
+      if (tB < 0) {
+        // 予告：黒い水が渦を巻きはじめ、赤い輪が縮みながら光る
+        const k = a.t / a.warn;
+        g.lineStyle(3, 0xff4030, 0.3 + 0.6 * k).strokeCircle(a.x, a.y, ERUPT_R * (1.6 - 0.6 * k));
+        g.fillStyle(0x02040c, 0.25 + 0.45 * k).fillCircle(a.x, a.y, ERUPT_R * 0.5 * k);
+        return;
+      }
+      // 噴き出す：真っ黒な水が、ふくらんで散る
+      const k = Math.min(1, tB / ERUPT_BURST);
+      const fade = tB > ERUPT_BURST ? 1 - (tB - ERUPT_BURST) / ERUPT_FADE : 1;
+      g.fillStyle(0x000000, 0.85 * fade).fillCircle(a.x, a.y, ERUPT_R * (0.6 + 0.5 * k));
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2 + a.born;
+        const rr = ERUPT_R * (0.7 + 0.9 * k);
+        g.fillStyle(0x0a0410, 0.7 * fade).fillCircle(a.x + Math.cos(ang) * rr, a.y + Math.sin(ang) * rr, 9 * (1 - k * 0.5));
+      }
+      g.lineStyle(2, 0xff4030, 0.6 * fade).strokeCircle(a.x, a.y, ERUPT_R * (0.8 + 0.6 * k));
       return;
     }
     if (a.kind === 'whirl') {

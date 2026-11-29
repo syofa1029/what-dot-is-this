@@ -115,8 +115,15 @@ export class CrackedWalls {
     return this.tileAt(c, r)?.index === T.CRACKED;
   }
 
+  // フィナーレで攻撃・ボスの体が砕ける岩：ひびの岩と、ふつうの岩（壁1・壁2・岩棚・渦の下の岩）。
+  // 参道と玉座の間の石（ruin）・門・祭壇・格子・枠は砕けない（門は「ボスの体が入れない」を守る）
+  isGougeable(c, r) {
+    const i = this.tileAt(c, r)?.index;
+    return i === T.CRACKED || i === T.STONE;
+  }
+
   removeCell(c, r) {
-    if (!this.isCracked(c, r)) return false;
+    if (!(this.finale ? this.isGougeable(c, r) : this.isCracked(c, r))) return false;
     this.layer.removeTileAt(c, r);
     for (const g of Object.values(this.groups)) {
       const n = g.cells.length;
@@ -307,8 +314,8 @@ export class CrackedWalls {
       if (kind === 'slam') this.breakLattice();
       return;
     }
-    if (t.index !== T.CRACKED) return;
-    const cells = gougeCells((cc, rr) => this.isCracked(cc, rr), c, r, dir);
+    if (t.index !== T.CRACKED && t.index !== T.STONE) return;
+    const cells = gougeCells((cc, rr) => this.isGougeable(cc, rr), c, r, dir);
     if (!cells.length) return;
     const gone = [];
     for (const [cc, rr] of cells) if (this.removeCell(cc, rr)) gone.push([cc, rr]);
@@ -319,14 +326,48 @@ export class CrackedWalls {
         if (!(GameState.data.finaleOpen ?? []).includes(g.id)) this.save(g.id);
       } else this.drawGlow(g);
     }
-    // ふちがぎざぎざに砕けて、破片と泡が舞う
+    // ふちがぎざぎざに砕けて、破片と泡と土けむりが舞う（崩れていくのが、音と絵で分かるように）
     Sound.play('rockHit');
     Sound.play('crack');
-    this.scene.cameras.main.shake(180, 0.006);
+    if (gone.length >= 5) Sound.play('rockfall');
+    this.scene.cameras.main.shake(220, 0.007);
     this.crumble(gone, { burst: 2 });
+    this.dustCloud(x, y);
     const s = this.scene;
     const ring = s.add.circle(x, y, 8, 0xd8f0ff, 0.7).setDepth(10.8);
     s.tweens.add({ targets: ring, scale: 3, alpha: 0, duration: 350, onComplete: () => ring.destroy() });
+  }
+
+  // 砕けた所に、にごった水の煙が広がる
+  dustCloud(x, y) {
+    const s = this.scene;
+    for (let k = 0; k < 6; k++) {
+      const d = s.add.circle(x + (Math.random() - 0.5) * 20, y + (Math.random() - 0.5) * 20, 10 + Math.random() * 10, 0x6a7a88, 0.35).setDepth(10.45);
+      s.tweens.add({ targets: d, scale: 2.6, alpha: 0, x: d.x + (Math.random() - 0.5) * 60, y: d.y + (Math.random() - 0.5) * 50, duration: 900 + Math.random() * 500, onComplete: () => d.destroy() });
+    }
+  }
+
+  // ボスの体が岩に届いた（フィナーレ）：先端（x）までの列の、体の高さ（yTop〜yBot）の岩を砕く。
+  // 壁の陰は「ボスが来るまでの猶予」であって、永遠の安全ではない
+  crush(x, yTop, yBot) {
+    if (!this.finale) return;
+    const c1 = Math.floor((x - this.mapX) / TILE);
+    if (this.crushedTo === undefined) this.crushedTo = c1; // 部屋に入ったときより後ろは数えない
+    if (c1 <= this.crushedTo) return;
+    const r0 = Math.floor((yTop - this.mapY) / TILE);
+    const r1 = Math.floor((yBot - this.mapY) / TILE);
+    const gone = [];
+    for (let c = this.crushedTo + 1; c <= c1; c++) for (let r = r0; r <= r1; r++) if (this.removeCell(c, r)) gone.push([c, r]);
+    this.crushedTo = c1;
+    if (!gone.length) return;
+    GameState.set({ finaleGouged: [...(GameState.data.finaleGouged ?? []), ...gone.map(([a, b]) => `${a},${b}`)] });
+    for (const g of Object.values(this.groups)) if (g.open) g.glow.clear();
+    Sound.play('rockfall');
+    Sound.play('rockHit');
+    this.scene.cameras.main.shake(260, 0.01);
+    this.crumble(gone.filter((_, i) => i % 2 === 0), { burst: 1 });
+    const [c, r] = gone[Math.floor(gone.length / 2)];
+    this.dustCloud(this.mapX + c * TILE + 8, this.mapY + r * TILE + 8);
   }
 
   // 格子が砕ける（ボス自身の一撃で）。紋章が開く

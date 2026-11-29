@@ -278,18 +278,19 @@ export function escapeClimb(cm, stage, planet) {
 // 海王星のフィナーレ：ボスの攻撃が、ひびの岩に当たったとき（src/objects/CrackedWalls.js。到達チェックでも使う）
 const GOUGE_DEPTH = 3; // えぐれる深さ（マス。壁の厚みぶん）
 
-// 攻撃がひびの岩に当たったとき、えぐれるマス目（[c, r]）。円形（半径約1.5マス）にえぐれる：
-//   当たった高さの1マスは、当たった所から攻撃の向き（dir：右へ 1、左へ -1）へ GOUGE_DEPTH マスまで（貫通する）
-//   その上と下の1マスは、手前の1マスだけ（いちばん手前に残っているひびの岩）
-// だから1発では高さ1マスの穴（プレイヤーは通れない）。2発を縦に重ねると高さ2マスになって通れる
+// 攻撃が岩に当たったとき、えぐれるマス目（[c, r]）。円形（半径約2.5マス）にえぐれる。盾は使うほど壊れる：
+//   当たった高さの1マスは、当たった所から攻撃の向き（dir：右へ 1、左へ -1）へ GOUGE_DEPTH マスまで（壁の厚みぶん。貫通する）
+//   その上と下の1マスは、手前に残っている岩から2マス。上と下の2マス目は、手前に残っている岩の1マス
+// だから1発では高さ1マスの穴（プレイヤーは通れない）。2発を縦に重ねると高さ3マスになって通れる
 export function gougeCells(isCracked, c, r, dir) {
   const out = [];
   for (let k = 0; k < GOUGE_DEPTH; k++) if (isCracked(c + dir * k, r)) out.push([c + dir * k, r]);
-  for (const rr of [r - 1, r + 1]) {
-    for (let k = 0; k < GOUGE_DEPTH; k++) {
+  for (const [rr, n] of [[r - 1, 2], [r + 1, 2], [r - 2, 1], [r + 2, 1]]) {
+    let got = 0;
+    for (let k = 0; k < GOUGE_DEPTH + 2 && got < n; k++) {
       if (isCracked(c + dir * k, rr)) {
         out.push([c + dir * k, rr]);
-        break;
+        got += 1;
       }
     }
   }
