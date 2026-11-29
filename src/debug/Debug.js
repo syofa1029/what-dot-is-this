@@ -214,7 +214,7 @@ export function installDebug(game) {
       if (kind === 'wheel') startWheel(ESCAPE_ORDER.indexOf(arg) + 1);
       else if (kind === 'finale') actions['Shift+Digit8']();
       else if (kind === 'ending') actions['Shift+Digit9']();
-      else if (kind === 'wakeup') active().scene.start('WakeUp', { cut: Number(arg ?? 1) }); // &go=wakeup:8 で8カット目から
+      else if (kind === 'wakeup') active().scene.start('WakeUp', { cut: Number(arg ?? 1) }); // &go=wakeup:6 で6番目（染み）から
       else if (kind === 'room' || kind === 'back') {
         // room：逃走パートでその星につないだエレベーターの中から。back：その星の回し車を抜けて戻ってきたところから
         const n = ESCAPE_ORDER.indexOf(arg);

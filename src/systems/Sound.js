@@ -341,6 +341,56 @@ const SFX = {
     const base = 2600 + Math.random() * 500;
     [0, 0.11, 0.42, 0.52].forEach((at, i) => tone({ type: 'sine', f0: base + (i % 2) * 300, f1: base + 700, dur: 0.07, vol: 0.05, at }));
   },
+  // 目覚め：洪水の低い轟きが、同じ低い音のまま、だんだん細かく刻まれて、スマホの振動になる（切り替えない）
+  rumbleToBuzz: (o = {}) => {
+    const dur = o.dur ?? 3;
+    const t = now();
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(48, t);
+    osc.frequency.linearRampToValueAtTime(62, t + dur);
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(220, t);
+    lp.frequency.linearRampToValueAtTime(180, t + dur);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.7, t);
+    ng.gain.linearRampToValueAtTime(0.25, t + dur);
+    // 刻み：音量をゆらす速さを、ゆっくり（1.5回/秒）→ 細かく（28回/秒）へ
+    const lfo = ctx.createOscillator();
+    lfo.type = 'square';
+    lfo.frequency.setValueAtTime(1.5, t);
+    lfo.frequency.exponentialRampToValueAtTime(28, t + dur);
+    const depth = ctx.createGain();
+    depth.gain.setValueAtTime(0.15, t);
+    depth.gain.linearRampToValueAtTime(0.5, t + dur);
+    const chop = ctx.createGain();
+    chop.gain.value = 0.5;
+    lfo.connect(depth).connect(chop.gain);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.16, t + 0.6);
+    g.gain.setValueAtTime(0.16, t + dur - 0.3);
+    g.gain.linearRampToValueAtTime(0.0001, t + dur);
+    osc.connect(chop);
+    src.connect(lp).connect(ng).connect(chop);
+    chop.connect(g).connect(sfxBus);
+    for (const n of [osc, src, lfo]) {
+      n.start(t);
+      n.stop(t + dur + 0.05);
+    }
+  },
+  // 目覚め：遠くの車（ほぼ無音の部屋の、かすかな外の音）
+  distantCar: () => noise({ dur: 2.6, vol: 0.025, filter: 'lowpass', f0: 260, f1: 520, q: 0.7, swell: true }),
+  // 目覚め：染みが映った瞬間の、海竜の低い声（ほんの一瞬、かすかに。1回だけ）
+  dragonWhisper: () => tone({ type: 'triangle', f0: 54, f1: 46, dur: 0.9, vol: 0.035, attack: 0.3, vib: { rate: 5, depth: 3 } }),
+  // 目覚め：黒い点のところの、ボス戦の高い耳鳴り（ごく小さく）
+  kiinSoft: () => tone({ type: 'sine', f0: 2900, dur: 1.8, vol: 0.018, attack: 0.5 }),
+  // 目覚め：スマホの着信音（短い2音のくり返し）
+  phoneRing: () => [0, 0.14, 0.42, 0.56, 0.84, 0.98].forEach((at, i) => tone({ type: 'sine', f0: i % 2 ? 1760 : 1320, dur: 0.12, vol: 0.05, at })),
   // 布団のこすれる音（ごそごそ）
   rustle: (o = {}) => noise({ dur: o.dur ?? 0.5, vol: 0.09, filter: 'bandpass', f0: 1800, f1: 900, q: 0.8, swell: true }),
   // 床に転がり落ちる「ドサッ」
