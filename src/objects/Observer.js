@@ -10,7 +10,7 @@
 // 'obs-<id>-b'（聞いたあと）として残し、記録帳に出す。
 import Phaser from 'phaser';
 import { FONT, TILE } from '../config/planets.js';
-import { CLUES, NOTE_TEXT_COLOR } from '../config/clues.js';
+import { CLUES, ITEMS, NOTE_TEXT_COLOR } from '../config/clues.js';
 import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
 import { GameState } from '../systems/GameState.js';
 import { Sound } from '../systems/Sound.js';
@@ -418,11 +418,18 @@ export class Observer {
       return this.after();
     }
     if (id === 'uranus') {
-      if (!items.includes('solarFilter')) return this.say(L.ask);
-      await this.narr(L.show);
-      await this.say(L.reply);
+      // サングラスは、雪崩の場面で手に入る（SnowMountain が obs.uranus.glasses を立てる）
+      if (!progress('uranus').glasses) return this.say(L.ask);
+      await this.say(L.thanks);
+      rememberClue('obs-uranus-h');
+      await this.say(L.hint, true); // 昔は、これを通して……黒いしみがいくつも
+      await this.after(); // 雲のすき間だと思っておった（黒点の謎のヒント）
+      await this.say(L.give);
+      if (!items.includes('solarFilter')) GameState.set({ items: [...GameState.data.items, 'solarFilter'] });
+      Sound.play('pickup');
+      await this.narr(ITEMS.solarFilter.message);
       await this.complete();
-      return this.after();
+      return null;
     }
     if (id === 'jupiter') {
       const n = (progress('jupiter').pages ?? []).length;

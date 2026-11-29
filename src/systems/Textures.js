@@ -90,7 +90,7 @@ export function redrawNoise(tex) {
 }
 
 // 惑星ごとのタイルセット。margin 1 / spacing 2 で、にじみ防止に1px外側まで塗る。
-export const TILESET = { size: 16, margin: 1, spacing: 2, count: 19 };
+export const TILESET = { size: 16, margin: 1, spacing: 2, count: 22 };
 
 export function ensureTileset(scene, planet) {
   const key = 'tiles-' + planet.id;
@@ -232,6 +232,35 @@ export function ensureTileset(scene, planet) {
     p(0x8a98a8, 10, 0, 1, 16);
     p(0x4a5868, 0, 6, 16, 3);
     p(0x7a8898, 0, 6, 16, 1);
+  });
+  // 雪の床（天王星）：白に近い青。上のふちが明るく、下へ行くほど青い影
+  draw(T.SNOW, 0xd8eef2, (x, y, p) => {
+    p(0xffffff, 0, 0, 16, 3);
+    p(0xf0fbfc, 2, 3, 5, 1);
+    p(0xb8d8e0, 0, 11, 16, 2);
+    p(0x9cc4d0, 0, 13, 16, 3);
+    p(0xffffff, 10, 6, 2, 1);
+  });
+  // 薄氷（天王星）：透けて下の水が暗く見える、ひびの入った薄い氷
+  draw(T.THIN_ICE, 0x8acfd8, (x, y, p) => {
+    p(0xe8fcff, 0, 0, 16, 1);
+    p(0x5a98a8, 0, 6, 16, 10);
+    p(0x3a7488, 0, 11, 16, 5);
+    p(0xf4ffff, 2, 1, 1, 3);
+    p(0xf4ffff, 3, 3, 4, 1);
+    p(0xf4ffff, 7, 4, 1, 3);
+    p(0xf4ffff, 11, 1, 3, 1);
+    p(0xf4ffff, 12, 2, 1, 2);
+  });
+  // 雪庇（天王星）：張り出した雪。下側がえぐれて、ふちが垂れている（乗ると崩れる）
+  draw(T.CORNICE, 0xe4f4f6, (x, y, p) => {
+    p(0xffffff, 0, 0, 16, 3);
+    p(0xc4dee6, 0, 9, 16, 2);
+    p(0x9ab8c4, 0, 11, 3, 5);
+    p(0x9ab8c4, 6, 11, 4, 4);
+    p(0x9ab8c4, 13, 11, 3, 5);
+    p(0x7a98a4, 4, 13, 1, 1);
+    p(0x7a98a4, 11, 13, 1, 1);
   });
 
   tex.refresh();

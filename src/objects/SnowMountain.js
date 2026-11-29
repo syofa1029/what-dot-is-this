@@ -1,0 +1,1131 @@
+// 傾いた部屋（天王星）の雪山（DESIGN.md「天王星」）。stage.snow を読む。座標は「円の左上 = (0,0)」のタイル座標。
+//
+// 芯の一言：吹雪は敵であり、動力でもある
+//   - 吹雪の周期（静か10秒 → 予兆3秒 → 吹雪4秒。いつも同じ）。上の平地は山の陰で吹雪が届かない（雪崩の場面の1回だけ例外）
+//   - 吹雪のあいだ、風よけ（自分の左、体の高さを覆う岩・崖・氷塊）の後ろにいなければ、0.5秒で凍る（死なない）
+//   - 凍っているあいだは動けない。凍った体は風で右へ押される：氷・薄氷の上は何かに当たるまで滑る、雪の上は止まったまま
+//   - 氷塊（2×2マス）：押して動かす。雪の上は押しているあいだだけ、氷の上は何かに当たるまで滑る。風では動かない
+//   - 薄氷：歩くと割れて下の水に落ちる（区間2の入り口の岸へ戻される）。凍った体と氷塊は割れずに滑って渡れる
+//   - 雪庇の棚：乗ると1秒で崩れる（しばらくすると積もり直す）
+//   - ロープ：引くと、その区間の氷塊がすべて元の場所に戻る
+//   - 雪崩の場面：平地の右の端の雪庇に刺さったサングラスを↑で引くと、吹雪が来て凍り、足元の雪庇が崩れて、山の底まで落ちる
+//   - クレバス：上に大きなつららが垂れ下がっていて、すき間は体の高さ＋1pxしかない（跳べない）。落ちたら来た側の岸へ戻される
+// 逃走パート（mode 'escape'）：吹雪はやみ、空が赤い。つららが倒れて橋になり、渡ると後ろで折れる。玉の側では熱風が吹く
+// （吹雪と同じ決まりで、凍るかわりに右へ押し戻される）
+import Phaser from 'phaser';
+import { FONT, TILE } from '../config/planets.js';
+import { PAD, T } from '../systems/CircleMap.js';
+import { GameState } from '../systems/GameState.js';
+import { Sound } from '../systems/Sound.js';
+import { dust, sparkle } from '../systems/Feel.js';
+import { OBSERVERS } from '../config/story.js';
+
+const FREEZE_MS = 500; // 吹雪にさらされてから凍りきるまで（氷が育つ）
+const SHELTER = 40; // 風よけ：自分の左、この距離（px）までに体の高さを覆う物があれば平気
+const WIND_SLIDE = 170; // 凍った体が氷の上を右へ滑る速さ（px/秒）
+const WIND_AIR = 90; // 凍った体が空中で右へ流される速さ
+const BLOCK_SLIDE = 220; // 氷塊が氷の上を滑る速さ
+const BLOCK_PUSH = 72; // 雪の上で押しているあいだ動く速さ
+const BLOCK_FALL = 480;
+const PUSH_HOLD = 120; // 押し始めてから動きだすまで（ms）
+const THIN_WALK_MS = 500; // 薄氷の上を歩いて割れるまで
+const THIN_BACK_MS = 2600; // 割れた薄氷が張り直すまで
+const CORNICE_MS = 1000; // 雪庇の棚に乗ってから崩れるまで
+const CORNICE_BACK_MS = 4500; // 崩れた雪庇が積もり直すまで
+const CURTAIN_GAP = 27; // つららの下のすき間（px）：体の高さ（26px）＋1。歩いてくぐれるが、跳べない
+const SLIP = new Set([T.ICE, T.THIN_ICE]);
+
+export function uranusProgress() {
+  return GameState.data.obs?.uranus ?? {};
+}
+
+function setUranus(patch) {
+  GameState.set({ obs: { ...(GameState.data.obs ?? {}), uranus: { ...uranusProgress(), ...patch } } });
+}
+
+function lerpColor(a, b, k) {
+  const ca = Phaser.Display.Color.IntegerToColor(a);
+  const cb = Phaser.Display.Color.IntegerToColor(b);
+  return Phaser.Display.Color.GetColor(ca.red + (cb.red - ca.red) * k, ca.green + (cb.green - ca.green) * k, ca.blue + (cb.blue - ca.blue) * k);
+}
+
+function ensureTextures(scene) {
+  if (scene.textures.exists('snow-block')) return;
+  // 氷塊（2×2マス）：青緑の透けた氷。白い照り返しと、中のひび
+  const g = scene.make.graphics({ x: 0, y: 0 }, false);
+  g.fillStyle(0x9fe4e0).fillRect(0, 0, 32, 32);
+  g.fillStyle(0xc8f6f2).fillRect(2, 2, 28, 6);
+  g.fillStyle(0x6cc2c0).fillRect(0, 26, 32, 6);
+  g.fillStyle(0xffffff, 0.9).fillRect(4, 4, 7, 2).fillRect(4, 6, 2, 9);
+  g.lineStyle(1, 0x4a9aa0, 1).strokeRect(0.5, 0.5, 31, 31);
+  g.lineStyle(1, 0x5aaab0, 0.8).lineBetween(18, 8, 22, 16).lineBetween(22, 16, 17, 24).lineBetween(22, 16, 27, 19);
+  g.generateTexture('snow-block', 32, 32);
+  g.destroy();
+  // 画面のふちが白く凍る（予兆と吹雪）
+  const tex = scene.textures.createCanvas('frost-edge', 480, 270);
+  const ctx = tex.getContext();
+  const grad = ctx.createRadialGradient(240, 135, 90, 240, 135, 300);
+  grad.addColorStop(0, 'rgba(235,250,255,0)');
+  grad.addColorStop(0.55, 'rgba(225,246,255,0.25)');
+  grad.addColorStop(1, 'rgba(245,252,255,0.95)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 480, 270);
+  for (let i = 0; i < 260; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = 170 + Math.random() * 120;
+    const x = 240 + Math.cos(a) * r * 1.2;
+    const y = 135 + Math.sin(a) * r * 0.62;
+    ctx.fillStyle = `rgba(255,255,255,${0.3 + Math.random() * 0.5})`;
+    ctx.fillRect(x, y, 1 + Math.random() * 3, 1);
+  }
+  tex.refresh();
+}
+
+export class SnowMountain {
+  constructor(scene, { cfg, cm, toWorld, layer, player, objects, colliders, mode }) {
+    this.scene = scene;
+    this.cfg = cfg;
+    this.cm = cm;
+    this.toWorld = toWorld;
+    this.layer = layer;
+    this.player = player;
+    this.objects = objects;
+    this.colliders = colliders;
+    this.escape = mode === 'escape';
+    // グリッド（PAD を足した座標）→ ワールド（左上）
+    this.gx = (c) => toWorld(c - PAD, 0)[0];
+    this.gy = (r) => toWorld(0, r - PAD)[1];
+    this.stormTop = toWorld(0, cfg.plateauRow + 1)[1]; // 足がこれより下なら、吹雪の届く山道
+    this.zoneK = 0;
+    this.exposure = 0;
+    this.frozen = false;
+    this.crackMs = 0;
+    this.prevVy = 0;
+    this.broken = []; // 割れた薄氷 { c, r, at }
+    ensureTextures(scene);
+    const [rcx, rcy] = toWorld(cm.R, cm.R);
+    this.center = { x: rcx, y: rcy, r: cm.R * TILE };
+
+    this.drawSky();
+    this.drawShadowsAndRime();
+    this.flags = (cfg.flags ?? []).map((f) => this.makeFlag(f));
+    (cfg.trees ?? []).forEach((t) => this.drawTree(t));
+    const avalanche = !!uranusProgress().avalanche;
+    if (this.escape || avalanche) this.removeCornice();
+    this.makeCurtain();
+    this.makeOverlays();
+    this.cornices = this.findCornices();
+    const cv = cfg.crevasse;
+    this.crevasse = { x0: this.gx(PAD + cv.col0), x1: this.gx(PAD + cv.col1 + 1), y: this.gy(PAD + cv.row), y1: this.gy(PAD + cv.rowEnd + 1), left: cv.left, right: cv.right };
+    const lk = cfg.lake;
+    this.voids = [{ ...this.crevasse, kind: 'crevasse' }];
+    if (!this.escape) this.voids.push({ x0: this.gx(PAD + lk.col0), x1: this.gx(PAD + lk.col1 + 1), y: this.gy(PAD + lk.row), y1: this.gy(PAD + lk.rowEnd + 1), back: lk.back, kind: 'lake' });
+    this.lastGroundX = player.x;
+
+    if (this.escape) {
+      this.setupEscape();
+      return;
+    }
+    this.blocks = (cfg.blocks ?? []).map((b) => this.makeBlock(b));
+    this.ropes = (cfg.ropes ?? []).map((r) => this.makeRope(r));
+    if (!avalanche) this.makeSunglasses();
+    // 吹雪の周期：雪崩の場面のあとから始まる。もう雪崩を見たあとなら、部屋に入ったときから（最初の「静か」はふつうの長さ）
+    this.cycle = avalanche ? { start: scene.time.now, first: cfg.cycle.calm } : null;
+    this.wind = Sound.start('blizzard');
+    this.lastPhase = 'calm';
+  }
+
+  // ---------- 見た目 ----------
+  // 空（円の内側）：上は深い紺、地平線（左の低い所に止まったままの小さな光）のあたりが明るい。縦に立った輪。遠くの雪山。
+  // 逃走パートは、ボスの熱で赤い空
+  drawSky() {
+    const scene = this.scene;
+    const { x: cx, y: cy, r } = this.center;
+    const esc = this.escape;
+    const top = esc ? 0x2a0608 : 0x061226;
+    const horizon = esc ? 0xd8602a : 0x6a9eac;
+    const low = esc ? 0x3a1208 : 0x1c3440;
+    const hy = this.toWorld(0, 60)[1]; // 地平線の高さ
+    const g = scene.add.graphics().setDepth(-4.9);
+    for (let y = cy - r; y < cy + r; y += 8) {
+      const dy = y + 4 - cy;
+      const half = Math.sqrt(Math.max(0, r * r - dy * dy));
+      const k = y < hy ? Phaser.Math.Clamp((y - (cy - r)) / (hy - (cy - r)), 0, 1) : Phaser.Math.Clamp((y - hy) / 900, 0, 1);
+      const col = y < hy ? lerpColor(top, horizon, k * k) : lerpColor(horizon, low, Math.sqrt(k));
+      g.fillStyle(col, 1).fillRect(cx - half, y, half * 2, 8);
+    }
+    this.objects.push(g);
+    // 星（探索のときだけ）
+    if (!esc) {
+      const st = scene.add.graphics().setDepth(-4.85);
+      for (let i = 0; i < 90; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const d = Math.sqrt(Math.random()) * r * 0.95;
+        const x = cx + Math.cos(a) * d;
+        const y = cy + Math.sin(a) * d;
+        if (y > hy - 200) continue;
+        st.fillStyle(0xffffff, 0.25 + Math.random() * 0.5).fillRect(x, y, Math.random() < 0.2 ? 2 : 1, 1);
+      }
+      this.objects.push(st);
+    }
+    // 遠くの雪山（地平線の上の、ぎざぎざの影）
+    const m = scene.add.graphics().setDepth(-4.8);
+    const pts = [];
+    for (let x = cx - r; x <= cx + r; x += 48) pts.push({ x, y: hy - 30 - Math.abs(Math.sin(x / 210)) * 120 - Math.abs(Math.sin(x / 77)) * 40 });
+    pts.push({ x: cx + r, y: hy + 400 }, { x: cx - r, y: hy + 400 });
+    m.fillStyle(esc ? 0x4a1a10 : 0x2a4a58, 0.9).fillPoints(pts, true);
+    this.objects.push(m);
+    // 左の地平線の低い所に、止まったまま動かない小さな光（極が光のほうを向いている。昼が42年続く）
+    const [sx, sy] = this.toWorld(30, 57);
+    const sun = scene.add.graphics({ x: sx, y: sy }).setDepth(-4.7);
+    const sc = esc ? 0xffb070 : 0xfff6d8;
+    sun.fillStyle(sc, 0.06).fillCircle(0, 0, 90);
+    sun.fillStyle(sc, 0.12).fillCircle(0, 0, 44);
+    sun.fillStyle(sc, 0.95).fillCircle(0, 0, 9);
+    this.objects.push(sun);
+    // 縦に立った輪（自転軸が98度傾いているので、輪も縦に見える）
+    const [ox, oy] = this.toWorld(178, 44);
+    const ring = scene.add.graphics({ x: ox, y: oy }).setDepth(-4.75);
+    const rc = esc ? 0xff7a40 : 0xcff8f4;
+    ring.lineStyle(5, rc, esc ? 0.32 : 0.16).strokeEllipse(0, 0, 40, 560);
+    ring.lineStyle(2, rc, esc ? 0.7 : 0.45).strokeEllipse(0, 0, 30, 540);
+    ring.lineStyle(1, rc, esc ? 0.45 : 0.3).strokeEllipse(0, 0, 18, 500);
+    this.objects.push(ring);
+  }
+
+  // 長い影（止まったままの低い光は左にあるので、影はずっと右へ長い）と、霧氷（風上の左へ横に伸びる「エビのしっぽ」）
+  drawShadowsAndRime() {
+    const layer = this.layer;
+    const solid = (c, r) => !!layer.getTileAt(c, r)?.collides;
+    const sh = this.scene.add.graphics().setDepth(0.2);
+    const rime = this.scene.add.graphics().setDepth(0.25);
+    for (let r = PAD + 6; r < PAD + 92; r++) {
+      for (let c = PAD + 8; c < PAD + 162; c++) {
+        if (!solid(c, r)) continue;
+        // 床の上面で、すぐ左に2マス以上の高さの物がある所から、右へ長い影
+        if (!solid(c, r - 1) && solid(c - 1, r - 1) && solid(c - 1, r - 2)) {
+          let n = 0;
+          while (n < 9 && solid(c + n, r) && !solid(c + n, r - 1)) n++;
+          for (let k = 0; k < n; k++) sh.fillStyle(0x08202c, 0.32 * (1 - k / 9)).fillRect(this.gx(c + k), this.gy(r), TILE, 3);
+        }
+        // 霧氷：岩や段の左上の角に、左へ伸びる白いとげ
+        if (!solid(c - 1, r) && !solid(c, r - 1)) {
+          const x = this.gx(c);
+          const y = this.gy(r);
+          rime.fillStyle(0xf4feff, 0.9).fillTriangle(x, y + 1, x, y + 5, x - 6, y + 2);
+          rime.fillStyle(0xf4feff, 0.7).fillTriangle(x, y + 6, x, y + 9, x - 4, y + 7);
+        }
+      }
+    }
+    this.objects.push(sh, rime);
+  }
+
+  // 霧氷のついた旗竿：静かなときは旗が垂れていて、予兆で揺れはじめる（周期を読む手がかり）
+  makeFlag(f) {
+    const [x, y] = this.toWorld(f.col, f.row);
+    const pole = this.scene.add.graphics({ x, y }).setDepth(0.6);
+    pole.fillStyle(0x6a5a48).fillRect(-1, -46, 2, 46);
+    pole.fillStyle(0xf4feff, 0.9).fillTriangle(-1, -44, -1, -38, -8, -42).fillTriangle(-1, -28, -1, -24, -6, -27);
+    const flag = this.scene.add.graphics({ x, y: y - 44 }).setDepth(0.61);
+    this.objects.push(pole, flag);
+    return { flag, ph: Math.random() * 6 };
+  }
+
+  updateFlags(time, k) {
+    for (const f of this.flags) {
+      const g = f.flag;
+      g.clear();
+      // k = 0：垂れている、1：真横にはためく。予兆のあいだにだんだん揺れはじめる
+      const a = Phaser.Math.Linear(1.35, 0.08, k) + Math.sin(time / (k > 0.5 ? 70 : 260) + f.ph) * (0.05 + 0.25 * k);
+      const L = 18;
+      const pts = [{ x: 1, y: 0 }];
+      for (let i = 1; i <= 4; i++) {
+        const d = (L * i) / 4;
+        const wob = Math.sin(time / 60 + i * 1.3 + f.ph) * 2.2 * k;
+        pts.push({ x: 1 + Math.cos(a) * d - Math.sin(a) * wob, y: Math.sin(a) * d + Math.cos(a) * wob });
+      }
+      for (let i = 4; i >= 0; i--) {
+        const d = (L * i) / 4;
+        pts.push({ x: 1 + Math.cos(a) * d - Math.sin(a) * 9 * (1 - i / 10), y: Math.sin(a) * d + Math.cos(a) * 9 });
+      }
+      g.fillStyle(this.escape ? 0x8a3a2a : 0xc84a3a, 1).fillPoints(pts, true);
+    }
+  }
+
+  // 枯れ木（枝の左側に霧氷）
+  drawTree(t) {
+    const [x, y] = this.toWorld(t.col, t.row);
+    const g = this.scene.add.graphics({ x, y }).setDepth(-0.4);
+    g.lineStyle(3, 0x3a3028).lineBetween(0, 0, 1, -40);
+    g.lineStyle(2, 0x3a3028).lineBetween(1, -22, 12, -32).lineBetween(1, -30, -9, -38).lineBetween(1, -14, -10, -20).lineBetween(1, -36, 6, -46);
+    g.fillStyle(0xf4feff, 0.9);
+    for (const [px, py] of [[0, -38], [-9, -38], [-10, -20], [0, -24], [0, -10], [7, -31]]) g.fillTriangle(px, py - 2, px, py + 2, px - 7, py);
+    this.objects.push(g);
+  }
+
+  // 画面に貼りつく吹雪の見た目：横に流れる雪の筋・白いもや・ふちの凍り
+  makeOverlays() {
+    const scene = this.scene;
+    this.streaks = Array.from({ length: 80 }, () =>
+      scene.add
+        .rectangle(Math.random() * 960, Math.random() * 540, 8 + Math.random() * 30, Math.random() < 0.3 ? 2 : 1, this.escape ? 0xffb070 : 0xffffff)
+        .setScrollFactor(0)
+        .setDepth(52)
+        .setAlpha(0),
+    );
+    this.fog = scene.add.rectangle(0, 0, 960, 540, this.escape ? 0xd84a20 : 0xeaf8ff).setOrigin(0).setScrollFactor(0).setDepth(51).setAlpha(0);
+    this.frost = scene.add.image(480, 270, 'frost-edge').setScale(2).setScrollFactor(0).setDepth(53).setAlpha(0);
+    if (this.escape) this.frost.setTint(0xff8040);
+    this.ice = scene.add.graphics().setDepth(10.5); // 体を包む氷
+    this.crackG = scene.add.graphics().setDepth(0.7); // 薄氷のひび
+    this.objects.push(...this.streaks, this.fog, this.frost, this.ice, this.crackG);
+  }
+
+  // 吹雪の強さ（0〜1）で、画面の見た目と風の音を変える
+  drawWeather(delta, phase, k) {
+    const z = this.zoneK;
+    let s; // 雪の筋の濃さ
+    let fog;
+    let frost;
+    let wind;
+    if (phase === 'storm') {
+      s = 0.9;
+      fog = 0.24;
+      frost = 0.85;
+      wind = 1;
+    } else if (phase === 'warn') {
+      s = 0.15 + 0.5 * k;
+      fog = 0.06 * k;
+      frost = 0.6 * k;
+      wind = 0.15 + 0.6 * k;
+    } else {
+      s = 0;
+      fog = 0;
+      frost = 0;
+      wind = 0;
+    }
+    const speed = (phase === 'storm' ? 1400 : 300 + 800 * k) * (delta / 1000);
+    for (const st of this.streaks) {
+      st.x += speed * (0.6 + (st.width / 38) * 0.8);
+      st.y += speed * 0.06;
+      if (st.x > 990) {
+        st.x = -40;
+        st.y = Math.random() * 540;
+      }
+      st.setAlpha(s * z * (0.5 + (st.width / 38) * 0.5));
+    }
+    this.fog.setAlpha(fog * z);
+    this.frost.setAlpha(frost * z);
+    this.wind?.setLevel(wind * z);
+  }
+
+  // ---------- 吹雪の周期 ----------
+  weatherAt(time) {
+    const f = this.forced;
+    const { calm, warn, storm } = this.cfg.cycle;
+    if (f) {
+      const t = time - f.start;
+      if (t < warn) return { phase: 'warn', k: t / warn };
+      return { phase: 'storm', k: 1 };
+    }
+    const c = this.cycle;
+    if (!c) return { phase: 'calm', k: 0 };
+    let t = time - c.start;
+    if (t < c.first) return { phase: 'calm', k: 0 };
+    t = (t - c.first) % (warn + storm + calm);
+    if (t < warn) return { phase: 'warn', k: t / warn };
+    if (t < warn + storm) return { phase: 'storm', k: 1 };
+    return { phase: 'calm', k: 0 };
+  }
+
+  // ---------- 毎フレーム ----------
+  update(time, delta, player, paused) {
+    const p = player;
+    if (this.escape) {
+      this.updateEscape(time, delta, p, paused);
+      return;
+    }
+    const w = this.weatherAt(time);
+    const inZone = p.body.bottom > this.stormTop;
+    const target = this.forced || inZone ? 1 : 0;
+    this.zoneK += (target - this.zoneK) * Math.min(1, delta / 350);
+    this.drawWeather(delta, w.phase, w.k);
+    this.updateFlags(time, w.phase === 'storm' ? 1 : w.phase === 'warn' ? w.k : 0);
+    // 予兆の始まり：霧氷がきしむ。吹雪の終わり：氷が割れて動ける。区間の外へ落ちた氷塊は元の場所へ
+    if (w.phase !== this.lastPhase) {
+      if (w.phase === 'warn' && (inZone || this.forced)) Sound.play('rimeCreak');
+      if (this.lastPhase === 'storm' && !this.forced) {
+        if (this.frozen) this.thaw(p);
+        for (const b of this.blocks) if (b.lost) b.pendingReset = true;
+      }
+      this.lastPhase = w.phase;
+    }
+    this.w = w;
+    // 足元が氷・薄氷なら滑る（Player.js の onIce）
+    p.onIce = this.slipUnder(p);
+    if (!paused) {
+      this.updateFreeze(delta, p, inZone);
+      this.updateBlocks(time, delta, p);
+      this.updateThinIce(time, delta, p);
+      this.updateCornices(time, p);
+      this.updateVoids(p);
+    }
+    this.updateRestore(time, p);
+    this.prevVy = p.body.velocity.y;
+  }
+
+  // ---------- 凍る ----------
+  sheltered(p) {
+    const b = p.body;
+    return [b.bottom - 6, b.bottom - 21].every((y) => {
+      for (let x = b.left - 1; x >= b.left - SHELTER; x -= 4) if (this.solidAt(x, y)) return true;
+      return false;
+    });
+  }
+
+  solidAt(x, y) {
+    if (this.layer.getTileAtWorldXY(x, y)?.collides) return true;
+    return !!this.blocks?.some((bl) => x >= bl.s.x && x < bl.s.x + 32 && y >= bl.s.y && y < bl.s.y + 32);
+  }
+
+  updateFreeze(delta, p, inZone) {
+    if (this.frozen) {
+      this.moveFrozen(p, delta);
+      this.drawIce(p, 1);
+      return;
+    }
+    const exposed = this.w.phase === 'storm' && inZone && !p.locked && !this.sheltered(p);
+    this.exposure = exposed ? this.exposure + delta : Math.max(0, this.exposure - delta * 2);
+    this.drawIce(p, this.exposure / FREEZE_MS);
+    if (this.exposure >= FREEZE_MS) this.freeze(p);
+  }
+
+  freeze(p) {
+    this.frozen = true;
+    p.frozen = true;
+    this.exposure = FREEZE_MS;
+    Sound.play('freeze');
+  }
+
+  thaw(p, quiet = false) {
+    this.frozen = false;
+    p.frozen = false;
+    this.exposure = 0;
+    this.drawIce(p, 0);
+    if (quiet) return;
+    Sound.play('thaw');
+    for (let i = 0; i < 10; i++) {
+      const s = this.scene.add.rectangle(p.x + (Math.random() - 0.5) * 16, p.y - 13 + (Math.random() - 0.5) * 22, 3 + Math.random() * 3, 2 + Math.random() * 3, 0xd8fbff).setDepth(10.6);
+      this.scene.tweens.add({ targets: s, x: s.x + (Math.random() - 0.5) * 50, y: s.y + 10 + Math.random() * 30, angle: Math.random() * 360, alpha: 0, duration: 450 + Math.random() * 250, onComplete: () => s.destroy() });
+    }
+  }
+
+  // 凍った体：氷・薄氷・氷塊の上は、何かに当たるまで右へ滑る。雪の上は止まったまま。空中は右へ流される
+  moveFrozen(p, delta) {
+    const b = p.body;
+    const k = Math.min(1, (delta / 1000) * 5);
+    if (p.onGround) {
+      const slip = this.slipUnder(p, true);
+      const blocked = b.blocked.right || b.touching.right;
+      const target = slip && !blocked ? WIND_SLIDE : 0;
+      b.velocity.x = slip ? b.velocity.x + (target - b.velocity.x) * k : 0;
+      if (blocked) b.velocity.x = 0;
+    } else {
+      b.velocity.x += (WIND_AIR - b.velocity.x) * k;
+    }
+  }
+
+  // 体を包む氷（k：0〜1。育っていく）
+  drawIce(p, k) {
+    const g = this.ice;
+    g.clear();
+    if (k <= 0) return;
+    const w = 10 + 10 * k;
+    const h = 14 + 18 * k;
+    g.fillStyle(0xc8f4fa, 0.25 + 0.4 * k).fillRoundedRect(p.x - w / 2, p.y - h, w, h, 3);
+    g.lineStyle(1, 0xffffff, 0.5 + 0.4 * k).strokeRoundedRect(p.x - w / 2, p.y - h, w, h, 3);
+    if (k >= 1) g.fillStyle(0xffffff, 0.7).fillRect(p.x - w / 2 + 2, p.y - h + 3, 3, h - 8);
+  }
+
+  // 足元が氷・薄氷か（blocks：氷塊の上も数える。凍った体が滑るか）
+  slipUnder(p, blocks = false) {
+    const b = p.body;
+    if (!p.onGround) return false;
+    for (const x of [b.left + 1, b.center.x, b.right - 1]) {
+      const t = this.layer.getTileAtWorldXY(x, b.bottom + 2);
+      if (t?.collides && SLIP.has(t.index)) return true;
+    }
+    if (blocks) return this.blocks.some((bl) => Math.abs(b.bottom - bl.s.y) < 3 && b.right > bl.s.x && b.left < bl.s.x + 32);
+    return false;
+  }
+
+  // ---------- 氷塊 ----------
+  makeBlock(def) {
+    const scene = this.scene;
+    const c = PAD + def.col;
+    const r = PAD + def.row;
+    const s = scene.physics.add.sprite(this.gx(c), this.gy(r), 'snow-block').setOrigin(0).setDepth(9.4).setImmovable(true);
+    s.body.setAllowGravity(false);
+    s.body.reset(this.gx(c), this.gy(r));
+    this.colliders.push(scene.physics.add.collider(this.player, s));
+    this.objects.push(s);
+    const a = def.area;
+    return { id: def.id, home: { c, r }, c, r, s, state: 'rest', dir: 0, slide: false, area: { c0: PAD + a.col0, c1: PAD + a.col1, r0: PAD + a.row0, r1: PAD + a.row1 }, hold: 0, lost: false };
+  }
+
+  // そのマスに、ほかの氷塊があるか（動いている氷塊は、行き先のマスも数える）
+  blockAt(c, r, except = null) {
+    return this.blocks.find((b) => {
+      if (b === except) return false;
+      const inside = (bc, br) => c >= bc && c <= bc + 1 && r >= br && r <= br + 1;
+      return inside(b.c, b.r) || (b.state !== 'rest' && inside(b.tc ?? b.c, b.tr ?? b.r));
+    });
+  }
+
+  cellsFree(c0, c1, r0, r1, except) {
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (this.layer.getTileAt(c, r)?.collides || this.blockAt(c, r, except)) return false;
+    return true;
+  }
+
+  playerIn(c0, c1, r0, r1) {
+    const b = this.player.body;
+    return b.right > this.gx(c0) && b.left < this.gx(c1 + 1) && b.bottom > this.gy(r0) + 1 && b.top < this.gy(r1 + 1);
+  }
+
+  // 下に乗っている物：any（どこかに乗っている）、slip（乗っている所がぜんぶ氷・薄氷・氷塊）
+  support(bl) {
+    const r = bl.r + 2;
+    let any = false;
+    let slip = true;
+    for (const c of [bl.c, bl.c + 1]) {
+      if (this.blockAt(c, r, bl)) {
+        any = true;
+        continue;
+      }
+      const t = this.layer.getTileAt(c, r);
+      if (t?.collides) {
+        any = true;
+        if (!SLIP.has(t.index)) slip = false;
+      }
+    }
+    return { any, slip: any && slip };
+  }
+
+  // 横から押しているか（dir の向きへ）
+  pushing(bl, dir, p) {
+    const b = p.body;
+    if (!dir || !p.onGround || p.frozen || p.locked) return false;
+    const want = (p.keys.right.isDown ? 1 : 0) - (p.keys.left.isDown ? 1 : 0);
+    if (want !== dir) return false;
+    const x0 = bl.s.x;
+    const vert = b.bottom > bl.s.y + 4 && b.top < bl.s.y + 30;
+    return vert && (dir > 0 ? Math.abs(b.right - x0) < 3 : Math.abs(b.left - (x0 + 32)) < 3);
+  }
+
+  tryMove(bl, dir, slide) {
+    const nc = dir > 0 ? bl.c + 2 : bl.c - 1;
+    if (!this.cellsFree(nc, nc, bl.r, bl.r + 1, bl) || this.playerIn(nc, nc, bl.r, bl.r + 1)) return false;
+    if (slide && !bl.slide) Sound.play('blockSlide');
+    bl.state = 'move';
+    bl.dir = dir;
+    bl.slide = slide;
+    bl.tc = bl.c + dir;
+    bl.tr = bl.r;
+    bl.s.body.setVelocity(dir * (slide ? BLOCK_SLIDE : BLOCK_PUSH), 0);
+    return true;
+  }
+
+  stopBlock(bl) {
+    const wasSliding = bl.state !== 'rest' && (bl.slide || bl.state === 'fall');
+    bl.state = 'rest';
+    bl.s.body.setVelocity(0, 0);
+    if (wasSliding) {
+      Sound.play('blockStop');
+      dust(this.scene, bl.s.x + 16, bl.s.y + 32, { count: 5, color: 0xeaf8ff, depth: 9.5 });
+    }
+    bl.slide = false;
+    this.markLost(bl);
+  }
+
+  startFall(bl) {
+    if (!this.cellsFree(bl.c, bl.c + 1, bl.r + 2, bl.r + 2, bl)) return this.stopBlock(bl);
+    bl.state = 'fall';
+    bl.tc = bl.c;
+    bl.tr = bl.r + 1;
+    bl.s.body.setVelocity(0, BLOCK_FALL);
+    return null;
+  }
+
+  updateBlocks(time, delta, p) {
+    const dir = (p.keys.right.isDown ? 1 : 0) - (p.keys.left.isDown ? 1 : 0);
+    for (const bl of this.blocks) {
+      if (bl.state === 'rest') {
+        if (!bl.lost && this.pushing(bl, dir, p)) {
+          bl.hold += delta;
+          if (bl.hold >= PUSH_HOLD) this.tryMove(bl, dir, this.support(bl).slip);
+        } else bl.hold = 0;
+        continue;
+      }
+      if (bl.state === 'move') {
+        const tx = this.gx(bl.tc);
+        if ((bl.dir > 0 && bl.s.x >= tx) || (bl.dir < 0 && bl.s.x <= tx)) {
+          bl.c = bl.tc;
+          bl.s.body.reset(tx, this.gy(bl.r));
+          this.afterStep(bl, p);
+        }
+      } else if (bl.state === 'fall') {
+        const ty = this.gy(bl.tr);
+        if (bl.s.y >= ty) {
+          bl.r = bl.tr;
+          bl.s.body.reset(this.gx(bl.c), ty);
+          this.afterFall(bl);
+        }
+      }
+    }
+  }
+
+  afterStep(bl, p) {
+    const sup = this.support(bl);
+    if (!sup.any) return this.startFall(bl);
+    // 氷の上：何かに当たるまで滑る（雪の上から押し出されて氷に乗っても、そこから滑る）
+    if (sup.slip) {
+      if (!this.tryMove(bl, bl.dir, true)) this.stopBlock(bl);
+      return null;
+    }
+    // 雪の上：押しているあいだだけ動く
+    if (!bl.slide && this.pushing(bl, bl.dir, p) && this.tryMove(bl, bl.dir, false)) return null;
+    this.stopBlock(bl);
+    return null;
+  }
+
+  afterFall(bl) {
+    const sup = this.support(bl);
+    if (!sup.any) {
+      if (bl.r > this.cm.rows - 4) {
+        bl.pendingReset = true;
+        return this.stopBlock(bl);
+      }
+      bl.tr = bl.r + 1;
+      bl.s.body.setVelocity(0, BLOCK_FALL);
+      return null;
+    }
+    // 落ちた先が氷なら、落ちる前に滑っていた向きへ滑りつづける（上の段から落ちた氷塊は、下の段を左へ）
+    const wasSlide = bl.slide;
+    bl.state = 'rest';
+    bl.s.body.setVelocity(0, 0);
+    Sound.play('blockStop');
+    dust(this.scene, bl.s.x + 16, bl.s.y + 32, { count: 6, color: 0xeaf8ff, depth: 9.5 });
+    if (wasSlide && sup.slip && this.tryMove(bl, bl.dir, true)) return null;
+    bl.slide = false;
+    this.markLost(bl);
+    return null;
+  }
+
+  // 区間の外で止まった氷塊は、次の吹雪のあとで元の場所へ（平地の氷塊は、吹雪の来ない所なので少しして）
+  markLost(bl) {
+    const a = bl.area;
+    bl.lost = bl.c < a.c0 || bl.c + 1 > a.c1 || bl.r < a.r0 || bl.r + 1 > a.r1;
+    if (bl.lost && bl.id === 'plateau') this.scene.time.delayedCall(2500, () => (bl.pendingReset = true));
+  }
+
+  // 元の場所へ戻す（そこにプレイヤーかほかの氷塊がいたら、いなくなるまで待つ）
+  resetBlock(bl) {
+    const { c, r } = bl.home;
+    if (this.playerIn(c, c + 1, r, r + 1) || this.blocks.some((o) => o !== bl && o.c <= c + 1 && o.c + 1 >= c && o.r <= r + 1 && o.r + 1 >= r)) return false;
+    sparkle(this.scene, bl.s.x + 16, bl.s.y + 16, { count: 8, color: 0xd8fbff, depth: 9.6 });
+    bl.c = c;
+    bl.r = r;
+    bl.state = 'rest';
+    bl.slide = false;
+    bl.lost = false;
+    bl.pendingReset = false;
+    bl.s.body.reset(this.gx(c), this.gy(r));
+    sparkle(this.scene, bl.s.x + 16, bl.s.y + 16, { count: 10, color: 0xd8fbff, depth: 9.6 });
+    return true;
+  }
+
+  // ---------- ロープ ----------
+  makeRope(def) {
+    const [x, y] = this.toWorld(def.col, def.row);
+    const g = this.scene.add.graphics({ x, y }).setDepth(0.65);
+    g.fillStyle(0x6a5038).fillRect(-2, -30, 4, 30);
+    g.fillStyle(0xf4feff, 0.9).fillTriangle(-2, -28, -2, -23, -8, -26);
+    const rope = this.scene.add.graphics({ x, y: y - 28 }).setDepth(0.66);
+    rope.lineStyle(2, 0xc8a870).lineBetween(2, 0, 7, 8).lineBetween(7, 8, 5, 18);
+    rope.fillStyle(0xc8a870).fillCircle(5, 19, 2.5);
+    this.objects.push(g, rope);
+    return { ...def, x, y, rope };
+  }
+
+  pullRope(rp) {
+    Sound.play('rope');
+    this.scene.tweens.add({ targets: rp.rope, y: rp.rope.y + 5, duration: 120, yoyo: true });
+    let waiting = false;
+    for (const id of rp.blocks) {
+      const bl = this.blocks.find((b) => b.id === id);
+      if (!bl) continue;
+      if (bl.state !== 'rest') {
+        bl.s.body.setVelocity(0, 0);
+        bl.state = 'rest';
+      }
+      if (!this.resetBlock(bl)) {
+        bl.pendingReset = true;
+        waiting = true;
+      }
+    }
+    return waiting ? '氷塊が、元の場所に戻ろうとしている。……その場所から離れよう。' : null;
+  }
+
+  // ---------- 薄氷 ----------
+  thinUnder(p) {
+    const b = p.body;
+    for (const x of [b.left + 1, b.center.x, b.right - 1]) {
+      const t = this.layer.getTileAtWorldXY(x, b.bottom + 2);
+      if (t?.index === T.THIN_ICE) return t;
+    }
+    return null;
+  }
+
+  updateThinIce(time, delta, p) {
+    const b = p.body;
+    const g = this.crackG;
+    const t = p.onGround && !this.frozen ? this.thinUnder(p) : null;
+    if (t) {
+      // 跳んで乗ると、その場で割れる（跳び石のように渡れないように）。歩くとひびが広がって0.5秒で割れる。立ち止まっていれば割れない
+      if (!this.wasOnThin && this.prevVy > 220) {
+        this.breakThin(time, p);
+        return;
+      }
+      if (Math.abs(b.velocity.x) > 20) {
+        const before = this.crackMs;
+        this.crackMs += delta;
+        if (Math.floor(before / 170) !== Math.floor(this.crackMs / 170)) Sound.play('thinCrack');
+      }
+      if (this.crackMs >= THIN_WALK_MS) {
+        this.breakThin(time, p);
+        return;
+      }
+    } else if (!this.frozen) this.crackMs = Math.max(0, this.crackMs - delta * 0.5);
+    this.wasOnThin = !!t;
+    g.clear();
+    if (t && this.crackMs > 0) {
+      const k = this.crackMs / THIN_WALK_MS;
+      const x = p.x;
+      const y = b.bottom + 1;
+      g.lineStyle(1, 0xffffff, 0.9);
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI + 0.3;
+        const len = 6 + 22 * k;
+        g.lineBetween(x, y, x + Math.cos(a) * len * (i % 2 ? 1 : -1), y + Math.min(6, Math.sin(a) * 4));
+      }
+    }
+  }
+
+  breakThin(time, p) {
+    const b = p.body;
+    const r = this.layer.worldToTileY(b.bottom + 2);
+    const c0 = this.layer.worldToTileX(b.left) - 1;
+    const c1 = this.layer.worldToTileX(b.right) + 1;
+    for (let c = c0; c <= c1; c++) {
+      const t = this.layer.getTileAt(c, r);
+      if (t?.index !== T.THIN_ICE || this.blockAt(c, r - 1)) continue;
+      this.layer.removeTileAt(c, r);
+      this.broken.push({ c, r, at: time + THIN_BACK_MS, kind: T.THIN_ICE });
+      for (let i = 0; i < 3; i++) {
+        const s = this.scene.add.rectangle(this.gx(c) + Math.random() * 16, this.gy(r) + 2, 5, 3, 0xd8fbff).setDepth(9);
+        this.scene.tweens.add({ targets: s, y: s.y + 28, angle: Math.random() * 180, alpha: 0, duration: 500, onComplete: () => s.destroy() });
+      }
+    }
+    Sound.play('thinCrack');
+    Sound.play('crack');
+    this.crackMs = 0;
+    this.crackG.clear();
+    this.wasOnThin = false;
+  }
+
+  // ---------- 雪庇の棚（区間4） ----------
+  findCornices() {
+    const runs = [];
+    const cv = this.cfg.cornice;
+    const plateau = (c, r) => r === PAD + cv.row && c >= PAD + cv.col0 && c <= PAD + cv.col1;
+    const seen = new Set();
+    this.layer.forEachTile((t) => {
+      if (t.index !== T.CORNICE || plateau(t.x, t.y) || seen.has(`${t.x},${t.y}`)) return;
+      const cells = [];
+      for (let c = t.x; this.layer.getTileAt(c, t.y)?.index === T.CORNICE; c++) {
+        cells.push([c, t.y]);
+        seen.add(`${c},${t.y}`);
+      }
+      runs.push({ cells, timer: 0, gone: false, back: 0 });
+    });
+    return runs;
+  }
+
+  updateCornices(time, p) {
+    const b = p.body;
+    for (const run of this.cornices) {
+      if (run.gone) continue;
+      const on = p.onGround && run.cells.some(([c, r]) => Math.abs(b.bottom - this.gy(r)) < 2 && b.right > this.gx(c) && b.left < this.gx(c + 1));
+      if (on && !run.timer) {
+        run.timer = time + CORNICE_MS;
+        Sound.play('thinCrack');
+      }
+      if (run.timer) {
+        // 崩れる前に、ちらちら揺れる
+        const blink = Math.floor((run.timer - time) / 90) % 2 === 0;
+        for (const [c, r] of run.cells) this.layer.getTileAt(c, r)?.setAlpha(blink ? 0.55 : 1);
+        if (time >= run.timer) {
+          for (const [c, r] of run.cells) {
+            this.layer.removeTileAt(c, r);
+            dust(this.scene, this.gx(c) + 8, this.gy(r) + 8, { count: 3, color: 0xf4feff, depth: 9 });
+          }
+          Sound.play('cornice');
+          run.gone = true;
+          run.timer = 0;
+          run.back = time + CORNICE_BACK_MS;
+        }
+      }
+    }
+  }
+
+  // ---------- 落ちたら戻される所（クレバス・薄氷の下の水） ----------
+  updateVoids(p) {
+    const b = p.body;
+    const inside = (v) => p.x >= v.x0 && p.x < v.x1 && b.bottom > v.y + 4 && b.bottom <= v.y1 + 2;
+    if (p.onGround && !this.voids.some(inside)) this.lastGroundX = p.x;
+    const v = this.voids.find(inside);
+    if (v) this.fellIn(v, p);
+  }
+
+  fellIn(v, p) {
+    let to;
+    if (v.kind === 'crevasse') to = this.lastGroundX < (v.x0 + v.x1) / 2 ? v.left : v.right;
+    else to = v.back;
+    if (this.frozen) this.thaw(p, true);
+    Sound.play(v.kind === 'lake' ? 'splash' : 'fall');
+    const cam = this.scene.cameras.main;
+    cam.flash(260, v.kind === 'lake' ? 120 : 20, v.kind === 'lake' ? 200 : 20, v.kind === 'lake' ? 255 : 40);
+    const [x, y] = this.toWorld(to[0], to[1]);
+    p.body.reset(x, y);
+    p.setVelocity(0, 0);
+    this.lastGroundX = x;
+    this.crackMs = 0;
+  }
+
+  // 割れた薄氷・崩れた雪庇を張り直す／積もり直す。区間の外へ落ちた氷塊を元の場所へ（プレイヤーがその場所にいなければ）
+  updateRestore(time, p) {
+    this.broken = this.broken.filter((bk) => {
+      if (time < bk.at || this.playerIn(bk.c, bk.c, bk.r, bk.r)) return true;
+      const t = this.layer.putTileAt(bk.kind, bk.c, bk.r);
+      t.setCollision(true, true, true, true);
+      return false;
+    });
+    for (const run of this.cornices ?? []) {
+      if (!run.gone || time < run.back || run.cells.some(([c, r]) => this.playerIn(c, c, r - 1, r))) continue;
+      for (const [c, r] of run.cells) this.layer.putTileAt(T.CORNICE, c, r).setCollision(true, true, true, true);
+      run.gone = false;
+    }
+    for (const bl of this.blocks ?? []) if (bl.pendingReset && bl.state === 'rest') this.resetBlock(bl);
+  }
+
+  // ---------- ↑で使う物（ロープ・サングラス） ----------
+  actionNear(p) {
+    if (this.escape) return null;
+    const rp = this.ropes.find((r) => Math.abs(p.x - r.x) < 20 && Math.abs(p.y - r.y) < 8);
+    if (rp) return () => this.pullRope(rp);
+    const gl = this.glasses;
+    if (gl && !this.forced && Math.abs(p.x - gl.x) < 22 && Math.abs(p.y - gl.floorY) < 8) return () => (this.pullGlasses(), null);
+    return null;
+  }
+
+  // ---------- 雪崩の場面（操作はできない） ----------
+  makeSunglasses() {
+    const sg = this.cfg.sunglasses;
+    const [x, floorY] = this.toWorld(sg.col, sg.row);
+    const g = this.scene.add.graphics({ x, y: floorY - 3 }).setDepth(0.7).setAngle(-18);
+    g.lineStyle(1.5, 0x2a2a30).lineBetween(-7, 0, 7, 0);
+    g.fillStyle(0x14141a).fillEllipse(-5, 2, 8, 6).fillEllipse(5, 2, 8, 6);
+    g.fillStyle(0x8aa0b0, 0.8).fillRect(-7, 0, 2, 1).fillRect(3, 0, 2, 1);
+    this.scene.tweens.add({ targets: g, alpha: { from: 0.85, to: 1 }, duration: 700, yoyo: true, repeat: -1 });
+    this.objects.push(g);
+    this.glasses = { x, floorY, g };
+  }
+
+  async pullGlasses() {
+    const scene = this.scene;
+    const p = this.player;
+    const gl = this.glasses;
+    const wait = (ms) => new Promise((r) => scene.time.delayedCall(ms, r));
+    scene.busy = true;
+    p.lock();
+    p.setFlipX(false);
+    // 2〜3回ぐいぐい引く。そのあいだに吹雪の予兆が来る（山道の予兆とまったく同じ見た目と音）
+    for (let i = 0; i < 4; i++) {
+      Sound.play('rustle', { dur: 0.3 });
+      scene.tweens.add({ targets: p, x: p.x - 3, duration: 110, yoyo: true });
+      scene.tweens.add({ targets: gl.g, angle: -18 + (i % 2 ? 10 : -10), duration: 110, yoyo: true });
+      if (i === 0) this.forced = { start: scene.time.now };
+      await wait(i === 3 ? 900 : 650);
+    }
+    // 吹雪。体が氷に包まれて固まる
+    while (this.weatherAt(scene.time.now).phase !== 'storm') await wait(50);
+    Sound.play('freeze');
+    await new Promise((r) => scene.tweens.addCounter({ from: 0, to: 1, duration: FREEZE_MS, onUpdate: (tw) => this.drawIce(p, tw.getValue()), onComplete: r }));
+    // サングラスを手に持つ（引き抜けた）
+    scene.tweens.killTweensOf(gl.g);
+    gl.g.destroy();
+    this.glasses = null;
+    await wait(500);
+    // ばきっ。足元の雪庇が先に崩れて落ちていく。凍ったまま、空中に一瞬とどまる（0.7秒）
+    p.body.setAllowGravity(false);
+    p.body.setVelocity(0, 0);
+    Sound.play('cornice');
+    scene.cameras.main.shake(400, 0.008);
+    this.removeCornice(true);
+    await wait(700);
+    // 氷が割れて体が動くようになった瞬間、落ちる。雪崩と一緒に雪の谷を落ちていく（カメラが追う）
+    this.thaw(p);
+    p.body.setAllowGravity(true);
+    Sound.play('avalanche');
+    scene.cameras.main.shake(2200, 0.006);
+    const cv = this.cfg.cornice;
+    const x0 = this.gx(PAD + cv.col0);
+    const x1 = this.gx(PAD + cv.col1 + 1);
+    const snowEv = scene.time.addEvent({
+      delay: 35,
+      repeat: 70,
+      callback: () => {
+        const s = scene.add.circle(x0 + Math.random() * (x1 - x0), p.y - 60 - Math.random() * 140, 3 + Math.random() * 6, 0xf4feff, 0.9).setDepth(10.8);
+        scene.tweens.add({ targets: s, y: s.y + 500 + Math.random() * 200, alpha: 0.2, duration: 700 + Math.random() * 300, ease: 'Quad.easeIn', onComplete: () => s.destroy() });
+      },
+    });
+    const t0 = scene.time.now;
+    await wait(300);
+    while (!p.onGround && scene.time.now - t0 < 5000) await wait(40);
+    snowEv.remove();
+    // 底に着く。雪が落ち着く。サングラスは手に持っている
+    Sound.play('thud');
+    dust(scene, p.x, p.y, { count: 18, color: 0xf4feff, spread: 3, depth: 11 });
+    const pile = scene.add.ellipse(p.x + 6, p.y + 2, 70, 16, 0xeef8fc, 0.95).setDepth(9.6);
+    scene.tweens.add({ targets: pile, alpha: 0, delay: 6000, duration: 2500, onComplete: () => pile.destroy() });
+    setUranus({ avalanche: true, glasses: true });
+    await wait(700);
+    this.toast(OBSERVERS.uranus.lines.glasses);
+    await wait(1300);
+    // 見上げると、平地ははるか上。風がやむ
+    const cam = scene.cameras.main;
+    cam.stopFollow();
+    cam.pan(p.x - 120, this.stormTop - 120, 1400, 'Sine.easeInOut');
+    await wait(1900);
+    this.forced = null;
+    this.zoneK = 1;
+    this.cycle = { start: scene.time.now, first: this.cfg.cycle.firstCalm };
+    this.lastPhase = 'calm';
+    cam.pan(p.x, p.y, 900, 'Sine.easeInOut');
+    await wait(950);
+    cam.startFollow(p, true, 0.15, 0.15);
+    scene.busy = false;
+    p.unlock();
+  }
+
+  toast(text) {
+    const t = this.scene.add
+      .text(480, 108, text, { fontFamily: FONT, fontSize: '18px', color: '#eefaff', stroke: '#000000', strokeThickness: 4 })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(950);
+    this.scene.tweens.add({ targets: t, alpha: 0, y: 96, delay: 1600, duration: 500, onComplete: () => t.destroy() });
+  }
+
+  // 平地の右の端の雪庇（雪崩のあとは、二度と戻らない）
+  removeCornice(fall = false) {
+    const cv = this.cfg.cornice;
+    for (let c = PAD + cv.col0; c <= PAD + cv.col1; c++) {
+      const r = PAD + cv.row;
+      if (!this.layer.getTileAt(c, r)) continue;
+      this.layer.removeTileAt(c, r);
+      if (!fall) continue;
+      const chunk = this.scene.add.rectangle(this.gx(c) + 8, this.gy(r) + 8, 14, 12, 0xeef8fc).setDepth(10.7);
+      this.scene.tweens.add({ targets: chunk, y: chunk.y + 700, angle: (Math.random() - 0.5) * 300, duration: 1300 + Math.random() * 300, ease: 'Quad.easeIn', onComplete: () => chunk.destroy() });
+    }
+  }
+
+  // ---------- クレバスの上のつらら ----------
+  makeCurtain() {
+    const cv = this.cfg.curtain;
+    const x0 = this.gx(PAD + cv.col0);
+    const x1 = this.gx(PAD + cv.col1 + 1);
+    const floorY = this.gy(PAD + cv.row);
+    const top = this.gy(PAD + 4);
+    const bottom = floorY - CURTAIN_GAP;
+    const g = this.scene.add.graphics().setDepth(0.3);
+    g.fillStyle(0x9fdcdc, 0.95).fillRect(x0 + 4, top, x1 - x0 - 8, bottom - top - 18);
+    // 垂れ下がる大きなつららの先（すき間の上のふちまで）
+    const n = 7;
+    for (let i = 0; i < n; i++) {
+      const a = x0 + 2 + ((x1 - x0 - 4) * i) / n;
+      const b = x0 + 2 + ((x1 - x0 - 4) * (i + 1)) / n;
+      const tip = i % 2 ? bottom : bottom - 8;
+      g.fillStyle(i % 2 ? 0xbff0f0 : 0xa8e4e4, 0.95).fillTriangle(a, bottom - 22, b, bottom - 22, (a + b) / 2, tip);
+    }
+    g.fillStyle(0xffffff, 0.7).fillRect(x0 + 10, top, 3, bottom - top - 30).fillRect(x0 + 30, top + 40, 2, bottom - top - 80);
+    this.objects.push(g);
+    const zone = this.scene.add.zone((x0 + x1) / 2, (top + bottom) / 2, x1 - x0, bottom - top);
+    this.scene.physics.add.existing(zone, true);
+    this.curtain = { g, zone, collider: this.scene.physics.add.collider(this.player, zone), x0, x1, floorY };
+    this.colliders.push(this.curtain.collider);
+    this.objects.push(zone);
+  }
+
+  // ---------- 逃走パート ----------
+  setupEscape() {
+    this.bridge = null;
+    this.hot = null;
+    this.lastHot = 'calm';
+    this.drips = this.scene.time.addEvent({ delay: 140, loop: true, callback: () => this.drip() });
+    this.objects.push({ destroy: () => this.drips.remove() });
+  }
+
+  // 霧氷がしずくになって落ちる・足元から湯気（見た目だけ）
+  drip() {
+    const p = this.player;
+    const scene = this.scene;
+    const x = p.x + (Math.random() - 0.5) * 900;
+    const y = p.y - 200 + Math.random() * 300;
+    if (Math.random() < 0.5) {
+      const d = scene.add.rectangle(x, y, 1.5, 4, 0xcff4ff, 0.8).setDepth(0.9);
+      scene.tweens.add({ targets: d, y: y + 80, alpha: 0, duration: 600, ease: 'Quad.easeIn', onComplete: () => d.destroy() });
+    } else {
+      const s = scene.add.circle(x, p.y + 4, 4 + Math.random() * 6, 0xffe0d0, 0.18).setDepth(0.9);
+      scene.tweens.add({ targets: s, y: s.y - 50, scale: 2, alpha: 0, duration: 1400, onComplete: () => s.destroy() });
+    }
+  }
+
+  // 怒りの揺れで、クレバスのふちの大きなつららが倒れて、橋になる（PlanetStageScene が、部屋に落ちて入ったあとに呼ぶ）
+  async dropIcicle() {
+    if (this.bridge) return;
+    const scene = this.scene;
+    const c = this.curtain;
+    Sound.play('quake', { dur: 1.1 });
+    scene.cameras.main.shake(900, 0.008);
+    await new Promise((r) => scene.time.delayedCall(700, r));
+    if (!c.g.active) return;
+    scene.tweens.add({ targets: c.g, alpha: 0, y: 40, duration: 380, ease: 'Quad.easeIn' });
+    c.collider.destroy();
+    c.zone.destroy();
+    await new Promise((r) => scene.time.delayedCall(360, r));
+    Sound.play('shatter');
+    scene.cameras.main.shake(300, 0.012);
+    this.putBridge();
+    // クレバスの下から、溶岩がせり上がってくる
+    const L = scene.room?.lava;
+    if (L) L.rising = true;
+  }
+
+  putBridge() {
+    const b = this.cfg.bridge;
+    for (let col = b.col0; col <= b.col1; col++) this.layer.putTileAt(T.ICE, PAD + col, PAD + b.row).setCollision(true, true, true, true);
+    if (!this.bridgeG) {
+      // 倒れたつらら（横たわった太い氷の柱）
+      const x0 = this.gx(PAD + b.col0) - 22;
+      const x1 = this.gx(PAD + b.col1 + 1) + 22;
+      const y = this.gy(PAD + b.row);
+      const g = this.scene.add.graphics().setDepth(0.8);
+      g.fillStyle(0xa8e4e4, 0.95).fillRect(x0, y - 4, x1 - x0, 10);
+      g.fillStyle(0xe8ffff, 0.9).fillRect(x0 + 4, y - 3, x1 - x0 - 20, 2);
+      g.fillStyle(0xa8e4e4, 0.95).fillTriangle(x1, y - 4, x1, y + 6, x1 + 14, y + 1);
+      this.bridgeG = g;
+      this.objects.push(g);
+    }
+    this.bridgeG.setAlpha(1).setVisible(true);
+    this.bridge = { broken: false };
+  }
+
+  // 渡ったすぐあとに、後ろで橋が折れて落ちる（演出。前へ進む道は閉じない）
+  breakBridge() {
+    const b = this.cfg.bridge;
+    for (let col = b.col0; col <= b.col1; col++) {
+      this.layer.removeTileAt(PAD + col, PAD + b.row);
+      const s = this.scene.add.rectangle(this.gx(PAD + col) + 8, this.gy(PAD + b.row) + 4, 14, 8, 0xa8e4e4).setDepth(9);
+      this.scene.tweens.add({ targets: s, y: s.y + 140, angle: (Math.random() - 0.5) * 200, alpha: 0, duration: 900, ease: 'Quad.easeIn', onComplete: () => s.destroy() });
+    }
+    this.bridgeG?.setVisible(false);
+    Sound.play('crack');
+    Sound.play('rockfall');
+    this.bridge.broken = true;
+  }
+
+  // 溶岩に触れて入り口へ戻されたとき：つららの橋も最初の状態（倒れて橋になっている）に戻す
+  onLavaReset() {
+    if (this.bridge?.broken) this.putBridge();
+  }
+
+  updateEscape(time, delta, p, paused) {
+    // 橋を渡って玉の側に着いた：後ろで橋が折れ、怒りの揺れで、ひびの岩の棚が崩れて上への階段になる。熱風が吹きはじめる
+    if (this.bridge && !this.bridge.broken && p.onGround && p.x < this.crevasse.x0 - 10 && p.body.bottom <= this.crevasse.y + 1) {
+      this.breakBridge();
+      if (!this.hot) {
+        this.hot = { start: time + 700 };
+        this.scene.time.delayedCall(700, () => this.scene.room?.features?.snow === this && this.scene.collapse());
+      }
+    }
+    const hw = this.cfg.hotWind;
+    let phase = 'calm';
+    let k = 0;
+    if (this.hot && time >= this.hot.start) {
+      let t = time - this.hot.start;
+      if (t >= hw.firstCalm) {
+        t = (t - hw.firstCalm) % (hw.warn + hw.gust + hw.calm);
+        if (t < hw.warn) {
+          phase = 'warn';
+          k = t / hw.warn;
+        } else if (t < hw.warn + hw.gust) {
+          phase = 'gust';
+          k = 1;
+        }
+      }
+    }
+    const a = hw.area;
+    const inArea = p.x >= this.gx(PAD + a.col0) && p.x < this.gx(PAD + a.col1 + 1) && p.body.bottom <= this.gy(PAD + a.row1) + 2 && p.body.bottom >= this.gy(PAD + a.row0);
+    this.zoneK += ((inArea ? 1 : 0) - this.zoneK) * Math.min(1, delta / 300);
+    if (phase !== this.lastHot) {
+      if (phase === 'warn' && inArea) Sound.play('hotWind');
+      if (phase === 'calm') this.gustHit = false;
+      this.lastHot = phase;
+    }
+    // 熱風の見た目：赤い霞が濃くなり、しずくが横に流れる
+    const z = this.zoneK;
+    const s = phase === 'gust' ? 0.8 : phase === 'warn' ? 0.1 + 0.4 * k : 0;
+    const speed = (phase === 'gust' ? 1200 : 300 + 700 * k) * (delta / 1000);
+    for (const st of this.streaks) {
+      st.x += speed * (0.6 + (st.width / 38) * 0.8);
+      if (st.x > 990) {
+        st.x = -40;
+        st.y = Math.random() * 540;
+      }
+      st.setAlpha(s * z * 0.7);
+    }
+    this.fog.setAlpha((phase === 'gust' ? 0.3 : phase === 'warn' ? 0.15 * k : 0) * z);
+    this.frost.setAlpha((phase === 'gust' ? 0.5 : 0.3 * k) * z);
+    this.updateFlags(time, phase === 'gust' ? 1 : k);
+    // 熱風のあいだ、風よけの後ろにいなければ、溶けた雪の上を右へ押し戻される（1段ぶん）。死なない
+    if (phase === 'gust' && inArea && !paused && !this.gustHit && !p.locked && !this.sheltered(p)) {
+      this.gustHit = true;
+      p.knock(hw.push, -90, hw.pushMs);
+      Sound.play('dodge');
+    }
+    if (!paused) this.updateVoids(p);
+  }
+
+  reset() {
+    if (this.frozen) this.thaw(this.player, true);
+  }
+
+  destroy() {
+    this.wind?.stop(0.3);
+    if (this.player) {
+      this.player.frozen = false;
+      this.player.onIce = false;
+    }
+  }
+}

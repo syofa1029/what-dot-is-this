@@ -393,6 +393,51 @@ const SFX = {
   phoneRing: () => [0, 0.14, 0.42, 0.56, 0.84, 0.98].forEach((at, i) => tone({ type: 'sine', f0: i % 2 ? 1760 : 1320, dur: 0.12, vol: 0.05, at })),
   // 布団のこすれる音（ごそごそ）
   rustle: (o = {}) => noise({ dur: o.dur ?? 0.5, vol: 0.09, filter: 'bandpass', f0: 1800, f1: 900, q: 0.8, swell: true }),
+  // ---- 天王星（雪山。src/objects/SnowMountain.js） ----
+  // 吹雪の予兆：霧氷がきしむ（低くこすれる音が2回）
+  rimeCreak: () => {
+    tone({ type: 'triangle', f0: 260, f1: 190, dur: 0.5, vol: 0.05, vib: { rate: 18, depth: 14 } });
+    tone({ type: 'triangle', f0: 230, f1: 170, dur: 0.45, vol: 0.04, at: 0.6, vib: { rate: 22, depth: 12 } });
+    noise({ dur: 0.08, vol: 0.05, filter: 'bandpass', f0: 2600, q: 3, at: 0.5 });
+  },
+  // 体が氷に包まれる（ぴしぴしと育つ、澄んだ音）
+  freeze: () => {
+    [1800, 2300, 2900].forEach((f, i) => tone({ type: 'sine', f0: f, f1: f * 1.2, dur: 0.18, vol: 0.05, at: i * 0.12 }));
+    noise({ dur: 0.45, vol: 0.06, filter: 'highpass', f0: 3000, attack: 0.2 });
+  },
+  // 氷が割れて、体が動けるようになる
+  thaw: () => {
+    noise({ dur: 0.16, vol: 0.16, filter: 'bandpass', f0: 2600, f1: 1400, q: 1.4 });
+    tone({ type: 'square', f0: 1400, f1: 500, dur: 0.12, vol: 0.05 });
+    noise({ dur: 0.3, vol: 0.06, filter: 'highpass', f0: 4000, at: 0.08 });
+  },
+  // 雪庇が崩れる（ばきっ → どさどさ）
+  cornice: () => {
+    noise({ dur: 0.1, vol: 0.2, filter: 'bandpass', f0: 1800, q: 1.2 });
+    noise({ dur: 0.7, vol: 0.18, filter: 'lowpass', f0: 900, f1: 180, at: 0.08 });
+    tone({ type: 'triangle', f0: 110, f1: 50, dur: 0.35, vol: 0.2, at: 0.1 });
+  },
+  // 雪崩（低く長いごうごう）
+  avalanche: () => {
+    noise({ dur: 2.8, vol: 0.28, filter: 'lowpass', f0: 520, f1: 140, attack: 0.15 });
+    tone({ type: 'triangle', f0: 52, f1: 38, dur: 2.6, vol: 0.12, attack: 0.3 });
+  },
+  // 薄氷にひびが入る（ぴしっ）
+  thinCrack: () => [0, 0.05, 0.11].forEach((at) => noise({ dur: 0.05, vol: 0.07, filter: 'bandpass', f0: 3400, q: 4, at })),
+  // 氷塊が氷の上を滑る（しゃーっ）／止まる（ごとっ）
+  blockSlide: () => noise({ dur: 0.35, vol: 0.05, filter: 'bandpass', f0: 1500, f1: 900, q: 1.5 }),
+  blockStop: () => {
+    tone({ type: 'triangle', f0: 150, f1: 70, dur: 0.14, vol: 0.2 });
+    noise({ dur: 0.08, vol: 0.1, f0: 600 });
+  },
+  // ロープを引く（ぎゅっ）。氷塊が元の場所に戻る
+  rope: () => {
+    noise({ dur: 0.3, vol: 0.09, filter: 'bandpass', f0: 900, f1: 400, q: 2 });
+    tone({ type: 'triangle', f0: 220, f1: 330, dur: 0.18, vol: 0.06, at: 0.2 });
+  },
+  // 逃走パートの熱風の予兆（ゴーッ）
+  hotWind: () => noise({ dur: 1.6, vol: 0.22, filter: 'bandpass', f0: 260, f1: 900, q: 1.1, swell: true }),
+
   // 床に転がり落ちる「ドサッ」
   thud: () => {
     tone({ type: 'triangle', f0: 120, f1: 50, dur: 0.25, vol: 0.2 });
@@ -495,6 +540,28 @@ const LOOPS = {
     o2.start();
     lfo.start();
     return { gain: g, nodes: [o1, o2, lfo], max: 0.12 };
+  },
+  // 天王星の吹雪の風（鳴り続ける）。音量は setLevel(0〜1)：静かなときは0、予兆でだんだん大きく、吹雪でいちばん大きい
+  blizzard: () => {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 700;
+    f.Q.value = 0.7;
+    // 風の強弱（ゆっくり揺れる高さ）
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.35;
+    const lg = ctx.createGain();
+    lg.gain.value = 320;
+    lfo.connect(lg).connect(f.frequency);
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    src.connect(f).connect(g).connect(sfxBus);
+    src.start();
+    lfo.start();
+    return { gain: g, nodes: [src, lfo], max: 0.2 };
   },
   // 逃走パートのマグマの低いうなり。音量は setLevel(0〜1) で変える（マグマが近いほど大きい）
   magmaHum: () => {

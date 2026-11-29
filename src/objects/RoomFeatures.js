@@ -4,7 +4,7 @@ import { CLUES, ITEMS, measureText, clueKind } from '../config/clues.js';
 import { GameState } from '../systems/GameState.js';
 import { Moon } from './Moon.js';
 import { Shadow } from './Shadow.js';
-import { TiltedRoom } from './TiltedRoom.js';
+import { SnowMountain } from './SnowMountain.js';
 import { SaturnPuzzle } from './SaturnPuzzle.js';
 import { CrackedWalls } from './CrackedWalls.js';
 import { ThroneHall } from './ThroneHall.js';
@@ -26,7 +26,7 @@ export class RoomFeatures {
    * @param opts.onHit     攻撃（敵・雷）を受けたときに呼ぶ（引数は攻撃の x。弾かれる向きを決める）。死なない（systems/Run.js）
    * @param opts.isPaused  true の間は敵が止まる（メッセージ表示中など）
    */
-  constructor(scene, { planet, stage, cm, mapX, mapY, layer, player, onMiss, onHit, isPaused, finale = false }) {
+  constructor(scene, { planet, stage, cm, mapX, mapY, layer, player, onMiss, onHit, isPaused, finale = false, mode = 'explore' }) {
     this.finale = finale; // 海王星のフィナーレ（渦は finale: true のものだけ）
     this.player0 = player;
     this.scene = scene;
@@ -135,19 +135,9 @@ export class RoomFeatures {
       this.puzzle = new SaturnPuzzle(scene, { stage, toWorld: this.toWorld, waters: this.waters, layer, player, onHit: this.onHit, isPaused: this.isPaused, objects: this.objects, colliders: this.colliders });
     }
 
-    // 傾いた部屋（天王星）：横向きの風・回る足場・落ちてくる氷塊・横倒しの家具の模様（逃走パートでは模様だけ）
-    if (stage?.crossWinds || stage?.tiltDecor) {
-      this.tilted = new TiltedRoom(scene, {
-        stage,
-        toWorld: this.toWorld,
-        layer,
-        player,
-        onHit: this.onHit,
-        isPaused: this.isPaused,
-        objects: this.objects,
-        colliders: this.colliders,
-        explore: !!stage.crossWinds,
-      });
+    // 傾いた部屋（天王星）の雪山：吹雪・凍る・氷塊・薄氷・雪庇・雪崩の場面（逃走パートは、つららの橋と熱風）
+    if (stage?.snow) {
+      this.snow = new SnowMountain(scene, { cfg: stage.snow, cm, toWorld: this.toWorld, layer, player, objects: this.objects, colliders: this.colliders, mode });
     }
 
     // 上の空洞に見える巨大な輪（土星）
@@ -189,7 +179,7 @@ export class RoomFeatures {
       if (n.kind === 'mirrorNote') this.objects.push(drawMirrorWriting(scene, x, y));
       if (n.kind === 'sealedDoor') this.objects.push(drawSealedDoor(scene, x, y));
       if (n.kind === 'hourglass') this.objects.push(drawHourglass(scene, x, y));
-      if (n.kind === 'telescope') this.objects.push(drawTelescope(scene, x, y));
+      if (n.kind === 'telescope') this.objects.push(n.lying ? drawLyingTelescope(scene, x, y) : drawTelescope(scene, x, y));
       if (n.kind === 'emblem') this.objects.push(drawEmblem(scene, x, y));
       if (n.kind === 'lever') this.objects.push(drawLever(scene, x, y));
       return { ...n, x, y };
@@ -767,7 +757,7 @@ export class RoomFeatures {
       for (const belt of this.belts) if (belt.sprite) belt.sprite.tilePositionX -= this.ringSpeed * belt.dir * (delta / 1000);
     }
     if (this.redSpot) this.updateRedSpot(player);
-    this.tilted?.update(time, delta, player, this.isPaused());
+    this.snow?.update(time, delta, player, this.isPaused());
     this.puzzle?.update(time, delta, player, this.isPaused());
     this.walls?.update(time, delta, player, this.isPaused());
     this.hall?.update(time, delta, player);
@@ -848,7 +838,7 @@ export class RoomFeatures {
       this.trap = null;
       this.player0?.setAngle?.(0);
     }
-    this.tilted?.reset();
+    this.snow?.reset();
     this.puzzle?.reset();
     if (this.tail) {
       // 木星：落ちている雷を消し、やり直した直後の2秒は雷を落とさない
@@ -929,6 +919,9 @@ export class RoomFeatures {
         Math.abs(player.y - 14 - n.y) < (n.rangeY ?? 34),
     );
     if (note) return () => this.readNote(note);
+    // 天王星のロープ・雪庇のサングラス
+    const snowAct = this.snow?.actionNear(player);
+    if (snowAct) return snowAct;
     if (GameState.data.items.includes('tape') && this.touchingFrame(player)) return () => this.measure();
     return null;
   }
@@ -1018,7 +1011,7 @@ export class RoomFeatures {
       this.scene.cameras.main.setFollowOffset(0, 0); // 木星：先読みしていたカメラを戻す
     }
     this.moons.forEach((m) => m.destroy());
-    this.tilted?.destroy();
+    this.snow?.destroy();
     this.puzzle?.destroy();
     this.hall?.destroy();
     this.enemies.forEach((e) => e.destroy());
@@ -1212,6 +1205,17 @@ function drawEmblem(scene, x, y) {
 }
 
 // 古い大きな望遠鏡（天王星）。三脚の上の、斜め上を向いた真鍮の筒。y は足元の少し上
+// ハーシェルの望遠鏡（天王星）：横倒しで、太陽のほう（左）を向いて雪の上に置いてある
+function drawLyingTelescope(scene, x, y) {
+  const g = scene.add.graphics({ x, y }).setDepth(-1);
+  g.lineStyle(2, 0x5a4a30).lineBetween(8, 16, 14, 4).lineBetween(14, 4, 22, 16); // 倒れた三脚
+  g.fillStyle(0xb88a40).fillRect(-26, 6, 40, 7); // 真鍮の筒（左が筒の先）
+  g.fillStyle(0xd8aa58).fillRect(-26, 6, 40, 2);
+  g.fillStyle(0x8a6a30).fillRect(-30, 5, 5, 9).fillRect(12, 7, 6, 5);
+  g.fillStyle(0xf4feff, 0.9).fillRect(-24, 4, 30, 2); // 筒の上に積もった雪
+  return g;
+}
+
 function drawTelescope(scene, x, y) {
   const g = scene.add.graphics({ x, y }).setDepth(-1);
   g.lineStyle(2, 0x5a4a30).lineBetween(0, -6, -8, 16).lineBetween(0, -6, 8, 16).lineBetween(0, -6, 0, 16); // 三脚

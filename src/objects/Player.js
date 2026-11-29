@@ -11,8 +11,6 @@ const BODY_H = 26;
 const JUMP_BUFFER_MS = 110;
 // メタンの氷の床（天王星）：地面の上で速さが目標に近づく割合（1秒あたり）。小さいほど滑る
 export const ICE_GRIP = 2.2;
-// 横向きの重力の帯の中で、左右キーで変えられる速さ（px/秒）
-export const BAND_STEER = 60;
 
 export class Player extends Phaser.Physics.Arcade.Sprite {
   constructor(scene, x, y, gravityMultiplier = 1) {
@@ -34,8 +32,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.lastJumpPress = -9999;
     this.jumpCut = false;
     this.windX = 0;
-    this.band = null; // 天王星の重力の帯（TiltedRoom が毎フレーム決める）
-    this.onIce = false; // 天王星のメタンの氷の床の上か（TiltedRoom が毎フレーム決める）
+    this.onIce = false; // 天王星の氷・薄氷の床の上か（SnowMountain が毎フレーム決める）
+    this.frozen = false; // 天王星：吹雪で凍って動けない（横の速さは SnowMountain が決める。凍った体は風で右へ運ばれる）
     this.iceVX = 0;
     this.mirrored = false;
     this.launchedAt = -9999;
@@ -84,7 +82,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   // ↑：乗る・調べる。このフレームに押されていれば true（1回だけ）
   interactPressed() {
-    if (this.locked || !this.upThisFrame) return false;
+    if (this.locked || this.frozen || !this.upThisFrame) return false;
     this.upThisFrame = false;
     return true;
   }
@@ -184,6 +182,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.setVelocityX(0);
       return;
     }
+    // 凍っている（天王星の吹雪）：操作を受けつけない。横の速さはそのまま（SnowMountain が風で動かす）
+    if (this.frozen) {
+      this.pending.jump = false;
+      this.lastJumpPress = -9999;
+      this.applyScale(1, 1);
+      return;
+    }
 
     // 弾き飛ばされている間（木星の大赤斑）は、操作を受けつけずに飛んでいく。
     // 壁に当たって横の速さが消えても、上に抜けたら台地へ乗れるよう、横の速さを毎フレームかけ直す
@@ -209,7 +214,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const speed = swimming ? WALK_SPEED * 0.72 : inWater ? WALK_SPEED * 0.65 : WALK_SPEED; // 水の中はゆっくり
     // windX：火星の砂嵐などの横風、conveyX：土星の輪（動く歩道）
     this.setVelocityX(dir * speed + this.windX + this.conveyX);
-    // メタンの氷の床（天王星）：onIce はシーン側が毎フレーム決める。地面の上では速さがゆっくりしか変わらない（滑る）
+    // 氷の床（天王星）：onIce はシーン側が毎フレーム決める。地面の上では速さがゆっくりしか変わらない（滑る）
     const dtSec = this.scene.game.loop.delta / 1000;
     if (this.onIce && this.onGround) {
       this.iceVX += (dir * speed - this.iceVX) * Math.min(1, ICE_GRIP * dtSec);
@@ -224,27 +229,6 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.pending.jump = false;
     }
     const jumpHeld = k.z.isDown || k.space.isDown;
-
-    // 重力の帯（天王星）：band はシーン側が毎フレーム決める（DESIGN.md「天王星」）。
-    //   { kind: 'side', dir, speed }  横向きの帯：下へは落ちず、dir の向きへ運ばれる（横に落ちていく）。左右キーで少しだけ速さを変えられる
-    //   { kind: 'up', speed }         上向きの帯：上へ浮いていく。左右には歩ける。天井に当たったら止まるだけ
-    // 数字は scripts/check-maps.mjs のシミュレーションと同じ（1/60秒ごとに 0.85 倍、0.12 ずつ近づく）
-    const band = this.band;
-    if (band) {
-      this.body.setAllowGravity(false);
-      this.wasInWater = true; // 帯を出たら重力を戻す
-      const f = dtSec * 60;
-      if (band.kind === 'side') {
-        this.setVelocityX(band.dir * band.speed + dir * BAND_STEER);
-        this.setVelocityY(this.body.velocity.y * Math.pow(0.85, f));
-      } else {
-        const vy = this.body.velocity.y;
-        this.setVelocityY(vy + (-band.speed - vy) * Math.min(1, 0.12 * f));
-      }
-      this.lastJumpPress = -9999;
-      this.applyScale(1, 1);
-      return;
-    }
 
     if (swimming) {
       // ゆっくり沈み、ジャンプボタンを押すたびに上へ水をかく

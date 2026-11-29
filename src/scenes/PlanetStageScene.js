@@ -47,8 +47,8 @@ function escapeRoomId() {
 // 部屋の中の床にはもう降りない（下から溶岩で満たされていく）ので、扉の前から棚へ登るだけ
 function escapeStageOf(stage) {
   if (!stage) return null;
-  const { terrain, water, skyRings, storm, platforms, ringSpeed, ringSurface, tiltDecor } = stage;
-  return { terrain, water, skyRings, storm, platforms, ringSpeed, ringSurface, tiltDecor };
+  const { terrain, water, skyRings, storm, platforms, ringSpeed, ringSurface, snow } = stage;
+  return { terrain, water, skyRings, storm, platforms, ringSpeed, ringSurface, snow };
 }
 
 // 全惑星共通のステージ。左端にエレベーター内部を含む。
@@ -208,6 +208,7 @@ export class PlanetStageScene extends Phaser.Scene {
       onHit: (x) => this.hurt(x),
       isPaused: () => this.busy,
       finale: mode === 'finale',
+      mode,
     });
 
     this.player.setGravityMultiplier(planet.gravity);
@@ -245,11 +246,13 @@ export class PlanetStageScene extends Phaser.Scene {
     }
     if (mode === 'escape') this.setupEscapeRoom(opts.done);
     if (mode === 'finale') this.setupFinaleRoom();
-    // 観測者（探索と、逃走パートの部屋。海王星のフィナーレにはいない）。頼みを聞くまでは、玉の台座を薄い膜が覆う
-    if (OBSERVERS[planetId] && (mode === 'explore' || (mode === 'escape' && this.room.shelf))) {
+    // 観測者（探索と、逃走パートの部屋。海王星のフィナーレにはいない。天王星の逃走パートにもいない）。頼みを聞くまでは、玉の台座を薄い膜が覆う
+    // （天王星は頼みごとの前に玉を取る流れなので、膜はない：stage.noMembrane）
+    const st = STAGES[planetId] ?? {};
+    if (OBSERVERS[planetId] && (mode === 'explore' || (mode === 'escape' && this.room.shelf && st.escapeObserver !== false))) {
       this.room.observer = new Observer(this, { id: planetId, mode, toWorld: features.toWorld, features, shelf: this.room.shelf });
     }
-    if (orb && mode === 'explore' && !isRequestDone(planetId)) this.room.membrane = this.makeMembrane(orb.x, orb.y);
+    if (orb && mode === 'explore' && !isRequestDone(planetId) && !st.noMembrane) this.room.membrane = this.makeMembrane(orb.x, orb.y);
     this.updateBounds();
   }
 
@@ -521,9 +524,10 @@ export class PlanetStageScene extends Phaser.Scene {
     const maxY = room.vertical ? mapY + (PAD + (lavaCfg.maxRow ?? 40)) * TILE : 10;
     const lava = this.add.graphics().setDepth(0.4);
     objs.push(lava);
-    // 部屋のいちばん下（巨大な部屋は、扉の高さの少し下。天王星は縦穴の底）から
-    const startY = room.vertical ? ccy + R - 2.5 * TILE : Math.min(maxY + 200, ccy + R - 2.5 * TILE);
-    room.lava = { g: lava, cx: ccx, cy: ccy, r: R - 1.5 * TILE, y: done ? maxY : startY, max: maxY, rise: lavaCfg.rise ?? LAVA_RISE, rising: false };
+    // 部屋のいちばん下（巨大な部屋は、扉の高さの少し下。天王星はクレバスの下の stage.escapeLava.startRow）から
+    const startY =
+      lavaCfg.startRow !== undefined ? mapY + (PAD + lavaCfg.startRow) * TILE : room.vertical ? ccy + R - 2.5 * TILE : Math.min(maxY + 200, ccy + R - 2.5 * TILE);
+    room.lava = { g: lava, cx: ccx, cy: ccy, r: R - 1.5 * TILE, y: done ? maxY : startY, start: startY, max: maxY, rise: lavaCfg.rise ?? LAVA_RISE, rising: false };
     room.escapeObjs = objs;
     if (done) this.collapse(true);
   }
@@ -938,7 +942,11 @@ export class PlanetStageScene extends Phaser.Scene {
     p.unlock();
     if (room.mode === 'escape' && !room.collapsed) {
       await this.wait(1200);
-      if (this.room === room) this.collapse();
+      // 天王星の雪山：先にクレバスのつららが倒れて橋になり、溶岩がせり上がりはじめる。ひびの岩の棚は、橋を渡ったあとで崩れる（SnowMountain）
+      if (this.room === room) {
+        if (room.features.snow) room.features.snow.dropIcicle();
+        else this.collapse();
+      }
     }
   }
 
@@ -1009,6 +1017,12 @@ export class PlanetStageScene extends Phaser.Scene {
     const push = () => {
       p.body.reset(tx, vertical ? ty + 8 : ty - 4); // 天王星：穴のすぐ下（てっぺんの穴の線より下に）
       p.body.setVelocity(0, vertical ? 0 : -200); // 天王星は上へ跳ばさない（てっぺんの穴に入ってエレベーターへ戻らないように）
+      // 天王星の雪山：溶岩とつららの橋も、最初の状態に戻る
+      const snow = this.room.features.snow;
+      if (snow) {
+        this.room.lava.y = this.room.lava.start;
+        snow.onLavaReset();
+      }
     };
     if (Run.hit(this, p, { push }) === 'ignored' && !this.__dying) push();
   }

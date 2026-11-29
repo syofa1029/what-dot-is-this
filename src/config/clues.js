@@ -46,8 +46,10 @@ export const CLUES = {
   saturnWheelTop: '台座の後ろの壁に、古い紙が貼られている。\n「どの輪にも、まんなかがある」',
 
   // 天王星（傾いた部屋）。「太陽」はわざと置いている手がかり（DESIGN.md「表示名」）。望遠鏡の持ち主の名前は書かない
-  uranusMemo: '望遠鏡のそばの貼り紙。\n「太陽を決して直接見るな」',
-  uranusTelescope: '古い大きな望遠鏡。真鍮の筒は、斜め上を向いたまま止まっている。\n筒の先の黒いガラスの覆いが、外れて落ちているようだ。',
+  uranusMemo: '望遠鏡のそばに、板が立ててある。\n「太陽を決して直接見るな」',
+  uranusTelescope: '古い大きな望遠鏡が、横倒しのまま置かれている。\n筒の先は、空の左の、低い所を向いている。',
+  uranusCrack: '見上げると、棚の口が、ひびの入った岩でふさがれている。',
+  uranusThinIce: '岸に、札が立っている。\n「歩けば割れる。滑れば渡れる」',
 
   // 海王星（深海の部屋）
   neptuneMemo: '岩に刻まれた文字。\n「見えないものは、計算で見つけた」',
@@ -88,7 +90,9 @@ export const CLUE_KIND = {
   saturnPlateMemo: 'mechanism', // 重みのあるあいだだけ、門はひらく（棚の板と門）
   saturnWheelTop: 'riddle', // どの輪にも、まんなかがある
   uranusMemo: 'riddle',
-  uranusTelescope: 'mechanism', // 黒いガラスの覆いが外れて落ちている（横たわる者の頼みごと）
+  uranusTelescope: 'riddle', // 横倒しの望遠鏡が、空の左の低い所（止まったままの光）を向いている
+  uranusCrack: 'mechanism', // 棚の口をふさぐ、ひびの入った岩（逃走パートで崩れる）
+  uranusThinIce: 'mechanism', // 歩けば割れる。滑れば渡れる（区間2の薄氷）
   neptuneMemo: 'riddle',
   neptuneEmblem: 'riddle',
   neptuneCrackMemo: 'mechanism', // 揺らせば、ひびは割れる（レバーとひびの岩）

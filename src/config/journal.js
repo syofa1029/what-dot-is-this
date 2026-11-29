@@ -17,7 +17,7 @@ const ENTRIES = {
   mars: [...obs('mars'), 'marsMemo', 'measure-mars'],
   jupiter: [...obs('jupiter'), 'jupiterGalileo', 'jupiterSpot', 'jupiterDoor', 'measure-jupiter'],
   saturn: [...obs('saturn'), 'obs-saturn-h', 'saturnHourglass', 'saturnDiagram', 'saturnWheelTop', 'saturnWheelMemo', 'saturnLeverMemo', 'saturnLatchMemo', 'saturnPlateMemo', 'measure-saturn'],
-  uranus: [...obs('uranus'), 'uranusTelescope', 'uranusMemo', 'measure-uranus'],
+  uranus: [...obs('uranus'), 'obs-uranus-h', 'uranusTelescope', 'uranusMemo', 'uranusCrack', 'uranusThinIce', 'measure-uranus'],
   neptune: [...obs('neptune'), 'neptuneCrackMemo', 'neptuneCrack', 'neptuneMemo', 'neptuneEmblem', 'measure-neptune'],
 };
 
