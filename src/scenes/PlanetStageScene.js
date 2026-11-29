@@ -416,13 +416,31 @@ export class PlanetStageScene extends Phaser.Scene {
       this.tweens.add({ targets: ring, scale: 4, alpha: 0, duration: 400, onComplete: () => ring.destroy() });
       await this.wait(180);
     }
-    // 紋章が光る。玉座の竜の目が開いて光る（ThroneHall）
-    room.features.hall?.wakeEyes();
+    // 紋章が光る
     const glow = this.add.circle(note.x, note.y, 30, 0xc8f4ff, 0.7).setDepth(12);
     this.tweens.add({ targets: glow, scale: 3.2, alpha: { from: 0.9, to: 0.35 }, duration: 1200, ease: 'Sine.easeOut' });
     Sound.play('kiin');
-    this.cameras.main.flash(500, 200, 240, 255);
-    await this.wait(1300);
+    // 竜が目を覚ます：カメラを引いて、奥の巨大な玉座の竜の頭と目が画面に入るようにする（追跡は止まっているので、カメラを動かしてよい）。
+    // そのあと目が開いて光る（ThroneHall.wakeEyes）
+    const hall = room.features.hall;
+    if (hall) {
+      const v = hall.wakeView(note.y);
+      const cam = this.cameras.main;
+      cam.stopFollow();
+      cam.pan(v.x, v.y, 1800, 'Sine.easeInOut');
+      cam.zoomTo(v.zoom, 1800, 'Sine.easeInOut');
+      await this.wait(1900);
+      Sound.play('deepHum', { dur: 2.5 });
+      hall.wakeEyes();
+      await this.wait(700);
+      Sound.play('eyesOpen');
+      cam.flash(500, 200, 240, 255);
+      cam.shake(600, 0.004);
+      await this.wait(1600);
+    } else {
+      this.cameras.main.flash(500, 200, 240, 255);
+      await this.wait(1300);
+    }
 
     // ここから（海が割れる〜決着）は、一度見たら Enter 長押しで飛ばせる
     const skip = GameState.data.seenFinale ? holdSkip(this, () => this.scene.start('Finale', { skipToEnd: true })) : null;

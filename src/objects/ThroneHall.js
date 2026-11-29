@@ -235,6 +235,7 @@ export class ThroneHall {
     g.fillStyle(0x0a1a34, 1).fillEllipse(-13, hy + 18, 10, 5).fillEllipse(13, hy + 18, 10, 5);
     const ex = this.tx;
     const ey = seatY + (hy + 18) * THRONE_SCALE;
+    this.eyeY = ey;
     // 光ったときだけ一気に目立つ：目と、目のまわりの明るくなった水と、祭壇まで降りる光
     this.eyeGlow = s.add.graphics({ x: ex, y: ey }).setAlpha(0);
     for (let k = 0; k < 7; k++) this.eyeGlow.fillStyle(0x8ad8ff, 0.06 + k * 0.02).fillCircle(0, 0, 420 - k * 55);
@@ -245,6 +246,19 @@ export class ThroneHall {
       this.eyes.fillStyle(0xe8fcff, 1).fillEllipse(side * 13 * THRONE_SCALE, 0, 10 * THRONE_SCALE, 5 * THRONE_SCALE);
     }
     this.far.add([this.eyeGlow, this.eyes]);
+  }
+
+  // 竜が目を覚ますときのカメラ（PlanetStageScene.startFinale）：奥の玉座の真ん中へ寄せ、竜の頭と目と、できれば下の紋章（fromY）も入る倍率。
+  // カメラの真ん中が玉座の真ん中（tx）のとき、奥の層はほかの層と同じ位置に見える（コンストラクタの far.x）
+  wakeView(fromY) {
+    const cam = this.scene.cameras.main;
+    const top = this.eyeY - 140; // 角の先まで
+    const bottom = fromY + 90;
+    // 引きすぎると部屋の外（円の外の暗黒）まで映るので、0.55 倍より引かない。そのときは頭と目を優先して、上を合わせる
+    const zoom = Math.max(0.55, Math.min(0.8, cam.height / (bottom - top)));
+    const viewH = cam.height / zoom;
+    const y = viewH >= bottom - top ? (top + bottom) / 2 : top + viewH / 2;
+    return { x: this.tx, y, zoom };
   }
 
   // 7つの星珠がはまった：竜の目が光る（フィナーレ）。目のまわりの水も明るくなる
