@@ -25,9 +25,10 @@ export const T = {
   RING: 13, // 土星の輪（横から見た細い帯）。上に立つと動く歩道のように運ばれる
   ICE: 14, // メタンの氷の床（天王星）：滑る。止まりたい所で止まれない
   THRONE: 15, // 海竜の玉座（海王星）：深い青黒の、つるりと光る黒い石。壊せない（ひびは入っていない）
-  LATTICE: 16, // 玉座の胸の紋章をふさぐ石の格子（海王星）。探索では壊せない。フィナーレでボスの叩きつけだけが砕く
+  LATTICE: 16, // 祭壇の紋章をふさぐ石の格子（海王星）。探索では壊せない。フィナーレでボスの叩きつけだけが砕く
+  RUIN: 17, // 沈んだ遺跡の石（海王星の参道と玉座の間の床・門・梁）。触れるものなので、明るく少し暖かい色
 };
-export const TILE_NAMES = { wood: T.WOOD, fabric: T.FABRIC, shelf: T.SHELF, tv: T.TV, stone: T.STONE, metal: T.METAL, cracked: T.CRACKED, mirror: T.MIRROR, redspot: T.REDSPOT, ring: T.RING, ice: T.ICE, throne: T.THRONE, lattice: T.LATTICE };
+export const TILE_NAMES = { wood: T.WOOD, fabric: T.FABRIC, shelf: T.SHELF, tv: T.TV, stone: T.STONE, metal: T.METAL, cracked: T.CRACKED, mirror: T.MIRROR, redspot: T.REDSPOT, ring: T.RING, ice: T.ICE, throne: T.THRONE, lattice: T.LATTICE, ruin: T.RUIN };
 
 export const PAD = 3; // 枠の外の暗黒の厚み（エレベーターまでの通路の長さにもなる）
 const FRAME_THICKNESS = 1.5;

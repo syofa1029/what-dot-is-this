@@ -343,7 +343,10 @@ function checkSwim(id, cm) {
     const by = by0 + (l.post ?? 1.6) * TILE - 5;
     return (x, y) => Math.abs(x - bx) < 22 && Math.abs(y - 13 - by) < 30; // CrackedWalls.update のボタンと同じ（体の真ん中）
   };
-  const orbIn = (dist) => dist.has(key(pedestal.col, pedestal.row - 1)) || dist.has(key(pedestal.col + 1, pedestal.row - 1));
+  // 玉に触れられるか（ゲームと同じ：体の真ん中（足元の14px上）から玉まで20px未満。玉は上下に4px揺れるので、そのぶん広めに）
+  const orbX = (pedestal.col + 1) * TILE;
+  const orbY = pedestal.row * TILE - 14;
+  const orbIn = (dist) => cells(dist).some(([c, r]) => Math.hypot(px(c) - orbX, feet(r) - 14 - orbY) < 24);
   const sec = (tiles) => Math.round((tiles * TILE) / 130);
 
   // ひびの岩のない部屋
@@ -427,6 +430,13 @@ function checkSwim(id, cm) {
     // 実際に開いているすき間の行（グリッド）と、格子の行の両方に入っていること
     const bad = rowsAt.filter((r) => !gapOpen.includes(r - PAD) || r < Math.min(...latRows) || r > Math.max(...latRows));
     if (bad.length) fails.push(`フィナーレ：紋章の前の高さ（row ${bad.map((r) => r - PAD).join(',')}）が、入り口のすき間か格子から外れている`);
+    // その高さでは、門から格子まで横一直線に水だけ（叩きつけが途中の岩で止まらない）
+    const latC = Math.min(...lat.map(([c]) => c));
+    const blocked = rowsAt.filter((r) => {
+      for (let c = c0 + 2; c < latC; c++) if (cm.data[r][c] >= 0) return true;
+      return false;
+    });
+    if (blocked.length) fails.push(`フィナーレ：門から格子までのあいだに岩がある（row ${blocked.map((r) => r - PAD).join(',')}）`);
   }
   // 攻撃でえぐる：壁1のまんなかの高さに、左から1発 → 通れない。その1つ下にもう1発 → 通れる
   let gougeText = '';

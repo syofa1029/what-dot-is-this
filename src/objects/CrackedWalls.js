@@ -379,18 +379,18 @@ function drawButton(g, pressed) {
   if (!pressed) g.lineStyle(1.5, 0xbff8f0, 0.8).strokeEllipse(0, -3, 22, 12);
 }
 
-// 石の格子（紋章の前の、太い石の棒）。紋章の上に重ねて描く
+// 石の格子（紋章の前の、太い石の棒）。紋章の上に重ねて描く。触れるものなので、明るい石の色
 function drawLatticeBars(scene, x, top, bottom) {
   const g = scene.add.graphics().setDepth(0.6);
   const w = 3.2 * TILE;
   for (let i = 0; i < 5; i++) {
     const bx = x + i * (w / 4) - 2;
-    g.fillStyle(0x4a5868).fillRect(bx, top + 4, 5, bottom - top - 8);
-    g.fillStyle(0x8a98a8).fillRect(bx, top + 4, 1.5, bottom - top - 8);
+    g.fillStyle(0x8a8270).fillRect(bx, top + 4, 5, bottom - top - 8);
+    g.fillStyle(0xe0d8c0).fillRect(bx, top + 4, 1.5, bottom - top - 8);
   }
   for (const y of [top + 4, (top + bottom) / 2 - 2, bottom - 10]) {
-    g.fillStyle(0x3a4858).fillRect(x - 3, y, w + 6, 6);
-    g.fillStyle(0x7a8898).fillRect(x - 3, y, w + 6, 1.5);
+    g.fillStyle(0x7a7262).fillRect(x - 3, y, w + 6, 6);
+    g.fillStyle(0xd0c8b0).fillRect(x - 3, y, w + 6, 1.5);
   }
   return g;
 }

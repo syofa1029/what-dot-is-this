@@ -73,6 +73,7 @@ export class ThroneHall {
     this.drawThrone();
     this.drawPillars(); // 中
     this.drawAltar(); // 遊ぶ面
+    if (hall.approach) this.drawApproach();
     this.drawGate();
     this.carpetG = this.add(scene.add.graphics().setDepth(0.4));
     this.bannerG = this.add(scene.add.graphics().setDepth(-1.6));
@@ -106,43 +107,41 @@ export class ThroneHall {
     const right = tx + 64 * TILE;
     const top = floorY - 140 * TILE; // マスク（円の内側）で切れるので、うんと上から
     const bottom = floorY + 20 * TILE;
-    g.fillStyle(0x0e2850, 1).fillRect(left, top, right - left, bottom - top); // 後ろの壁（背景の色）
-    g.fillStyle(0x163e70, 0.6).fillRect(tx - 34 * TILE, top, 68 * TILE, bottom - top);
-    // 光の柱（玉座の真後ろがいちばん明るい。白銀 → 淡い水色）
+    // 後ろの壁：大きな面だけ（階調は、壁・光・後光の3段まで）
+    g.fillStyle(0x0c2448, 1).fillRect(left, top, right - left, bottom - top);
+    // 座面の高さに、やわらかい横の帯（縦ばかりで目が迷わないように）
+    const [, seatY] = this.toWorld(0, this.hall.seatRow);
+    g.fillStyle(0x08193a, 0.8).fillRect(left, seatY - 10, right - left, 34);
+    // 光の柱：太く、少なく（玉座の真後ろの1本と、左右の2本）
     const cols = [
-      [0, 9, 0xe8f4ff, 0.55],
-      [0, 15, 0xc8e8ff, 0.3],
-      [-17, 4, 0xa8d8f8, 0.26],
-      [17, 4, 0xa8d8f8, 0.26],
-      [-30, 3.5, 0x88c0f0, 0.2],
-      [30, 3.5, 0x88c0f0, 0.2],
-      [-44, 3, 0x6aa8e0, 0.16],
-      [44, 3, 0x6aa8e0, 0.16],
+      [0, 22, 0xd8eeff, 0.42],
+      [-30, 9, 0x9cccf0, 0.2],
+      [30, 9, 0x9cccf0, 0.2],
     ];
     this.lightCols = cols.map(([dx, w, color, a]) => {
       const cg = s.add.graphics({ x: tx + dx * TILE, y: 0 });
       far.add(cg);
       const hw = (w * TILE) / 2;
       for (let k = 0; k < 4; k++) {
-        const ww = hw * (1 - k * 0.22);
-        cg.fillStyle(color, a * (0.4 + k * 0.2));
+        const ww = hw * (1 - k * 0.2);
+        cg.fillStyle(color, a * (0.35 + k * 0.18));
         cg.fillPoints([
-          { x: -ww * 0.7, y: top },
-          { x: ww * 0.7, y: top },
-          { x: ww * 1.25, y: floorY },
-          { x: -ww * 1.25, y: floorY },
+          { x: -ww * 0.6, y: top },
+          { x: ww * 0.6, y: top },
+          { x: ww * 1.2, y: floorY },
+          { x: -ww * 1.2, y: floorY },
         ], true);
       }
       return { g: cg, a, ph: Math.random() * 6 };
     });
     // 玉座の後ろの光の輪（後光）
-    const halo = s.add.graphics({ x: tx, y: floorY - 34 * TILE });
+    const halo = s.add.graphics({ x: tx, y: seatY - 30 * TILE });
     far.add(halo);
-    for (let k = 0; k < 6; k++) halo.fillStyle(0xdff2ff, 0.07 + k * 0.03).fillCircle(0, 0, 380 - k * 56);
+    for (let k = 0; k < 6; k++) halo.fillStyle(0xdff2ff, 0.06 + k * 0.025).fillCircle(0, 0, 400 - k * 60);
     this.halo = halo;
     // 水中の塵（光の中でだけきらめく）
-    this.dust = Array.from({ length: 90 }, () => ({
-      x: tx + (Math.random() - 0.5) * 70 * TILE,
+    this.dust = Array.from({ length: 70 }, () => ({
+      x: tx + (Math.random() - 0.5) * 50 * TILE,
       y: floorY - Math.random() * 70 * TILE,
       r: 0.8 + Math.random() * 1.4,
       ph: Math.random() * 6,
@@ -272,22 +271,31 @@ export class ThroneHall {
     const s = this.scene;
     const g = this.add(s.add.graphics().setDepth(-2));
     this.pillars = [];
-    [9, 14, 19, 24].forEach((d, i) => {
-      const w = (1.3 + i * 0.45) * TILE; // 外（手前）ほど太い
-      const shade = [0x0a1428, 0x0c1830, 0x101e3a, 0x142444][i]; // 外ほど明るい
+    const throneHalf = 18 * TILE; // 奥の玉座（肘掛けの爪まで）が見える半分の幅。ここに重なる柱は省く
+    [19, 25, 31].forEach((d, i) => {
+      const w = (1.6 + i * 0.4) * TILE; // 外（手前）ほど太い
+      const shade = [0x081430, 0x0a1834, 0x0c1c3a][i]; // 触れないもの：暗く、背景に近い
       for (const side of [-1, 1]) {
         const x = this.xc + side * d * TILE;
+        if (Math.abs(x - this.tx) - w / 2 < throneHalf) continue;
+        if (x < this.x0 || x > this.x1) continue;
         const bottom = this.floorAt(x);
         const top = this.topAt(x) - 4;
+        g.fillStyle(shade, 0.45).fillRect(x - w / 2 - 4, top, w + 8, bottom - top); // ふちをぼかす
         g.fillStyle(shade, 1).fillRect(x - w / 2, top, w, bottom - top);
-        g.fillStyle(0x5a8ac0, 0.3 - i * 0.04).fillRect(side < 0 ? x + w / 2 - 2 : x - w / 2, top, 2, bottom - top); // 逆光のふち（玉座の側）
-        g.fillStyle(0x000000, 0.35);
-        for (let k = 1; k < 3; k++) g.fillRect(x - w / 2 + (w * k) / 3 - 1, top, 2, bottom - top); // 縦の溝
-        g.fillStyle(shade, 1).fillRect(x - w / 2 - 5, bottom - 10, w + 10, 10);
-        g.fillStyle(shade, 1).fillRect(x - w / 2 - 4, bottom - 18, w + 8, 4);
+        g.fillStyle(shade, 1).fillRect(x - w / 2 - 6, bottom - 12, w + 12, 12); // 礎石
         this.pillars.push({ x, w, bottom, side, i });
       }
     });
+    // 回廊の手すり（横の線）：柱の高い所を、左右に走る。玉座のシルエットの上には描かない
+    const [, railY] = this.toWorld(0, this.hall.seatRow - 12);
+    for (const [a, b] of [[this.x0, this.tx - throneHalf], [this.tx + throneHalf, this.x1]]) {
+      if (b <= a) continue;
+      g.fillStyle(0x0a1834, 1).fillRect(a, railY, b - a, 10);
+      g.fillStyle(0x0a1834, 0.5).fillRect(a, railY + 10, b - a, 4);
+      for (let x = a + 12; x < b - 6; x += 24) g.fillStyle(0x0a1834, 1).fillRect(x, railY + 10, 5, 26); // 手すりの子柱
+      g.fillStyle(0x0a1834, 1).fillRect(a, railY + 36, b - a, 6);
+    }
   }
 
   // ---------- 遊ぶ面：祭壇（玉座の足元の石の構え。当たり判定は玉座のタイルのまま） ----------
@@ -297,30 +305,91 @@ export class ThroneHall {
     const a = this.hall.altar;
     const [ax0, topY] = this.toWorld(a.col0, a.top);
     const [ax1] = this.toWorld(a.col1 + 1, a.top);
-    const [sx0, shY] = this.toWorld(a.shoulderCol, a.shoulder);
     const g = this.add(s.add.graphics().setDepth(0.3));
-    // 肩（低い段）と、てっぺんの、座面と同じ形の板と竜の爪
-    const slab = (x0, x1, y) => {
-      g.fillStyle(0x3a5478, 1).fillRect(x0 - 6, y - 2, x1 - x0 + 12, 8);
-      g.fillStyle(0x6a8ab0, 1).fillRect(x0 - 6, y - 2, x1 - x0 + 12, 2);
-      for (const [x, side] of [[x0 - 6, -1], [x1 + 6, 1]]) {
-        for (let k = 0; k < 3; k++) g.fillStyle(0x3a5478, 1).fillTriangle(x, y - 1 + k * 3, x + side * 9, y + 2 + k * 3, x, y + 4 + k * 3);
-      }
-    };
-    slab(ax0, ax1, topY);
-    slab(sx0, ax0, shY);
-    // 柱形（前の面の両わき）と、帯の彫り
-    g.fillStyle(0x16243c, 1).fillRect(ax1 - 10, topY + 6, 6, this.floorY - topY - 6);
-    g.fillStyle(0x16243c, 1).fillRect(sx0 + 2, shY + 6, 6, this.floorY - shY - 6);
-    for (let y = shY + 40; y < this.floorY - 20; y += 44) g.fillStyle(0x0c1626, 1).fillRect(sx0 + 10, y, ax1 - sx0 - 22, 3);
+    // 上面の板（座面と同じ形）と、両端の竜の爪
+    g.fillStyle(0xd8ccb0, 1).fillRect(ax0 - 6, topY - 3, ax1 - ax0 + 12, 6);
+    g.fillStyle(0x6a6050, 1).fillRect(ax0 - 6, topY + 3, ax1 - ax0 + 12, 2);
+    for (const [x, side] of [[ax0 - 6, -1], [ax1 + 6, 1]]) {
+      for (let k = 0; k < 3; k++) g.fillStyle(0xb0a488, 1).fillTriangle(x, topY - 2 + k * 3, x + side * 10, topY + 1 + k * 3, x, topY + 3 + k * 3);
+    }
+    // 正面の帯の彫り（横の線）
+    for (let y = topY + 40; y < this.floorY - 16; y += 48) g.fillStyle(0x5a5446, 1).fillRect(ax0 + 4 * TILE, y, ax1 - ax0 - 4.5 * TILE, 3);
     // 紋章のくぼみ（格子の奥。暗い）
     const [nx, ny] = this.toWorld(a.nicheCol0, a.nicheTop);
     const [nx1, ny1] = this.toWorld(a.nicheCol1, a.nicheBottom);
     g.fillStyle(0x03070e, 1).fillRect(nx, ny, nx1 - nx, ny1 - ny);
-    g.fillStyle(0x3a5478, 1).fillRect(nx - 3, ny - 4, nx1 - nx + 6, 4);
+    g.fillStyle(0xd8ccb0, 1).fillRect(nx1, ny, 3, ny1 - ny); // くぼみのふち（くっきり）
+    // 玉座の背の、崩れた梁（レバー3）：両端が折れて、鎖が垂れている
+    const b = this.hall.beam;
+    if (b) {
+      const [bx0, by] = this.toWorld(b.col0, b.row);
+      const [bx1] = this.toWorld(b.col1 + 1, b.row);
+      g.fillStyle(0x6e6a60, 1).fillTriangle(bx0, by, bx0 - 10, by + 6, bx0, by + 16);
+      g.fillTriangle(bx1, by, bx1 + 12, by + 10, bx1, by + 16);
+      g.fillStyle(0xb0a890, 1).fillRect(bx0, by, bx1 - bx0, 2);
+      for (const x of [bx0 + 10, bx1 - 14]) for (let k = 0; k < 6; k++) g.fillStyle(0x4a4a50, 1).fillRect(x, by + 18 + k * 7, 3, 5);
+    }
   }
 
-  // ---------- 遊ぶ面：崩れた大アーチの入り口（当たり判定は入り口の岩のまま） ----------
+  // ---------- 沈んだ参道：門までの長い廊下 ----------
+  // 両側（奥の列と手前の列）に、崩れた柱と頭の落ちた石像が並び、門に近いほど背が高い。床にちぎれた絨毯の切れ端。奥ほど水が明るい
+  drawApproach() {
+    const s = this.scene;
+    const ap = this.hall.approach;
+    const [x0, floorY] = this.toWorld(ap.col0, ap.floor);
+    const [x1] = this.toWorld(ap.col1 + 1, ap.floor);
+    const back = this.add(s.add.graphics().setDepth(-2.2));
+    const mid = this.add(s.add.graphics().setDepth(-1.9));
+    const n = 8;
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1);
+      const x = x0 + 2 * TILE + u * (x1 - x0 - 4 * TILE);
+      const h = (4 + u * 9) * TILE; // 門に近いほど背が高い
+      for (const [g, dx, shade, k] of [[back, 1.2 * TILE, 0x081430, 0.8], [mid, -0.6 * TILE, 0x0c1c3a, 1]]) {
+        const xx = x + dx;
+        const hh = h * k;
+        if (i % 2 === 0) {
+          // 崩れた柱（上がぎざぎざに折れている）
+          const w = 1.6 * TILE * k;
+          g.fillStyle(shade, 1).fillRect(xx - w / 2, floorY - hh, w, hh);
+          g.fillTriangle(xx - w / 2, floorY - hh, xx + w / 2, floorY - hh, xx + w * 0.2, floorY - hh - 14);
+          g.fillRect(xx - w / 2 - 5, floorY - 10, w + 10, 10);
+        } else {
+          // 頭の落ちた石像（台座の上の、肩から下。折れた首）
+          const w = 2.2 * TILE * k;
+          g.fillStyle(shade, 1).fillRect(xx - w / 2 - 4, floorY - 0.3 * hh, w + 8, 0.3 * hh); // 台座
+          g.fillPoints([
+            { x: xx - w * 0.5, y: floorY - 0.3 * hh },
+            { x: xx - w * 0.6, y: floorY - 0.85 * hh },
+            { x: xx - w * 0.2, y: floorY - hh },
+            { x: xx + w * 0.2, y: floorY - hh },
+            { x: xx + w * 0.6, y: floorY - 0.85 * hh },
+            { x: xx + w * 0.5, y: floorY - 0.3 * hh },
+          ], true);
+          g.fillRect(xx - 6, floorY - hh - 8, 12, 10); // 折れた首
+        }
+      }
+    }
+    // 落ちた石像の頭（床に転がっている）
+    mid.fillStyle(0x0c1c3a, 1).fillEllipse(x0 + 0.45 * (x1 - x0), floorY - 9, 26, 18).fillEllipse(x0 + 0.8 * (x1 - x0), floorY - 10, 30, 20);
+    // ちぎれた絨毯の切れ端（玉座の間の布と同じ色）。点々と門まで続く
+    const scraps = this.add(s.add.graphics().setDepth(0.4));
+    for (let i = 0; i < 9; i++) {
+      const x = x0 + (i + 0.5) * ((x1 - x0) / 9) + ((i * 37) % 13) - 6;
+      const w = 14 + ((i * 53) % 20);
+      scraps.fillStyle(0x4a0e18, 0.95).fillTriangle(x, floorY - 2, x + w, floorY - 3, x + w * 0.6, floorY + 2);
+      scraps.fillRect(x, floorY - 3, w * 0.7, 3);
+    }
+    // 奥（門）に近いほど、水が少し明るい（玉座の間の光が漏れている）
+    const glow = this.add(s.add.graphics().setDepth(10.51));
+    const top = this.topAt((x0 + x1) / 2);
+    for (let i = 0; i < 12; i++) {
+      const u = i / 11;
+      glow.fillStyle(0x9ad0ff, 0.012 + u * 0.05).fillRect(x0 + u * (x1 - x0) * 0.92, top, (x1 - x0) * 0.08 + 2, floorY - top);
+    }
+  }
+
+  // ---------- 遊ぶ面：崩れた大アーチの入り口（当たり判定は門の岩のまま）。触れるものなので、明るい石の色 ----------
   drawGate() {
     const s = this.scene;
     const e = this.hall.entrance;
@@ -333,11 +402,11 @@ export class ThroneHall {
     // 門の柱（岩の上に重ねる大きな切り石）
     for (let y = top; y < this.floorAt(gx + gw + 4) + 60; y += 22) {
       if (y + 22 > gTop - 6 && y < gBot + 6) continue;
-      g.fillStyle(0x0c1626, 1).fillRect(gx - 6, y, gw + 12, 20);
-      g.fillStyle(0x24405c, 1).fillRect(gx - 6, y, gw + 12, 2);
+      g.fillStyle(0x5e5a52, 1).fillRect(gx - 6, y, gw + 12, 20);
+      g.fillStyle(0xb0a890, 1).fillRect(gx - 6, y, gw + 12, 2);
     }
     // 崩れたアーチの残り（門の上から、右へ折れた弧）
-    g.fillStyle(0x0c1626, 1);
+    g.fillStyle(0x5e5a52, 1);
     const ay = gTop - 70;
     for (let k = 0; k < 7; k++) {
       const a = Math.PI + 0.25 + k * 0.16;
@@ -348,27 +417,27 @@ export class ThroneHall {
       const pts = [{ x: gx - 10, y }];
       for (let i = 0; i <= 6; i++) pts.push({ x: gx - 10 + i * ((gw + 20) / 6), y: y + dir * (3 + ((i * 37) % 7)) });
       pts.push({ x: gx + gw + 10, y });
-      g.fillStyle(0x0c1626, 1).fillPoints(pts, true);
+      g.fillStyle(0x5e5a52, 1).fillPoints(pts, true);
     };
     jag(gTop, 1);
     jag(gBot, -1);
     for (let k = 0; k < 6; k++) {
-      g.fillStyle(0x16263a, 1).fillRect(gx - 22 + k * 9, gBot + 2 + (k % 3) * 4, 10, 8);
-      g.fillStyle(0x16263a, 1).fillRect(gx + gw - 8 + k * 7, gTop - 14 - (k % 2) * 6, 9, 9);
+      g.fillStyle(0x4e4a42, 1).fillRect(gx - 22 + k * 9, gBot + 2 + (k % 3) * 4, 10, 8);
+      g.fillStyle(0x4e4a42, 1).fillRect(gx + gw - 8 + k * 7, gTop - 14 - (k % 2) * 6, 9, 9);
     }
     // 門の上の、折れた竜の彫刻（頭と角のかけら）
     const dy = gTop - 130;
-    g.fillStyle(0x0a1422, 1).fillEllipse(gx + gw / 2, dy, 46, 30);
+    g.fillStyle(0x4a463e, 1).fillEllipse(gx + gw / 2, dy, 46, 30);
     g.fillTriangle(gx + gw / 2 - 8, dy - 8, gx + gw / 2 + 2, dy - 40, gx + gw / 2 + 8, dy - 6);
     g.fillTriangle(gx + gw / 2 + 12, dy + 4, gx + gw / 2 + 40, dy + 18, gx + gw / 2 + 14, dy + 14);
-    g.fillStyle(0x2a4a6a, 1).fillRect(gx + gw / 2 - 20, dy + 10, 30, 2);
+    g.fillStyle(0x8a8474, 1).fillRect(gx + gw / 2 - 20, dy + 10, 30, 2);
   }
 
   // ---------- 手前：部屋の左右の端にだけ、柱の断面（視差）。後ろに誰かいると薄くなる ----------
   drawFront() {
     const s = this.scene;
     const w = 37; // 前の 56px の 2/3
-    this.front = [this.x0 + 4 * TILE, this.x1 - 2 * TILE].map((x) => {
+    this.front = [this.x0 + 0.5 * TILE, this.x1 - 3 * TILE].map((x) => {
       const g = this.add(s.add.graphics().setDepth(10.9));
       const top = this.topAt(x) - 200;
       const bottom = this.floorY + 400;

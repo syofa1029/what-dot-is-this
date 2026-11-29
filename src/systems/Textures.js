@@ -90,7 +90,7 @@ export function redrawNoise(tex) {
 }
 
 // 惑星ごとのタイルセット。margin 1 / spacing 2 で、にじみ防止に1px外側まで塗る。
-export const TILESET = { size: 16, margin: 1, spacing: 2, count: 17 };
+export const TILESET = { size: 16, margin: 1, spacing: 2, count: 18 };
 
 export function ensureTileset(scene, planet) {
   const key = 'tiles-' + planet.id;
@@ -199,12 +199,21 @@ export function ensureTileset(scene, planet) {
     p(0x5ab0aa, 0, 13, 16, 3);
   });
   // 海竜の玉座の足元の祭壇（海王星）
-  // 祭壇の石（遊ぶ面。巨大な玉座は ThroneHall.js がいちばん奥の層に描く）：切り石。ひびは入れない
-  draw(T.THRONE, 0x22344e, (x, y, p) => {
-    p(0x34486a, 0, 0, 16, 2);
-    p(0x2a3e5e, 0, 0, 2, 16);
-    p(0x162238, 0, 14, 16, 2);
-    p(0x1a2a44, 14, 0, 2, 16);
+  // 祭壇の石（遊ぶ面。巨大な玉座は ThroneHall.js がいちばん奥の層に描く）：触れるものなので、奥の玉座よりはっきり明るく、少し暖かい切り石。ひびは入れない
+  draw(T.THRONE, 0x8a8478, (x, y, p) => {
+    p(0xc8c0ac, 0, 0, 16, 2);
+    p(0xa8a090, 0, 0, 2, 16);
+    p(0x5a564c, 0, 14, 16, 2);
+    p(0x6a665a, 14, 0, 2, 16);
+    p(0x9a9484, 4, 6, 8, 3); // 彫りの帯
+  });
+  // 沈んだ遺跡の石（海王星の参道と玉座の間の床・門・梁）：触れるもの。明るく少し暖かい、輪郭のくっきりした石
+  draw(T.RUIN, 0x6e6a60, (x, y, p) => {
+    p(0xb0a890, 0, 0, 16, 2);
+    p(0x8a8474, 0, 0, 2, 16);
+    p(0x44403a, 0, 14, 16, 2);
+    p(0x4e4a42, 14, 0, 2, 16);
+    p(0x7c7668, 3, 6, 5, 1);
   });
   // 石の格子（玉座の胸の紋章の前）：太い石の縦の棒と、横の帯
   draw(T.LATTICE, 0x08101c, (x, y, p) => {
