@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { Sound } from '../systems/Sound.js';
-import { FONT, PLANET_ORDER } from '../config/planets.js';
+import { PLANET_ORDER } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 import { drawOrb } from '../systems/Orbs.js';
 import { Music } from '../systems/Music.js';
@@ -288,7 +288,7 @@ export class BossMovie {
   //   3. 部屋の明かりが落ちる。赤い壁が脈を打つ（1.5秒）
   //   4. 黒い点が8つに割れて、惑星の軌道のように回る（2秒。ここから低い音を1つずつ重ねる）
   //   5. 8つが1つに集まって、膨らんで、形になる（2秒）
-  //   6. 目が開く。カメラが寄る。名前が出る（2秒。ここで一気に鳴らす）
+  //   6. 目が開く。カメラが寄る（2秒。ここで一気に鳴らす）。ムービー中は文字を一切出さない（名前も出さない）
   //   → 画面が割れて、炎の空間でボス戦
   // 2回目以降（seenIntroB）は自動で短く、3カットだけ（1 → 5 → 6）。いつでも Enter 長押しで飛ばせる
   async partB({ orb, player, freeze, hideWorld }) {
@@ -439,7 +439,7 @@ export class BossMovie {
     });
     drawBossShape(shape, CX, CY, 160, 1, scene.time.now);
 
-    // 6. 目が開く。カメラが寄る。名前が出る。ここで一気に鳴らす
+    // 6. 目が開く。カメラが寄る。ここで一気に鳴らす（文字は出さない）
     if (!this.skipping) {
       Sound.play('squelch');
       Sound.play('eyesOpen');
@@ -449,15 +449,6 @@ export class BossMovie {
     }
     cam.shake(this.skipping ? 1 : 700, 0.01);
     red.setAlpha(1);
-    const name = this.keep(
-      scene.add
-        .text(CX, 430, '黒点に棲むもの', { fontFamily: FONT, fontSize: '34px', color: '#f0e0d8', stroke: '#3a0808', strokeThickness: 6 })
-        .setOrigin(0.5)
-        .setScrollFactor(0)
-        .setDepth(D + 6)
-        .setAlpha(0),
-    );
-    this.tween({ targets: name, alpha: 1, y: 420, duration: 700, delay: 500, ease: 'Sine.easeOut' });
     this.tween({ targets: cam, zoom: 1.25, duration: short ? 1500 : 2000, ease: 'Sine.easeInOut' });
     await this.counter({
       from: 0,
@@ -480,7 +471,7 @@ export class BossMovie {
     Sound.play('shatter');
     const snap = await snapshot(scene.game);
     cam.setZoom(1);
-    for (const o of [white, black, red, dotG, shape, name, cracks, minisG]) o?.setVisible(false);
+    for (const o of [white, black, red, dotG, shape, cracks, minisG]) o?.setVisible(false);
     hideWorld();
     const back = this.keep(makeFireSpace(scene)); // 破片の奥の、赤い炎の色がよみがえった巨大な空間
     const shards = makeShards(scene, snap, CX, CY);
