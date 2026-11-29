@@ -14,6 +14,7 @@ import { holdSkip } from '../systems/Cutscene.js';
 import { WHISPERS, unrestLevel } from '../config/story.js';
 import { openJournal } from './JournalScene.js';
 import { rememberClue } from '../objects/Observer.js';
+import { autoSocket, riddleReady } from '../systems/Progress.js';
 
 // 闇の部屋の明かり：中心が透明で、ふちへ向かって黒が残る（RenderTexture の erase に使う）
 function ensureLightTextures(scene) {
@@ -509,7 +510,7 @@ export class SunHubScene extends Phaser.Scene {
     if (carried.length === 0) {
       // 調べる・答える（8個そろってから）・遮光フィルター越しに見る（持っていたら）
       const options = [{ label: '調べる', run: () => this.say(this.steleDescription()) }];
-      if (SteleRiddle.allPlaced()) options.push({ label: '答える', run: () => this.answerRiddle() });
+      if (riddleReady(GameState.data)) options.push({ label: '答える', run: () => this.answerRiddle() });
       if (GameState.data.items.includes('solarFilter')) options.push({ label: '遮光フィルター越しに見る', run: () => this.riddle.filterView((m) => this.say(m)) });
       if (options.length === 1) {
         await options[0].run();
@@ -753,6 +754,13 @@ export class SunHubScene extends Phaser.Scene {
     const atEdge = GameState.data.items.includes('tape') && (p.x < EDGE + 50 || p.x > WORLD_W - EDGE - 50);
     const canAct = !this.busy && p.onGround && (atElevator || atStele || atEdge);
     this.hint.setVisible(canAct).setPosition(p.x, p.y - 40);
+
+    // 玉が8個そろったら、石碑に近づくだけで持っている玉が穴に吸い込まれ、「これ何点？」へ進む
+    // （↑を押し忘れても、枠を何回回したあとでも、必ずボス戦への入り口が開く）
+    if (!this.busy && p.onGround && atStele && autoSocket(GameState.data)) {
+      this.readStele();
+      return;
+    }
 
     if (!this.busy && p.interactPressed() && p.onGround) {
       if (atElevator) this.useElevator();

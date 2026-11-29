@@ -8,10 +8,11 @@
 // ジャンプ・歩行・重力はゲームと同じ値。空中で向きを変える操作もいくつか試す。
 // 自動で1マス登る処理（Player.tryStepUp）は使わないので、実際のゲームより少し厳しめの判定になる。
 import { buildCircleMap, escapeClimb, PAD } from '../src/systems/CircleMap.js';
-import { PLANETS, BASE_GRAVITY, WALK_SPEED, JUMP_VELOCITY, TILE } from '../src/config/planets.js';
+import { PLANETS, BASE_GRAVITY, WALK_SPEED, JUMP_VELOCITY, TILE, PLANET_ORDER, RING, roomAt } from '../src/config/planets.js';
 import { STAGES } from '../src/stages/index.js';
 import { OBSERVERS } from '../src/config/story.js';
 import { CLUES, CLUE_KIND } from '../src/config/clues.js';
+import { autoSocket, riddleReady } from '../src/systems/Progress.js';
 
 const BODY_W = 12;
 const BODY_H = 26;
@@ -360,6 +361,35 @@ if (noKind.length || noClue.length) {
 } else {
   const n = (k) => Object.values(CLUE_KIND).filter((v) => v === k).length;
   console.log(`OK  メモの種類：謎のヒント ${n('riddle')}・仕掛けのヒント ${n('mechanism')}（すべて決まっている）`);
+}
+// ボス戦への入り口（DESIGN.md「石碑」）：玉が8個そろったら、枠を何回回しても・どの部屋から戻っても・どの順で入っても、
+// 赤い部屋の石碑で「これ何点？」に答えられる（正解でボス戦）。7個以下では答えられない。逃走パートでは出ない
+{
+  const bad = [];
+  const placeAll = (orbs) => Object.fromEntries(Object.entries(orbs).map(([k, v]) => [k, v === 'carried' ? 'placed' : v]));
+  for (let rev = 0; rev <= 16; rev++) {
+    for (let start = 0; start < 8; start++) {
+      for (const how of ['carried', 'placed', 'mixed']) {
+        // 出発（「最初の部屋に入る」か「途中の部屋に戻る」）→ rev 回「回す」→ 赤い部屋へ戻る
+        let st = { phase: 'explore', ringOffset: start, revolutions: 0, lastRoom: roomAt(start) };
+        st.orbs = Object.fromEntries(PLANET_ORDER.map((id, i) => [id, how === 'mixed' ? (i % 2 ? 'carried' : 'placed') : how]));
+        for (let k = 0; k < rev; k++) st = { ...st, ringOffset: (st.ringOffset + 1) % 8, revolutions: st.revolutions + 1, lastRoom: roomAt((st.ringOffset + 1) % 8) };
+        const hasCarried = how !== 'placed';
+        if (hasCarried && !autoSocket(st)) bad.push(`回転${rev}・出発${RING[(start + 7) % 8]}・${how}：石碑に近づいても玉がはまらない`);
+        const after = hasCarried ? { ...st, orbs: placeAll(st.orbs) } : st;
+        if (!riddleReady(after)) bad.push(`回転${rev}・出発${RING[(start + 7) % 8]}・${how}：「これ何点？」に答えられない`);
+        if (riddleReady({ ...after, phase: 'escape' })) bad.push(`回転${rev}：逃走パートで答えられてしまう`);
+      }
+    }
+  }
+  const seven = Object.fromEntries(PLANET_ORDER.slice(0, 7).map((id) => [id, 'placed']));
+  if (riddleReady({ phase: 'explore', orbs: seven }) || autoSocket({ phase: 'explore', orbs: { ...seven, neptune: undefined } })) bad.push('7個で答えられてしまう');
+  if (bad.length) {
+    failed = true;
+    console.log(`NG  ボス戦への入り口：${bad.slice(0, 5).join(' / ')}${bad.length > 5 ? ` ほか${bad.length - 5}件` : ''}`);
+  } else {
+    console.log('OK  ボス戦への入り口：玉が8個そろえば、回転数（0〜16回）・出発した部屋・持ち方に関係なく、石碑で答えられる');
+  }
 }
 if (failed) {
   console.error('\nマップの確認に失敗しました。');

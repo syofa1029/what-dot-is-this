@@ -1,3 +1,4 @@
+import { allOrbsPlaced } from '../systems/Progress.js';
 import { FONT, PLANET_ORDER } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 import { judgeAnswer } from '../systems/Answer.js';
@@ -58,8 +59,9 @@ export class SteleRiddle {
     this.refresh();
   }
 
+  // 8個とも穴にはまっているか（判定は systems/Progress.js にまとめてある）
   static allPlaced() {
-    return PLANET_ORDER.every((id) => GameState.data.orbs[id] === 'placed');
+    return allOrbsPlaced(GameState.data.orbs);
   }
 
   // 保存されている状態に合わせて見た目をそろえる（正解する前は、8個そろっていても玉は穴にはまったまま）
