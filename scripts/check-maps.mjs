@@ -250,6 +250,12 @@ function checkStates(id, planet, cm, states) {
     if (st.goal && !r.goalReached) out.push(`${st.label}：次へ進む所に行けない`);
     if (st.orb && !r.orbReached) out.push(`${st.label}：玉に届かない`);
     if (st.noOrb && r.orbReached) out.push(`${st.label}：まだ玉に届いてはいけないのに、届く`);
+    // unreachable：その状態では、立てるはずのない所（天王星：横たわる者の側から、崖の上の玉の側へ）。足の位置で調べる
+    for (const ur of st.unreachable ?? []) {
+      const inside = ([x, y]) => x >= 0 && x / TILE - PAD >= ur.col0 && x / TILE - PAD < ur.col1 + 1 && y / TILE - PAD >= ur.row0 && y / TILE - PAD <= ur.row1;
+      const got = r.nodeList.filter(inside);
+      if (got.length) out.push(`${st.label}：「${ur.label}」に行けてしまう（${got.length} か所。例 col ${(got[0][0] / TILE - PAD).toFixed(1)}, row ${(got[0][1] / TILE - PAD).toFixed(2)}）`);
+    }
     if (!st.goal && !r.startCanReturn) out.push(`${st.label}：扉へ戻れない`);
     // needs：これを1つ外すと、玉に届かなくなる（expect: 'door' なら戻れない場所ができる、'goal' なら次へ進めなくなる）こと。
     // 外しても成り立つなら、飾りになっている
@@ -261,6 +267,7 @@ function checkStates(id, planet, cm, states) {
     return out;
   });
   const needText = states.flatMap((st) => (st.needs ?? []).map((nd) => nd.label));
+  const urText = states.flatMap((st) => (st.unreachable ?? []).map((ur) => `${st.label}に${ur.label}`));
   return {
     id,
     nodes: results.reduce((a, r) => a + r.nodes, 0),
@@ -273,7 +280,8 @@ function checkStates(id, planet, cm, states) {
       (fails.length ? `  NG: ${fails.join(' / ')}` : '') +
       '  ' +
       states.map((st, i) => `${st.label} ${results[i].nodes}${results[i].trapped.length ? `（戻れない ${results[i].trapped.length}）` : ''}`).join('・') +
-      (needText.length ? `  1つ外すと行けなくなる（確かめた）：${needText.join('・')}` : ''),
+      (needText.length ? `  1つ外すと行けなくなる（確かめた）：${needText.join('・')}` : '') +
+      (urText.length ? `  入れない（確かめた）：${urText.join('・')}` : ''),
   };
 }
 
@@ -290,7 +298,7 @@ function spotsOf(id) {
   // 天王星のロープ（SnowMountain.actionNear と同じ範囲）
   (st.snow?.ropes ?? []).forEach((rp, i) => {
     const [px, py] = at(rp.col, rp.row);
-    out.push({ label: `ロープ${i + 1}`, test: (x, y) => Math.abs(x - px) < 20 && Math.abs(y - py) < 8 });
+    out.push({ label: `ロープ${i + 1}`, test: (x, y) => Math.abs(x - px - 6) < 24 && Math.abs(y - py) < 8 });
   });
   (st.pages ?? []).forEach((p, i) => touch(`ページ${i + 1}`, p.col, p.row));
   for (const n of st.notes ?? []) {
@@ -533,14 +541,14 @@ function escapeLavaRow(cm, stage) {
   if (cm.topDoor) return PAD + (stage.escapeLava?.maxRow ?? 40);
   return cm.floorRow + 10 / TILE;
 }
-// 逃走パートで、部屋に入ったときに変わっている所（天王星：雪庇はもうない・クレバスの上のつららが倒れて橋になっている）
+// 逃走パートで、部屋に入ったときに変わっている所（天王星：雪庇はもうない・つららが倒れて、崖へ登る坂になっている）
 function escapeExtras(stage) {
   const sn = stage.snow;
   if (!sn) return { clear: [], fill: [] };
   const clear = [];
   const fill = [];
   if (sn.cornice) for (let c = sn.cornice.col0; c <= sn.cornice.col1; c++) clear.push([PAD + c, PAD + sn.cornice.row]);
-  if (sn.bridge) for (let c = sn.bridge.col0; c <= sn.bridge.col1; c++) fill.push([PAD + c, PAD + sn.bridge.row]);
+  for (const [c, r] of sn.slope ?? []) fill.push([PAD + c, PAD + r]);
   return { clear, fill };
 }
 

@@ -10,19 +10,23 @@
 // 座標は「円の左上 = (0,0)」のタイル座標。直径255、中心(127.5,127.5)。てっぺんの穴は列125〜128。
 //
 //            ┌穴┐                                         （空の左の低い所に、止まったままの小さな光。縦に立った輪）
-//  ［棚］ひびの岩         ▲着地点
-//  玉● 氷塊■ ‖つらら‖  ▲▲▲  横たわる者 望遠鏡  ［雪庇］サングラス｜雪の壁
-//  ━━━━━━━━━┛  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛ ┃
+//  ［棚］ひびの岩          ▲着地点
+//  玉● 岩▪  ┓  ‖つらら‖  ▲▲▲  横たわる者 望遠鏡  ［雪庇］サングラス｜雪の壁
+//  ━━━━━━━━┫崖（8行）
+//          ┃┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛ ┃
 //   ↑ 区間4：左の崖を登る（くぼみ・雪庇の棚・右への横ばい）       ┃ 雪庇が崩れて落ちる
 //   ━━━━（区間4の入り口の床）┓                                  ┃ （まっすぐな雪の谷。一方通行）
-//   区間3 ← 出口の段 ■B2 □穴A   ［上の段 ■B1 ■B2］  ▲岩R ■B3 ━━━┓すき間┏ 入口（ロープ）
+//   区間3 ← 出口の段 ■B2 □穴A   ［上の段 ■B1 ■B2］  ▲岩R ロープ ■B3 ━━━┓すき間┏ 入口
 //   区間2 → 雪の岸 … ロープ ■ 氷の帯 ～～～ 薄氷の湖 ～～～ ■[岩] 向こう岸 ┃高い段
 //   区間1 ← 段 段 氷の床 ▲ … ▲ … ▲（雪の床・岩が点々）                    底（着地）
 //
 // 「名前は画面に出さない」：ハーシェル（天王星を見つけた人）の名前は出さず、「古い大きな望遠鏡」とだけ書く。
 
 // ---- 大事な高さ（行） ----
-const PLATEAU = 22; // 上の平地
+const PLATEAU = 22; // 上の平地（横たわる者の側）
+const CLIFF = 14; // 玉の側の崖の上（平地から8行 ＝ 128px：跳んでも届かない。崖の上からは飛び降りて戻る一方通行）
+const CLIFF_EDGE = 99; // 崖の右のはしの列（その右がクレバス）
+const LEDGE = 10; // 崖の上の、ひびの岩でふさがれた棚
 const S4_BASE = 58; // 区間4の入り口の床（区間3の出口の段の上）
 const S3_FLOOR = 66; // 区間3の下の段
 const S3_TIER = 58; // 区間3の上の段（下の段から8行 ＝ 128px：跳んでも届かない。氷塊1つ（2行）の上からなら届く）
@@ -43,20 +47,23 @@ rect(114, 118, 18, 21, 'snow');
 rect(136, 140, 18, 21, 'snow');
 // 平地の右の端の雪庇（雪の谷の上に張り出した雪）。サングラスが刺さっている。雪崩の場面で崩れて、二度と戻らない
 rect(150, 155, PLATEAU, PLATEAU, 'cornice');
-// 平地（玉の側 列70〜99 ／ クレバス 列100〜101 ／ 横たわる者の側 列102〜149）
-rect(70, 99, PLATEAU, PLATEAU, 'snow');
+// 玉の側は崖の上（列78〜99、row 14）。横たわる者の側の平地（列102〜149、row 22）から8行高く、跳んでも届かない。
+// 崖の上からは、右へ飛び降りると平地へ戻れる（一方通行）。崖のふもとにクレバス（列100〜101）。逃走パートでは溶岩が見える所。
+// 崖の左には、区間4から上がってくる1段低い段（列72〜77、row 18）
+rect(78, CLIFF_EDGE, CLIFF, CLIFF, 'snow');
+rect(78, CLIFF_EDGE, CLIFF + 1, PLATEAU + 3, 'stone');
+rect(72, 77, CLIFF + 4, CLIFF + 4, 'snow');
+rect(72, 77, CLIFF + 5, PLATEAU + 3, 'stone');
 rect(102, 149, PLATEAU, PLATEAU, 'snow');
-rect(70, 99, PLATEAU + 1, PLATEAU + 3, 'stone');
 rect(102, 149, PLATEAU + 1, PLATEAU + 3, 'stone');
-// クレバス（列100〜101、氷塊と同じ2マス）：2行下で狭まって、氷塊がぴったり挟まる（そこより下は暗い割れ目に見せる）。
-// 上には大きなつららが垂れ下がっていて（SnowMountain の curtain）、すき間は体がやっと通る高さしかないので、跳んで越えられない
-rect(100, 101, PLATEAU + 2, PLATEAU + 3, 'stone');
+rect(100, 101, PLATEAU + 2, PLATEAU + 3, 'stone'); // クレバスの底（2行の割れ目）
 // 雪の壁（雪庇の向こう）：天井まで。跳び越えられない
 platforms.push({ col: 156, row: PLATEAU, w: 5, toCeiling: true, tile: 'snow' });
-// 上ルートの伏線：玉の上のほうの、ひびの入った岩でふさがれた棚（逃走パートで崩れて、上への階段になる）。
+// 上ルートの伏線：崖の上の、ひびの入った岩でふさがれた棚（逃走パートで崩れて、棚の奥の穴へ入れるようになる）。
 // 棚は左の内壁まで伸ばして、棚の上の空間を左からも下からも入れないようにする（探索では届かない）
-platforms.push({ col: 73, row: 15, w: 17, h: 1, tile: 'stone' });
-platforms.push({ col: 90, row: 15, w: 1, toCeiling: true, tile: 'cracked' });
+platforms.push({ col: 81, row: LEDGE, w: 9, h: 1, tile: 'stone' });
+platforms.push({ col: 90, row: LEDGE, w: 1, toCeiling: true, tile: 'cracked' });
+rect(93, 94, CLIFF - 2, CLIFF - 1, 'stone'); // 崖の上の岩（逃走パートでは、熱風の風よけと、棚へ上がる踏み台）
 
 // ---------- 平地の下の山 ----------
 rect(85, 149, PLATEAU + 4, 52, 'stone'); // 山の胴（区間3の屋根）
@@ -70,7 +77,7 @@ rect(118, 118, S3_FLOOR - 1, S3_FLOOR - 1, 'stone'); // 岩R（低い。人は�
 rect(98, 99, S3_FLOOR + 2, S3_FLOOR + 2, 'stone'); // 穴A（列98〜99、深さ2行）の底
 rect(85, 97, S3_FLOOR, S3_FLOOR + 1, 'ice');
 rect(100, 136, S3_FLOOR, S3_FLOOR + 1, 'ice'); // 下の段（列137〜145 はすき間。区間2から上がってくる所）
-rect(146, 148, S3_FLOOR, S3_FLOOR, 'snow'); // 高い段（区間3の入り口。ロープ）
+rect(146, 148, S3_FLOOR, S3_FLOOR, 'snow'); // 高い段（区間3の入り口）
 rect(146, 148, S3_FLOOR + 1, S2_FLOOR + 1, 'stone');
 // 出口の段（区間4の入り口の床）。下の段から8行（跳んでも届かない。氷塊1つの上からなら届く）
 rect(10, 84, S4_BASE, S4_BASE, 'snow');
@@ -106,7 +113,8 @@ rect(50, 50, 36, 37, 'stone'); // くぼみ2の縁
 rect(50, 55, 38, 38, 'ice'); // 足場4（くぼみ2）
 rect(69, 69, 31, 32, 'stone'); // 横ばいの先の岩（凍って滑ってきた体が止まる）
 rect(56, 69, 33, 33, 'ice'); // 右への横ばい（細い氷の棚。追い風なので、わざと凍ると速く運ばれる）
-rect(62, 67, 28, 28, 'snow'); // 足場5。ここから平地の左のはしへ跳ぶ
+rect(62, 67, 28, 28, 'snow'); // 足場5
+rect(66, 69, 23, 23, 'snow'); // 足場6。ここから崖の左の段（row 18）へ跳び、崖の上へ
 
 // ---------- 到達チェック（scripts/check-maps.mjs の checkStates） ----------
 // 吹雪・凍る・滑る・氷塊の動きはシミュレーションしないので、状態ごとに「行ける所」をリンク（links）と、
@@ -119,13 +127,8 @@ const B1_ON_TIER = { col0: 104, col1: 105, row0: S3_TIER - 2, row1: S3_TIER - 1 
 const B2_ON_TIER = { col0: 111, col1: 112, row0: S3_TIER - 2, row1: S3_TIER - 1 };
 const B3_START = { col0: 131, col1: 132, row0: S3_FLOOR - 2, row1: S3_FLOOR - 1 }; // B3（はじめの場所。下の段の入口の近く）
 const SOLVED = [BLOCK_S2, B3_AT_R, B1_IN_A, B2_AT_EXIT];
-// つらら：クレバスの上のすき間は、ゲームでは体の高さ＋1px（跳べない。歩いてくぐるだけ）。
-// チェックでは1行（体が通れない）にして、氷塊の橋を渡るのはリンク（両向き）で書く
-const CURTAIN_LOW = { col0: 99, col1: 102, row0: 0, row1: PLATEAU - 1 };
-const BRIDGE = [
-  { id: 'bridge', from: { row: PLATEAU, col0: 96, col1: 98 }, to: { col: 103, row: PLATEAU } }, // 平地の氷塊が、クレバスにはまった所を渡る
-  { id: 'bridge', from: { row: PLATEAU, col0: 103, col1: 105 }, to: { col: 97, row: PLATEAU } },
-];
+// 玉の側（崖の上と、そこへ登る足場6・崖の左の段のくぼみ）。横たわる者の側からは、どうやっても入れないこと
+const ORB_SIDE = { label: '玉の側（崖の上）', col0: 56, col1: CLIFF_EDGE, row0: 0, row1: PLATEAU + 1 };
 const THIN = []; // 薄氷のマス（乗れない）
 for (let c = 123; c <= 140; c++) THIN.push([c, S2_FLOOR]);
 const CORNICE = []; // 雪庇（雪崩のあとはない）
@@ -137,23 +140,29 @@ const VOIDS = [
 // 区間2の凍って渡る：岸のはしの氷の帯の上で凍ると、湖を滑って、氷塊（岩で止まっている）に当たって止まる。氷塊の上に乗れる
 const FREEZE_SLIDE = { id: 'slide', from: { row: S2_FLOOR, col0: 119, col1: 122 }, to: { col: 139, row: S2_FLOOR - 2 } };
 
+// 逃走パートの坂のマス [col, row]
+const SLOPE = [];
+for (let k = 0; k < 6; k++) SLOPE.push([100 + 2 * k, CLIFF + k], [101 + 2 * k, CLIFF + k]);
+SLOPE.push([112, CLIFF + 6], [113, CLIFF + 7]);
+
 const checkStates = [
   {
     label: 'はじめ（雪崩の前）',
-    solids: [CURTAIN_LOW],
     voids: VOIDS,
     goal: { col0: 152, col1: 155, row: PLATEAU }, // 雪庇のサングラス（引くと雪崩の場面）
-    noOrb: true, // 玉はクレバスの向こう（つららがあって跳べない）。山を登り直さないと届かない
+    noOrb: true, // 玉は崖の上（跳んでも届かない）。山を登り直さないと届かない
+    unreachable: [ORB_SIDE],
   },
   {
     // 雪崩で底に落ちたあと。区間1・2を抜けて、区間3の入り口（高い段）まで
     label: '区間1・2',
     start: { col: 152.5, row: S1_FLOOR },
     clears: [...THIN, ...CORNICE],
-    solids: [CURTAIN_LOW, BLOCK_S2],
+    solids: [BLOCK_S2],
     links: [FREEZE_SLIDE],
     voids: VOIDS,
     goal: { col0: 146, col1: 148, row: S3_FLOOR },
+    noOrb: true,
     // これを1つ外すと、次へ進めなくなること
     needs: [
       { label: '区間2の凍って渡る', link: 'slide', expect: 'goal' },
@@ -164,41 +173,43 @@ const checkStates = [
     label: '区間3のはじめ（氷塊が元の場所）',
     start: { col: 147, row: S3_FLOOR },
     clears: [...THIN, ...CORNICE],
-    solids: [CURTAIN_LOW, BLOCK_S2, B1_ON_TIER, B2_ON_TIER, B3_START],
+    solids: [BLOCK_S2, B1_ON_TIER, B2_ON_TIER, B3_START],
     links: [FREEZE_SLIDE],
     voids: VOIDS,
     goal: { col0: 133, col1: 136, row: S3_FLOOR }, // B3 の右（左へ押せる）
+    noOrb: true,
   },
   {
     label: '区間3：B3を岩Rまで押した',
     start: { col: 147, row: S3_FLOOR },
     clears: [...THIN, ...CORNICE],
-    solids: [CURTAIN_LOW, BLOCK_S2, B1_ON_TIER, B2_ON_TIER, B3_AT_R],
+    solids: [BLOCK_S2, B1_ON_TIER, B2_ON_TIER, B3_AT_R],
     links: [FREEZE_SLIDE],
     voids: VOIDS,
     goal: { col0: 113, col1: 118, row: S3_TIER }, // 上の段の、B2 の右（B1・B2 を左へ押せる）
+    noOrb: true,
     needs: [{ label: '区間3の上の段へ上がる踏み台（B3）', solid: 'b3', expect: 'goal' }],
   },
   {
     label: '区間3：B1で穴Aを埋め、B2が出口で止まった',
     start: { col: 147, row: S3_FLOOR },
     clears: [...THIN, ...CORNICE],
-    solids: [CURTAIN_LOW, ...SOLVED],
+    solids: [...SOLVED],
     links: [FREEZE_SLIDE],
     voids: VOIDS,
-    goal: { col0: 70, col1: 99, row: PLATEAU }, // 玉の側の平地（氷塊をクレバスへ押せる）
+    goal: { col0: 78, col1: CLIFF_EDGE, row: CLIFF }, // 崖の上（玉の側）
     orb: true,
     needs: [{ label: '区間3の出口の踏み台（B2）', solid: 'exit' }],
   },
   {
-    label: '橋をかけたあと',
-    start: { col: 80.5, row: PLATEAU },
+    // 玉を取ったら、崖から飛び降りて横たわる者の所へ戻る（goal がないので、出発点から扉へ戻れること）
+    label: '玉を取ったあと',
+    start: { col: 84.5, row: CLIFF },
     clears: [...THIN, ...CORNICE],
-    solids: [CURTAIN_LOW, ...SOLVED],
-    links: [FREEZE_SLIDE, ...BRIDGE],
+    solids: [...SOLVED],
+    links: [FREEZE_SLIDE],
     voids: VOIDS,
     orb: true,
-    needs: [{ label: 'クレバスの橋', link: 'bridge', expect: 'door' }],
   },
 ];
 
@@ -207,31 +218,26 @@ export default {
   ledgeLength: 0,
   platforms,
   checkStates,
-  noMembrane: true, // 玉は、頼みごとを聞く前に取れる（山を登り直した先、クレバスの向こうで先に玉を取り、橋をかけて戻ってから返す）
+  noMembrane: true, // 玉は、頼みごとを聞く前に取れる（山を登り直した先、崖の上で先に玉を取り、飛び降りて戻ってから返す）
   escapeObserver: false, // 逃走パートでは、横たわる者はいない（望遠鏡だけが倒れている）
 
-  // 逃走パート（DESIGN.md「天王星」の逃走）：クレバスのふちのつららが倒れて橋になり、玉の側で、ひびの岩の棚が崩れて
-  // 上への階段になる。階段を登って、棚の奥の穴から殻の中のトンネルへ
+  // 逃走パート（DESIGN.md「天王星」の逃走）：大きなつららが倒れて、クレバスをまたいで崖へ登る斜めの坂になる。
+  // 崖の上で、ひびの岩が崩れて棚の口が開く。崖の上の岩から棚へ上がり、棚の奥の穴から殻の中のトンネルへ
   escapeClimb: {
-    floorRow: PLATEAU,
-    // 崩れた岩が残る所（ひびの岩のかわり）：棚の右はしの下の岩（列90、row 15〜17）と、平地から上がる段（列91〜96、row 18〜21）。
-    // 棚の上の岩（列84）は、熱風の風よけ
-    fill: [
-      { col0: 90, col1: 90, row0: 15, row1: 17 },
-      { col0: 91, col1: 96, row0: 18, row1: PLATEAU - 1 },
-      { col0: 84, col1: 84, row0: 13, row1: 14 },
-    ],
+    floorRow: CLIFF,
+    // 崩れた岩が残る所（ひびの岩のかわり）：棚の右はし（列90）
+    fill: [{ col0: 90, col1: 90, row0: LEDGE, row1: LEDGE }],
   },
   // 逃走パートの溶岩：クレバスの下（row 34）から秒速 rise px でせり上がり、平地のすぐ下（maxRow）で止まる
   escapeLava: { rise: 20, startRow: 34, maxRow: PLATEAU + 1.4 },
 
-  // 玉の台座：上の平地の左、クレバスの向こう
-  pedestal: { col: 75, row: PLATEAU - 1 },
+  // 玉の台座：崖の上の左
+  pedestal: { col: 80, row: CLIFF - 1 },
 
   notes: [
     { kind: 'telescope', clue: 'uranusTelescope', col: 146, row: PLATEAU - 1, rangeX: 30, rangeY: 40, lying: true }, // ハーシェルの望遠鏡：横倒しで、太陽のほう（左）を向いている
     { kind: 'memo', clue: 'uranusMemo', col: 148.5, row: PLATEAU - 1.4 }, // 「太陽を決して直接見るな」（望遠鏡のそばに立てた板）。雪庇の手前
-    { kind: 'crack', clue: 'uranusCrack', col: 90, row: PLATEAU - 1, rangeX: 30 }, // 見上げると、棚の口が、ひびの入った岩でふさがれている
+    { kind: 'crack', clue: 'uranusCrack', col: 90, row: CLIFF - 1, rangeX: 30 }, // 見上げると、棚の口が、ひびの入った岩でふさがれている
     { kind: 'memo', clue: 'uranusThinIce', col: 110, row: S2_FLOOR - 1.4 }, // 区間2の入り口の札「歩けば割れる。滑れば渡れる」
   ],
 
@@ -244,29 +250,31 @@ export default {
     cornice: { col0: 150, col1: 155, row: PLATEAU },
     sunglasses: { col: 153.5, row: PLATEAU },
     landing: { col: 152.5, row: S1_FLOOR }, // 雪崩で落ちた先（区間1の右のはし）
-    // クレバスの上のつらら（列99〜102）：下の端は床から体の高さ＋1px。跳んで越えられない。逃走パートでは倒れて橋になる
-    curtain: { col0: 99, col1: 102, row: PLATEAU },
-    crevasse: { col0: 100, col1: 101, row: PLATEAU, rowEnd: PLATEAU + 1, left: [97.5, PLATEAU], right: [104.5, PLATEAU] },
+    // 崖のそばに垂れ下がる大きなつらら（列104〜106、row 4〜12。跳んでも頭が届かない高さ。見た目だけ）。逃走パートでは倒れて坂になる
+    curtain: { col0: 104, col1: 106, row0: 4, row1: 12 },
+    // クレバス（崖のふもと）：落ちたら、どちらから来ても横たわる者の側の岸へ戻される（崖の上へは戻さない）
+    crevasse: { col0: 100, col1: 101, row: PLATEAU, rowEnd: PLATEAU + 1, left: [104.5, PLATEAU], right: [104.5, PLATEAU] },
+    cliff: { col1: CLIFF_EDGE, row: CLIFF }, // 逃走パート：ここに着いたら、ひびの岩の棚が崩れて、熱風が吹きはじめる
     // 落ちたら戻される所。薄氷の下の水は、区間2の入り口の岸へ
     lake: { col0: 123, col1: 140, row: S2_FLOOR, rowEnd: S2_FLOOR + 2, back: [106.5, S2_FLOOR] },
     // 氷塊（2×2マス）。col, row は左上。section：その区間の範囲（外へ落ちたら、次の吹雪のあとで元の場所に戻る）
     blocks: [
-      { id: 'plateau', col: 93, row: PLATEAU - 2, area: { col0: 70, col1: 149, row0: 0, row1: PLATEAU + 1 } },
       { id: 's2', col: 112, row: S2_FLOOR - 2, area: { col0: 16, col1: 148, row0: S3_FLOOR + 2, row1: S2_FLOOR + 2 } },
       { id: 'b1', col: 104, row: S3_TIER - 2, area: { col0: 85, col1: 148, row0: 53, row1: S3_FLOOR + 1 } },
       { id: 'b2', col: 111, row: S3_TIER - 2, area: { col0: 85, col1: 148, row0: 53, row1: S3_FLOOR + 1 } },
       { id: 'b3', col: 131, row: S3_FLOOR - 2, area: { col0: 85, col1: 148, row0: 53, row1: S3_FLOOR + 1 } },
     ],
-    // ロープ：引くと、その区間の氷塊がすべて元の場所に戻る
+    // ロープ（鐘のついた柱）：引くと、その区間の氷塊がすべて元の場所に戻る。困ったときに目に入る所に立てる
+    //   区間2：入り口の岸、氷塊のすぐ手前。区間3：下の段のまん中（上の段の右はしのそば。上の段からも下の段からも見える）
     ropes: [
       { col: 106, row: S2_FLOOR, blocks: ['s2'] },
-      { col: 147.5, row: S3_FLOOR, blocks: ['b1', 'b2', 'b3'] },
+      { col: 123, row: S3_FLOOR, blocks: ['b1', 'b2', 'b3'] },
     ],
     // 霧氷のついた旗竿（各区間に1本）。静かなときは旗が垂れていて、予兆で揺れはじめる
     flags: [
       { col: 147, row: S1_FLOOR },
       { col: 26, row: S2_FLOOR },
-      { col: 126, row: S3_FLOOR },
+      { col: 129, row: S3_FLOOR },
       { col: 80, row: S4_BASE },
     ],
     // 枯れ木（霧氷のエビのしっぽが、風上（左）へ横に伸びている）
@@ -276,9 +284,11 @@ export default {
       { col: 64, row: S2_FLOOR },
       { col: 40, row: S4_BASE },
     ],
-    // 逃走パート：倒れて橋になるつらら、玉の側の熱風、倒れている望遠鏡
+    // 逃走パート：倒れて坂になるつらら、玉の側の熱風、倒れている望遠鏡
     telescope: { col: 146, row: PLATEAU - 1 },
-    bridge: { col0: 100, col1: 101, row: PLATEAU },
-    hotWind: { calm: 4000, warn: 1500, gust: 1500, firstCalm: 2000, push: 300, pushMs: 350, area: { col0: 70, col1: 99, row0: 8, row1: PLATEAU } },
+    // 坂（倒れたつらら）：平地（列113、row 21）から崖の上の右のはし（列100、row 14）まで、2列ごとに1行ずつ上がる（1行の段差は歩いて登れる）。
+    // 厚さ1マスで、下はくぐれる（クレバスの溶岩が見える）
+    slope: SLOPE,
+    hotWind: { calm: 4000, warn: 1500, gust: 1500, firstCalm: 2000, push: 300, pushMs: 350, area: { col0: 72, col1: CLIFF_EDGE, row0: LEDGE - 4, row1: CLIFF } },
   },
 };

@@ -4,13 +4,15 @@
 //   - 吹雪の周期（静か10秒 → 予兆3秒 → 吹雪4秒。いつも同じ）。上の平地は山の陰で吹雪が届かない（雪崩の場面の1回だけ例外）
 //   - 吹雪のあいだ、風よけ（自分の左、体の高さを覆う岩・崖・氷塊）の後ろにいなければ、0.5秒で凍る（死なない）
 //   - 凍っているあいだは動けない。凍った体は風で右へ押される：氷・薄氷の上は何かに当たるまで滑る、雪の上は止まったまま
-//   - 氷塊（2×2マス）：押して動かす。雪の上は押しているあいだだけ、氷の上は何かに当たるまで滑る。風では動かない
+//   - 氷塊（2×2マス）：押して動かす。雪の上は押しているあいだだけ、氷の上は何かに当たるまで滑る。風では動かない。
+//     氷の上で氷塊がほかの氷塊にぶつかると、ぶつかった方は止まり、ぶつけられた方が勢いをもらって滑る（凍った自分は、当たったら止まるだけ）
 //   - 薄氷：歩くと割れて下の水に落ちる（区間2の入り口の岸へ戻される）。凍った体と氷塊は割れずに滑って渡れる
 //   - 雪庇の棚：乗ると1秒で崩れる（しばらくすると積もり直す）
 //   - ロープ：引くと、その区間の氷塊がすべて元の場所に戻る
 //   - 雪崩の場面：平地の右の端の雪庇に刺さったサングラスを↑で引くと、吹雪が来て凍り、足元の雪庇が崩れて、山の底まで落ちる
-//   - クレバス：上に大きなつららが垂れ下がっていて、すき間は体の高さ＋1pxしかない（跳べない）。落ちたら来た側の岸へ戻される
-// 逃走パート（mode 'escape'）：吹雪はやみ、空が赤い。つららが倒れて橋になり、渡ると後ろで折れる。玉の側では熱風が吹く
+//   - 玉の側は、跳んでも届かない崖の上（崖の上からは飛び降りて戻る一方通行）。崖のふもとのクレバスに落ちたら、横たわる者の側の岸へ戻される。
+//     崖のそばに大きなつららが垂れ下がっている（見た目だけ）
+// 逃走パート（mode 'escape'）：吹雪はやみ、空が赤い。つららが倒れて、クレバスをまたいで崖へ登る斜めの坂になる。玉の側では熱風が吹く
 // （吹雪と同じ決まりで、凍るかわりに右へ押し戻される）
 import Phaser from 'phaser';
 import { FONT, TILE } from '../config/planets.js';
@@ -32,7 +34,6 @@ const THIN_WALK_MS = 500; // 薄氷の上を歩いて割れるまで
 const THIN_BACK_MS = 2600; // 割れた薄氷が張り直すまで
 const CORNICE_MS = 1000; // 雪庇の棚に乗ってから崩れるまで
 const CORNICE_BACK_MS = 4500; // 崩れた雪庇が積もり直すまで
-const CURTAIN_GAP = 27; // つららの下のすき間（px）：体の高さ（26px）＋1。歩いてくぐれるが、跳べない
 const SLIP = new Set([T.ICE, T.THIN_ICE]);
 
 // ハーシェルの望遠鏡（天王星）：横倒しで、太陽のほう（左）を向いて雪の上に置いてある（RoomFeatures の notes の telescope で lying: true）
@@ -547,6 +548,15 @@ export class SnowMountain {
     return true;
   }
 
+  // 氷の上で、氷塊 bl が dir の向きの氷塊にぶつかった：ぶつけられた方が、同じ高さで氷の上に止まっていれば、勢いをもらって滑りだす
+  kickNext(bl, dir) {
+    const nc = dir > 0 ? bl.c + 2 : bl.c - 1;
+    const o = this.blockAt(nc, bl.r, bl) ?? this.blockAt(nc, bl.r + 1, bl);
+    if (!o || o.state !== 'rest' || o.r !== bl.r || !this.support(o).slip) return false;
+    o.hold = 0;
+    return this.tryMove(o, dir, true);
+  }
+
   stopBlock(bl) {
     const wasSliding = bl.state !== 'rest' && (bl.slide || bl.state === 'fall');
     bl.state = 'rest';
@@ -574,7 +584,14 @@ export class SnowMountain {
       if (bl.state === 'rest') {
         if (!bl.lost && this.pushing(bl, dir, p)) {
           bl.hold += delta;
-          if (bl.hold >= PUSH_HOLD) this.tryMove(bl, dir, this.support(bl).slip);
+          if (bl.hold >= PUSH_HOLD) {
+            const slip = this.support(bl).slip;
+            // 氷の上で、すぐ先にほかの氷塊がくっついていたら、押した勢いはその氷塊へ（押した方は動かない）
+            if (!this.tryMove(bl, dir, slip) && slip && this.kickNext(bl, dir)) {
+              Sound.play('blockStop');
+              bl.hold = 0;
+            }
+          }
         } else bl.hold = 0;
         continue;
       }
@@ -601,7 +618,10 @@ export class SnowMountain {
     if (!sup.any) return this.startFall(bl);
     // 氷の上：何かに当たるまで滑る（雪の上から押し出されて氷に乗っても、そこから滑る）
     if (sup.slip) {
-      if (!this.tryMove(bl, bl.dir, true)) this.stopBlock(bl);
+      if (!this.tryMove(bl, bl.dir, true)) {
+        this.stopBlock(bl);
+        this.kickNext(bl, bl.dir); // ほかの氷塊にぶつかったら、そっちが滑りだす
+      }
       return null;
     }
     // 雪の上：押しているあいだだけ動く
@@ -630,14 +650,14 @@ export class SnowMountain {
     if (wasSlide && sup.slip && this.tryMove(bl, bl.dir, true)) return null;
     bl.slide = false;
     this.markLost(bl);
+    if (wasSlide && sup.slip) this.kickNext(bl, bl.dir);
     return null;
   }
 
-  // 区間の外で止まった氷塊は、次の吹雪のあとで元の場所へ（平地の氷塊は、吹雪の来ない所なので少しして）
+  // 区間の外で止まった氷塊は、次の吹雪のあとで元の場所へ
   markLost(bl) {
     const a = bl.area;
     bl.lost = bl.c < a.c0 || bl.c + 1 > a.c1 || bl.r < a.r0 || bl.r + 1 > a.r1;
-    if (bl.lost && bl.id === 'plateau') this.scene.time.delayedCall(2500, () => (bl.pendingReset = true));
   }
 
   // 元の場所へ戻す（そこにプレイヤーかほかの氷塊がいたら、いなくなるまで待つ）
@@ -657,21 +677,35 @@ export class SnowMountain {
   }
 
   // ---------- ロープ ----------
+  // 遠くからでも見つかるように：背の高い柱と横木、赤と白のしま模様の太い綱、てっぺんの鐘。鐘はときどき光る
   makeRope(def) {
+    const scene = this.scene;
     const [x, y] = this.toWorld(def.col, def.row);
-    const g = this.scene.add.graphics({ x, y }).setDepth(0.65);
-    g.fillStyle(0x6a5038).fillRect(-2, -30, 4, 30);
-    g.fillStyle(0xf4feff, 0.9).fillTriangle(-2, -28, -2, -23, -8, -26);
-    const rope = this.scene.add.graphics({ x, y: y - 28 }).setDepth(0.66);
-    rope.lineStyle(2, 0xc8a870).lineBetween(2, 0, 7, 8).lineBetween(7, 8, 5, 18);
-    rope.fillStyle(0xc8a870).fillCircle(5, 19, 2.5);
-    this.objects.push(g, rope);
-    return { ...def, x, y, rope };
+    const g = scene.add.graphics({ x, y }).setDepth(0.65);
+    g.fillStyle(0xfff2c0, 0.1).fillCircle(0, -40, 34); // まわりのほのかな光
+    g.fillStyle(0x6a5038).fillRect(-3, -64, 6, 64);
+    g.fillStyle(0x8a6a48).fillRect(-3, -64, 2, 64);
+    g.fillStyle(0x6a5038).fillRect(-3, -64, 18, 4); // 横木
+    g.fillStyle(0xf4feff, 0.9).fillRect(-4, -67, 20, 3).fillTriangle(-3, -50, -3, -44, -10, -48).fillTriangle(-3, -26, -3, -21, -9, -24);
+    const bell = scene.add.graphics({ x, y: y - 70 }).setDepth(0.66);
+    bell.fillStyle(0xe8b840).fillRoundedRect(-6, -8, 12, 10, { tl: 6, tr: 6, bl: 1, br: 1 });
+    bell.fillStyle(0xfff0a0).fillRect(-3, -6, 2, 5);
+    bell.fillStyle(0xa87820).fillCircle(0, 3, 2);
+    scene.tweens.add({ targets: bell, alpha: { from: 0.75, to: 1 }, scale: { from: 1, to: 1.15 }, duration: 600, yoyo: true, repeat: -1, repeatDelay: 1400 });
+    // 綱：横木の先から垂れ下がる、赤と白のしま
+    const rope = scene.add.graphics({ x: x + 12, y: y - 60 }).setDepth(0.66);
+    for (let i = 0; i < 9; i++) rope.fillStyle(i % 2 ? 0xf4f0e8 : 0xd83a2a).fillRect(-2, i * 4, 4, 4);
+    rope.fillStyle(0xd83a2a).fillCircle(0, 38, 4);
+    rope.fillStyle(0xffffff, 0.6).fillCircle(-1, 37, 1.5);
+    scene.tweens.add({ targets: rope, angle: { from: -4, to: 4 }, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    this.objects.push(g, bell, rope);
+    return { ...def, x, y, rope, bell };
   }
 
   pullRope(rp) {
     Sound.play('rope');
     this.scene.tweens.add({ targets: rp.rope, y: rp.rope.y + 5, duration: 120, yoyo: true });
+    this.scene.tweens.add({ targets: rp.bell, angle: { from: -25, to: 25 }, duration: 90, yoyo: true, repeat: 2, onComplete: () => (rp.bell.angle = 0) });
     let waiting = false;
     for (const id of rp.blocks) {
       const bl = this.blocks.find((b) => b.id === id);
@@ -843,7 +877,7 @@ export class SnowMountain {
   // ---------- ↑で使う物（ロープ・サングラス） ----------
   actionNear(p) {
     if (this.escape) return null;
-    const rp = this.ropes.find((r) => Math.abs(p.x - r.x) < 20 && Math.abs(p.y - r.y) < 8);
+    const rp = this.ropes.find((r) => Math.abs(p.x - r.x - 6) < 24 && Math.abs(p.y - r.y) < 8);
     if (rp) return () => this.pullRope(rp);
     const gl = this.glasses;
     if (gl && !this.forced && Math.abs(p.x - gl.x) < 22 && Math.abs(p.y - gl.floorY) < 8) return () => (this.pullGlasses(), null);
@@ -962,36 +996,31 @@ export class SnowMountain {
     }
   }
 
-  // ---------- クレバスの上のつらら ----------
+  // ---------- 崖のそばのつらら（見た目だけ） ----------
   makeCurtain() {
     const cv = this.cfg.curtain;
     const x0 = this.gx(PAD + cv.col0);
     const x1 = this.gx(PAD + cv.col1 + 1);
-    const floorY = this.gy(PAD + cv.row);
-    const top = this.gy(PAD + 4);
-    const bottom = floorY - CURTAIN_GAP;
+    const top = this.gy(PAD + cv.row0);
+    const bottom = this.gy(PAD + cv.row1 + 1);
     const g = this.scene.add.graphics().setDepth(0.3);
-    g.fillStyle(0x9fdcdc, 0.95).fillRect(x0 + 4, top, x1 - x0 - 8, bottom - top - 18);
-    // 垂れ下がる大きなつららの先（すき間の上のふちまで）
-    const n = 7;
+    g.fillStyle(0x9fdcdc, 0.95).fillRect(x0 + 4, top, x1 - x0 - 8, bottom - top - 24);
+    // 垂れ下がる大きなつららの先
+    const n = 5;
     for (let i = 0; i < n; i++) {
       const a = x0 + 2 + ((x1 - x0 - 4) * i) / n;
       const b = x0 + 2 + ((x1 - x0 - 4) * (i + 1)) / n;
-      const tip = i % 2 ? bottom : bottom - 8;
-      g.fillStyle(i % 2 ? 0xbff0f0 : 0xa8e4e4, 0.95).fillTriangle(a, bottom - 22, b, bottom - 22, (a + b) / 2, tip);
+      const tip = i === 2 ? bottom : i % 2 ? bottom - 10 : bottom - 16;
+      g.fillStyle(i % 2 ? 0xbff0f0 : 0xa8e4e4, 0.95).fillTriangle(a, bottom - 26, b, bottom - 26, (a + b) / 2, tip);
     }
-    g.fillStyle(0xffffff, 0.7).fillRect(x0 + 10, top, 3, bottom - top - 30).fillRect(x0 + 30, top + 40, 2, bottom - top - 80);
+    g.fillStyle(0xffffff, 0.7).fillRect(x0 + 10, top, 3, bottom - top - 34).fillRect(x0 + 30, top + 20, 2, bottom - top - 60);
     this.objects.push(g);
-    const zone = this.scene.add.zone((x0 + x1) / 2, (top + bottom) / 2, x1 - x0, bottom - top);
-    this.scene.physics.add.existing(zone, true);
-    this.curtain = { g, zone, collider: this.scene.physics.add.collider(this.player, zone), x0, x1, floorY };
-    this.colliders.push(this.curtain.collider);
-    this.objects.push(zone);
+    this.curtain = { g };
   }
 
   // ---------- 逃走パート ----------
   setupEscape() {
-    this.bridge = null;
+    this.slope = null;
     this.hot = null;
     this.lastHot = 'calm';
     this.drips = this.scene.time.addEvent({ delay: 140, loop: true, callback: () => this.drip() });
@@ -1022,9 +1051,9 @@ export class SnowMountain {
     }
   }
 
-  // 怒りの揺れで、クレバスのふちの大きなつららが倒れて、橋になる（PlanetStageScene が、部屋に落ちて入ったあとに呼ぶ）
+  // 怒りの揺れで、崖のそばの大きなつららが倒れて、クレバスをまたいで崖へ登る坂になる（PlanetStageScene が、部屋に落ちて入ったあとに呼ぶ）
   async dropIcicle() {
-    if (this.bridge) return;
+    if (this.slope) return;
     const scene = this.scene;
     const c = this.curtain;
     Sound.play('quake', { dur: 1.1 });
@@ -1032,63 +1061,49 @@ export class SnowMountain {
     await new Promise((r) => scene.time.delayedCall(700, r));
     if (!c.g.active) return;
     scene.tweens.add({ targets: c.g, alpha: 0, y: 40, duration: 380, ease: 'Quad.easeIn' });
-    c.collider.destroy();
-    c.zone.destroy();
     await new Promise((r) => scene.time.delayedCall(360, r));
     Sound.play('shatter');
     scene.cameras.main.shake(300, 0.012);
-    this.putBridge();
+    this.putSlope();
     // クレバスの下から、溶岩がせり上がってくる
     const L = scene.room?.lava;
     if (L) L.rising = true;
   }
 
-  putBridge() {
-    const b = this.cfg.bridge;
-    for (let col = b.col0; col <= b.col1; col++) this.layer.putTileAt(T.ICE, PAD + col, PAD + b.row).setCollision(true, true, true, true);
-    if (!this.bridgeG) {
-      // 倒れたつらら（横たわった太い氷の柱）
-      const x0 = this.gx(PAD + b.col0) - 22;
-      const x1 = this.gx(PAD + b.col1 + 1) + 22;
-      const y = this.gy(PAD + b.row);
-      const g = this.scene.add.graphics().setDepth(0.8);
-      g.fillStyle(0xa8e4e4, 0.95).fillRect(x0, y - 4, x1 - x0, 10);
-      g.fillStyle(0xe8ffff, 0.9).fillRect(x0 + 4, y - 3, x1 - x0 - 20, 2);
-      g.fillStyle(0xa8e4e4, 0.95).fillTriangle(x1, y - 4, x1, y + 6, x1 + 14, y + 1);
-      this.bridgeG = g;
-      this.objects.push(g);
-    }
-    this.bridgeG.setAlpha(1).setVisible(true);
-    this.bridge = { broken: false };
+  // 坂：2列ごとに1行ずつ上がる、見えない足場（1行の段差は歩いて登れる）。その上に、斜めに倒れた太いつららを描く
+  putSlope() {
+    const cells = this.cfg.slope ?? [];
+    if (!cells.length) return;
+    for (const [c, r] of cells) if (!this.layer.getTileAt(PAD + c, PAD + r)) this.layer.putTileAt(T.ICE, PAD + c, PAD + r).setCollision(true, true, true, true).setVisible(false);
+    // 段の上のまん中あたりを通る線（足が沈みすぎず、浮きすぎない）
+    const lo = cells.reduce((a, b) => (b[0] > a[0] ? b : a));
+    const hi = cells.reduce((a, b) => (b[0] < a[0] ? b : a));
+    const x0 = this.gx(PAD + hi[0]) - 10;
+    const y0 = this.gy(PAD + hi[1]) + 2;
+    const x1 = this.gx(PAD + lo[0] + 1) + 6;
+    const y1 = this.gy(PAD + lo[1] + 1) + 2;
+    const g = this.scene.add.graphics().setDepth(0.8);
+    const th = 12;
+    g.fillStyle(0xa8e4e4, 0.95).fillPoints([{ x: x0, y: y0 }, { x: x1, y: y1 }, { x: x1, y: y1 + th }, { x: x0, y: y0 + th }], true);
+    g.fillStyle(0x7ac4c8, 0.95).fillPoints([{ x: x0, y: y0 + th - 3 }, { x: x1, y: y1 + th - 3 }, { x: x1, y: y1 + th }, { x: x0, y: y0 + th }], true);
+    g.lineStyle(2, 0xe8ffff, 0.9).lineBetween(x0 + 6, y0 + 2, x1 - 14, y1 + 2);
+    // 折れた太い根もとは崖の上に、とがった先は平地に
+    g.fillStyle(0xa8e4e4, 0.95).fillTriangle(x1, y1, x1, y1 + th, x1 + 16, y1 + th);
+    g.fillStyle(0xc8f4f4, 0.95).fillRect(x0 - 4, y0 - 2, 8, th + 4);
+    this.objects.push(g);
+    this.slope = { g };
   }
 
-  // 渡ったすぐあとに、後ろで橋が折れて落ちる（演出。前へ進む道は閉じない）
-  breakBridge() {
-    const b = this.cfg.bridge;
-    for (let col = b.col0; col <= b.col1; col++) {
-      this.layer.removeTileAt(PAD + col, PAD + b.row);
-      const s = this.scene.add.rectangle(this.gx(PAD + col) + 8, this.gy(PAD + b.row) + 4, 14, 8, 0xa8e4e4).setDepth(9);
-      this.scene.tweens.add({ targets: s, y: s.y + 140, angle: (Math.random() - 0.5) * 200, alpha: 0, duration: 900, ease: 'Quad.easeIn', onComplete: () => s.destroy() });
-    }
-    this.bridgeG?.setVisible(false);
-    Sound.play('crack');
-    Sound.play('rockfall');
-    this.bridge.broken = true;
-  }
-
-  // 溶岩に触れて入り口へ戻されたとき：つららの橋も最初の状態（倒れて橋になっている）に戻す
-  onLavaReset() {
-    if (this.bridge?.broken) this.putBridge();
-  }
+  // 溶岩に触れて入り口へ戻されたとき（坂は倒れたまま残っているので、何もしない）
+  onLavaReset() {}
 
   updateEscape(time, delta, p, paused) {
-    // 橋を渡って玉の側に着いた：後ろで橋が折れ、怒りの揺れで、ひびの岩の棚が崩れて上への階段になる。熱風が吹きはじめる
-    if (this.bridge && !this.bridge.broken && p.onGround && p.x < this.crevasse.x0 - 10 && p.body.bottom <= this.crevasse.y + 1) {
-      this.breakBridge();
-      if (!this.hot) {
-        this.hot = { start: time + 700 };
-        this.scene.time.delayedCall(700, () => this.scene.room?.features?.snow === this && this.scene.collapse());
-      }
+    // 坂を登って崖の上（玉の側）に着いた：怒りの揺れで、ひびの岩が崩れて棚の口が開く。熱風が吹きはじめる。
+    // （坂は残る。熱風で崖から落とされても、坂を登り直せる）
+    const cl = this.cfg.cliff;
+    if (this.slope && !this.hot && p.onGround && p.x < this.gx(PAD + cl.col1 + 1) - 10 && p.body.bottom <= this.gy(PAD + cl.row) + 1) {
+      this.hot = { start: time + 700 };
+      this.scene.time.delayedCall(700, () => this.scene.room?.features?.snow === this && this.scene.collapse());
     }
     const hw = this.cfg.hotWind;
     let phase = 'calm';
