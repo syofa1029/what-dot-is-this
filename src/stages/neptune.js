@@ -41,10 +41,17 @@ export default {
     // 玉座の間の入り口の岩（列180〜181）。すき間は row 125〜133 だけ（床に立った高さも含む）（ボスの体は入れない。触手と光線は通る。stage.bossStop）
     { col: 180, row: 124, w: 2, toCeiling: true, tile: 'stone' },
     { col: 180, row: 134, w: 2, toFloor: true, tile: 'stone' },
-    // 玉座の間（列184〜221）の床。玉座の足元の手前（列200〜203）だけ1段低いくぼみ（玉）。くぼみの口を、ひびの岩がふさぐ
-    { col: 184, row: 134, w: 16, toFloor: true, tile: 'stone' },
+    // 玉座の間（列182〜238）の床：左右対称の3段の階段で玉座へ上がる（段差は2行）。いちばん上の段（row 134、列199〜213）の手前、
+    // 玉座の足元（列200〜203）だけ1段低いくぼみ（玉）。くぼみの口を、ひびの岩がふさぐ（くぼみの左右の壁、列199と204は段の高さのまま）
+    { col: 182, row: 140, w: 7, toFloor: true, tile: 'stone' },
+    { col: 189, row: 138, w: 5, toFloor: true, tile: 'stone' },
+    { col: 194, row: 136, w: 5, toFloor: true, tile: 'stone' },
+    { col: 199, row: 134, w: 1, toFloor: true, tile: 'stone' },
     { col: 200, row: 137, w: 4, toFloor: true, tile: 'stone' },
-    { col: 204, row: 134, w: 18, toFloor: true, tile: 'stone' },
+    { col: 204, row: 134, w: 10, toFloor: true, tile: 'stone' },
+    { col: 214, row: 136, w: 5, toFloor: true, tile: 'stone' },
+    { col: 219, row: 138, w: 5, toFloor: true, tile: 'stone' },
+    { col: 224, row: 140, w: 15, toFloor: true, tile: 'stone' },
     { col: 200, row: 134, w: 4, h: 1, tile: 'cracked', breakable: 'throne' },
     // 海竜の玉座（壊せない黒い石）：座った体（列205〜213）と、高い背もたれ（列207〜213、上は row 102）
     { col: 205, row: 112, w: 9, h: 22, tile: 'throne' },
@@ -64,8 +71,19 @@ export default {
     { id: 'lever2', opens: 'wall2', col: 81.5, row: 148.4, post: 1.6, far: true, notFromBand: true }, // notFromBand：上の海流の帯の中からは引けない（npm run check）
     { id: 'lever3', opens: 'throne', col: 208.5, row: 100.4, post: 1.6 },
   ],
-  // 玉座の間の見た目（CrackedWalls.js の drawThroneHall）
-  throneHall: { col0: 184, col1: 222, floor: 134, throne: { col: 205, row: 102, w: 9 }, tail: { col: 218, row: 110 } },
+  // 玉座の間の見た目（src/objects/ThroneHall.js）。center：玉座（と紋章）の真ん中の列。backTop：背もたれのいちばん上の行
+  throneHall: {
+    col0: 182,
+    col1: 238,
+    center: 205.9,
+    floor: 134,
+    backTop: 101,
+    steps: [[182, 188, 140], [189, 193, 138], [194, 198, 136], [199, 213, 134], [214, 218, 136], [219, 223, 138], [224, 238, 140]],
+    // 赤い布：入り口から玉座の足元まで（くぼみの手前で止まる）と、玉座の右も対称に
+    carpet: [[182, 188, 140], [189, 193, 138], [194, 198, 136], [199, 199, 134], [214, 218, 136], [219, 223, 138], [224, 238, 140]],
+    carpetDrops: [[189, 138, 140], [194, 136, 138], [199, 134, 136], [214, 134, 136], [219, 136, 138], [224, 138, 140]],
+    entrance: { col: 180, gapFrom: 125, gapTo: 133 },
+  },
   checkpoint: { col: 118.5, row: 133 },
 
   breath: 60, // 秒

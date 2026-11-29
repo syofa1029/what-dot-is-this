@@ -419,6 +419,33 @@ const LOOPS = {
     lfo.start();
     return { gain: g, nodes: [src, lfo], max: 0.16 };
   },
+  // 海竜の玉座の間の、低い持続音（入っているあいだ。ThroneHall）
+  throneHum: () => {
+    const o1 = ctx.createOscillator();
+    o1.type = 'triangle';
+    o1.frequency.value = 49;
+    const o2 = ctx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.value = 73.5;
+    const o2g = ctx.createGain();
+    o2g.gain.value = 0.5;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.15;
+    const lg = ctx.createGain();
+    lg.gain.value = 0.25;
+    const sw = ctx.createGain();
+    sw.gain.value = 0.75;
+    lfo.connect(lg).connect(sw.gain);
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    o1.connect(sw);
+    o2.connect(o2g).connect(sw);
+    sw.connect(g).connect(sfxBus);
+    o1.start();
+    o2.start();
+    lfo.start();
+    return { gain: g, nodes: [o1, o2, lfo], max: 0.12 };
+  },
   // 逃走パートのマグマの低いうなり。音量は setLevel(0〜1) で変える（マグマが近いほど大きい）
   magmaHum: () => {
     const src = ctx.createBufferSource();

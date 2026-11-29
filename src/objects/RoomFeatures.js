@@ -6,7 +6,8 @@ import { Moon } from './Moon.js';
 import { Shadow } from './Shadow.js';
 import { TiltedRoom } from './TiltedRoom.js';
 import { SaturnPuzzle } from './SaturnPuzzle.js';
-import { CrackedWalls, drawThroneHall } from './CrackedWalls.js';
+import { CrackedWalls } from './CrackedWalls.js';
+import { ThroneHall } from './ThroneHall.js';
 import { Sound } from '../systems/Sound.js';
 import { isRequestDone, markRequestDone } from './Observer.js';
 import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
@@ -156,7 +157,7 @@ export class RoomFeatures {
     if (stage?.swim) this.setupSwim(stage, cm, rcx, rcy);
 
     // ひびの入った岩とレバー・ボタン、海竜の玉座の間（海王星）
-    if (stage?.throneHall) drawThroneHall(scene, this.toWorld, stage.throneHall, this.objects);
+    if (stage?.throneHall) this.hall = new ThroneHall(scene, { hall: stage.throneHall, toWorld: this.toWorld, cm, mapX, mapY, finale, objects: this.objects });
     if (stage?.crackLevers) this.walls = new CrackedWalls(scene, { stage, cm, layer, toWorld: this.toWorld, mapX, mapY, finale, objects: this.objects });
 
     // 大赤斑（木星）
@@ -769,6 +770,7 @@ export class RoomFeatures {
     this.tilted?.update(time, delta, player, this.isPaused());
     this.puzzle?.update(time, delta, player, this.isPaused());
     this.walls?.update(time, delta, player, this.isPaused());
+    this.hall?.update(time, delta, player);
     if (this.nextLightning && inRoom && time > this.nextLightning) {
       this.scene.cameras.main.flash(140, 255, 236, 200);
       this.nextLightning = time + 6000 + Math.random() * 6000;
@@ -1018,6 +1020,7 @@ export class RoomFeatures {
     this.moons.forEach((m) => m.destroy());
     this.tilted?.destroy();
     this.puzzle?.destroy();
+    this.hall?.destroy();
     this.enemies.forEach((e) => e.destroy());
     this.objects.forEach((o) => o.destroy());
   }

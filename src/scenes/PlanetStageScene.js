@@ -383,7 +383,8 @@ export class PlanetStageScene extends Phaser.Scene {
       this.tweens.add({ targets: ring, scale: 4, alpha: 0, duration: 400, onComplete: () => ring.destroy() });
       await this.wait(180);
     }
-    // 紋章が光る
+    // 紋章が光る。玉座の竜の目が開いて光る（ThroneHall）
+    room.features.hall?.wakeEyes();
     const glow = this.add.circle(note.x, note.y, 30, 0xc8f4ff, 0.7).setDepth(12);
     this.tweens.add({ targets: glow, scale: 3.2, alpha: { from: 0.9, to: 0.35 }, duration: 1200, ease: 'Sine.easeOut' });
     Sound.play('kiin');

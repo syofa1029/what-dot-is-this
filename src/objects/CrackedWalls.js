@@ -44,6 +44,19 @@ export class CrackedWalls {
       }
     }
     for (const g of Object.values(this.groups)) this.drawGlow(g);
+    // 玉のくぼみの口の岩（'throne'）：岩のすき間から、玉の光が漏れている。近づくと少し強くなる
+    const tg = this.groups.throne;
+    if (tg && !tg.open) {
+      const leak = scene.add.graphics().setDepth(0.52);
+      for (const [c, r] of tg.cells) {
+        const x = mapX + c * TILE;
+        const y = mapY + r * TILE;
+        leak.fillStyle(0xbfe8ff, 0.9).fillRect(x + 7, y + 6, 2, 10).fillRect(x + 2, y + 14, 12, 2);
+        leak.fillStyle(0x8ad8ff, 0.25).fillEllipse(x + 8, y + 12, 22, 10);
+      }
+      objects.push(leak);
+      tg.leak = leak;
+    }
 
     // 玉座の格子（壊せない。フィナーレでボスの叩きつけだけが砕く）
     const lat = cm.crackCells?.lattice ?? [];
@@ -119,6 +132,7 @@ export class CrackedWalls {
     g.cells = [];
     g.open = true;
     g.glow.clear();
+    g.leak?.setVisible(false);
     if (!instant) this.crumble(cells);
   }
 
@@ -188,6 +202,7 @@ export class CrackedWalls {
       const d = Math.hypot(px - g.cx, py - g.cy);
       const near = Phaser.Math.Clamp(1 - (d - 40) / 140, 0, 1);
       g.glow.setAlpha(near * (0.35 + 0.2 * Math.sin(time / 400)));
+      g.leak?.setAlpha((0.4 + 0.5 * near) * (0.85 + 0.15 * Math.sin(time / 300)));
     }
     if (!this.finale || paused) return;
     // ボタン：触れるだけで作動（↑はいらない。止まったら追いつかれるので）
@@ -380,101 +395,3 @@ function drawLatticeBars(scene, x, top, bottom) {
   return g;
 }
 
-// 海竜の玉座の間（海王星）の見た目：stage.throneHall = { col0, col1, floor, throne: { col, row, w }, tail: { col, row } }
-//   玉座の後ろの壁に、海竜の尾が壁づたいに渦を巻く模様。玉座には、座った海竜の姿を彫る（玉座そのものは THRONE のタイル）
-//   玉座の両脇に、折れた柱と、沈んだ王冠のような飾り。玉座のまわりだけ、上から光が落ちて、水がわずかに明るい
-export function drawThroneHall(scene, toWorld, hall, objects) {
-  const [, floorY] = toWorld(hall.col0, hall.floor);
-  const th = hall.throne;
-  const [tx, ty] = toWorld(th.col, th.row);
-  const tw = th.w * TILE;
-  const [sx] = toWorld(th.col - 2, 0); // 前足のあたり
-
-  // 後ろの壁の、海竜の尾の渦（玉座より奥）
-  const back = scene.add.graphics().setDepth(-1);
-  const [cx, cy] = toWorld(hall.tail.col, hall.tail.row);
-  back.lineStyle(10, 0x0e2a48, 0.9);
-  back.beginPath();
-  for (let t = 0; t <= 1; t += 0.01) {
-    const a = t * Math.PI * 5.2;
-    const rr = 10 + t * 130;
-    const x = cx + Math.cos(a) * rr;
-    const y = cy + Math.sin(a) * rr * 0.9;
-    if (t === 0) back.moveTo(x, y);
-    else back.lineTo(x, y);
-  }
-  back.strokePath();
-  back.lineStyle(2, 0x2a5a88, 0.7);
-  for (let t = 0.05; t <= 1; t += 0.035) {
-    const a = t * Math.PI * 5.2;
-    const rr = 10 + t * 130;
-    back.strokeCircle(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.9, 3 + t * 3); // 鱗
-  }
-  back.fillStyle(0x0e2a48, 0.9).fillTriangle(cx - 6, cy - 4, cx + 10, cy - 16, cx + 12, cy + 4); // 尾びれ
-  objects.push(back);
-
-  // 玉座に彫った、座った海竜（首をもたげた頭・鱗の体・前足）。タイルより手前に、うっすらと
-  const carve = scene.add.graphics().setDepth(0.3);
-  carve.lineStyle(2, 0x3a64a0, 0.75);
-  // 背もたれのふち（頭と首）
-  carve.beginPath();
-  carve.moveTo(tx + 6, ty + 150);
-  carve.lineTo(tx + 10, ty + 60);
-  carve.lineTo(tx + 22, ty + 22);
-  carve.lineTo(tx + 44, ty + 10);
-  carve.lineTo(tx + 70, ty + 16);
-  carve.lineTo(tx + 60, ty + 30);
-  carve.lineTo(tx + 34, ty + 34);
-  carve.strokePath();
-  carve.fillStyle(0x8ad0e8, 0.8).fillCircle(tx + 46, ty + 20, 2.5); // 目（彫った石の目が、かすかに光る）
-  carve.lineStyle(2, 0xc8b070, 0.7).lineBetween(tx + 40, ty + 10, tx + 34, ty - 4).lineBetween(tx + 48, ty + 9, tx + 48, ty - 6).lineBetween(tx + 56, ty + 11, tx + 62, ty - 3); // 三叉の角
-  // 体の鱗
-  carve.lineStyle(1.5, 0x2a4c80, 0.7);
-  for (let r = 0; r < 6; r++) for (let k = 0; k < 4; k++) carve.beginPath().arc(tx + 18 + k * 14 + (r % 2) * 7, ty + 70 + r * 14, 6, 0.2, Math.PI - 0.2).strokePath();
-  // 前足（座面の前で、組んだ爪）
-  carve.lineStyle(2, 0x3a64a0, 0.75);
-  carve.strokeEllipse(sx + 22, floorY - 12, 26, 14);
-  for (let k = 0; k < 3; k++) carve.lineBetween(sx + 12 + k * 7, floorY - 6, sx + 9 + k * 7, floorY);
-  objects.push(carve);
-
-  // 折れた柱と、沈んだ王冠（両脇）
-  const side = scene.add.graphics().setDepth(-0.5);
-  const pillar = (col, h, tilt) => {
-    const [px] = toWorld(col, 0);
-    side.fillStyle(0x24384c).fillRect(px - 9, floorY - h, 18, h);
-    side.fillStyle(0x3a5068).fillRect(px - 9, floorY - h, 4, h);
-    side.fillStyle(0x24384c).fillTriangle(px - 9, floorY - h, px + 9, floorY - h, px + 9 * tilt, floorY - h - 10); // 折れ口
-    side.fillStyle(0x1a2a3a).fillRect(px - 12, floorY - 8, 24, 8); // 台座
-    // 倒れた上の部分
-    side.fillStyle(0x24384c).fillRect(px + 14 * tilt - (tilt < 0 ? 40 : 0), floorY - 12, 40, 12);
-  };
-  pillar(hall.col0 + 6, 90, 1);
-  pillar(hall.col1 - 3, 120, -1);
-  const crown = (col) => {
-    const [px] = toWorld(col, 0);
-    side.fillStyle(0x8a7a38).fillRect(px - 10, floorY - 7, 20, 7);
-    side.fillStyle(0xb89a48).fillTriangle(px - 10, floorY - 7, px - 6, floorY - 16, px - 2, floorY - 7);
-    side.fillTriangle(px - 3, floorY - 7, px + 1, floorY - 18, px + 5, floorY - 7);
-    side.fillTriangle(px + 4, floorY - 7, px + 8, floorY - 15, px + 10, floorY - 7);
-    side.fillStyle(0xe87a6a).fillCircle(px + 1, floorY - 4, 1.8); // 珊瑚の玉
-    side.fillStyle(0x3a7a6a, 0.8).fillCircle(px - 8, floorY - 2, 3); // 生えた海藻
-  };
-  crown(hall.col0 + 10);
-  crown(hall.col1 - 7);
-  objects.push(side);
-
-  // 上から落ちる光（玉座のまわりだけ、水がわずかに明るい）
-  const light = scene.add.graphics().setDepth(10.51);
-  const lx = tx + tw / 2 - 30;
-  for (let k = 0; k < 4; k++) {
-    light.fillStyle(0xbfe8ff, 0.035);
-    light.fillPoints([
-      { x: lx - 40 - k * 18, y: ty - 260 },
-      { x: lx + 40 + k * 18, y: ty - 260 },
-      { x: lx + 120 + k * 30, y: floorY },
-      { x: lx - 120 - k * 30, y: floorY },
-    ], true);
-  }
-  scene.tweens.add({ targets: light, alpha: { from: 0.75, to: 1 }, duration: 2400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-  objects.push(light);
-}
