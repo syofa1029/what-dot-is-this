@@ -23,8 +23,9 @@ export const T = {
   MIRROR: 11, // 鏡の床（金星の鏡ゾーン。操作が反転する範囲を見て分かるように）
   REDSPOT: 12, // 大赤斑（木星）：触れると回転しながら弾き飛ばされる床
   RING: 13, // 土星の輪（横から見た細い帯）。上に立つと動く歩道のように運ばれる
+  ICE: 14, // メタンの氷の床（天王星）：滑る。止まりたい所で止まれない
 };
-export const TILE_NAMES = { wood: T.WOOD, fabric: T.FABRIC, shelf: T.SHELF, tv: T.TV, stone: T.STONE, metal: T.METAL, cracked: T.CRACKED, mirror: T.MIRROR, redspot: T.REDSPOT, ring: T.RING };
+export const TILE_NAMES = { wood: T.WOOD, fabric: T.FABRIC, shelf: T.SHELF, tv: T.TV, stone: T.STONE, metal: T.METAL, cracked: T.CRACKED, mirror: T.MIRROR, redspot: T.REDSPOT, ring: T.RING, ice: T.ICE };
 
 export const PAD = 3; // 枠の外の暗黒の厚み（エレベーターまでの通路の長さにもなる）
 const FRAME_THICKNESS = 1.5;

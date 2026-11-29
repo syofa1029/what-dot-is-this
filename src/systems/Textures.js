@@ -90,7 +90,7 @@ export function redrawNoise(tex) {
 }
 
 // 惑星ごとのタイルセット。margin 1 / spacing 2 で、にじみ防止に1px外側まで塗る。
-export const TILESET = { size: 16, margin: 1, spacing: 2, count: 14 };
+export const TILESET = { size: 16, margin: 1, spacing: 2, count: 15 };
 
 export function ensureTileset(scene, planet) {
   const key = 'tiles-' + planet.id;
@@ -189,6 +189,14 @@ export function ensureTileset(scene, planet) {
     p(0xf4ecc8, 0, 0, 16, 2);
     p(0xb8a870, 0, 6, 16, 2);
     p(0x9a8a58, 0, 12, 16, 4);
+  });
+  // メタンの氷の床（天王星）：青緑に白い光沢。つるつるに見えるよう、斜めの照り返し
+  draw(T.ICE, 0x7fd8d0, (x, y, p) => {
+    p(0xe8fffc, 0, 0, 16, 2);
+    p(0xbff4ee, 2, 3, 5, 1);
+    p(0xbff4ee, 9, 6, 4, 1);
+    p(0xffffff, 3, 4, 2, 1);
+    p(0x5ab0aa, 0, 13, 16, 3);
   });
 
   tex.refresh();

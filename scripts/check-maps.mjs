@@ -15,6 +15,7 @@ import { CLUES, CLUE_KIND } from '../src/config/clues.js';
 import { autoSocket, riddleReady } from '../src/systems/Progress.js';
 
 const BODY_W = 12;
+const BAND_STEER = 60; // 横向きの重力の帯の中で、左右キーで変えられる速さ（Player.js の BAND_STEER と同じ）
 const BODY_H = 26;
 const MAX_FALL = 620;
 const DT = 1 / 60;
@@ -44,7 +45,7 @@ function checkPlanet(id) {
 // プレイヤーの動きをシミュレーションして、行ける場所と、そこから goal へ行けるかを調べる
 //   windDir：追い風の向き（0 なら風なし）。from：'door'（扉の前）か 'pedestal'（台座の上）
 //   goal：'door'（扉の前）か 'orbOrDoor'（玉に届く所か扉の前）
-function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [], useItems = true, waterTop = null, waterTo = null, links: linkList = null, starts = [], deadBelowY = null, solids = [] }) {
+function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [], useItems = true, waterTop = null, waterTo = null, links: linkList = null, starts = [], deadBelowY = null, solids = [], useBands = true }) {
   const { data, cols, rows, floorRow, pedestal } = cm;
   const tw = STAGES[id]?.tailwind;
   // solids：仕掛けで閉じている所（土星の門など。stage.checkStates の solids）
@@ -69,6 +70,16 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
     v: w.dir * w.speed,
   }));
   const crossWind = (x, y) => winds.find((w) => y - 13 > w.top && y - 13 < w.bottom && x > w.x0 && x < w.x1)?.v ?? 0;
+  // 重力の帯（天王星 stage.gravityBands）：体の真ん中が帯の中なら、横の帯は dir の向きへ運ばれて下へは落ちない、
+  // 上の帯は上へ浮かぶ（Player.js と同じ数字。1/60秒ごとに 0.85 倍、0.12 ずつ近づく）
+  const bands = (useBands ? (STAGES[id]?.gravityBands ?? []) : []).map((b) => ({
+    ...b,
+    top: (PAD + b.from) * TILE,
+    bottom: (PAD + b.to + 1) * TILE,
+    x0: (PAD + b.colFrom) * TILE,
+    x1: (PAD + b.colTo + 1) * TILE,
+  }));
+  const bandAt = (x, y) => bands.find((b) => y - 13 >= b.top && y - 13 < b.bottom && x >= b.x0 && x < b.x1) ?? null;
   // 水（土星 stage.water）：浮いて、足は水面の4px下で止まる（そこに立てる）。水からのジャンプは0.75倍の速さ（Player.js と同じ）。
   // waterTop：水面の行（水位が上がった後を調べるとき）。水位が変わるのは rises の水だけ（土星の谷。飛び石の池は変わらない）
   const waters = (STAGES[id]?.water ?? []).map((w) => ({
@@ -89,11 +100,15 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
     let airborne = false;
     for (let f = 0; f < 600; f++) {
       const dir = f < switchFrame ? dirA : dirB;
+      const band = bandAt(x, y);
       // 空中の横の速さ。追い風があれば Player.js と同じく、風に運ばれ、向かいに押すと遅い
-      const vx = (windDir ? dir * WALK_SPEED * (dir === -windDir ? tw.against : 1) + windDir * tw.air : dir * WALK_SPEED) + crossWind(x, y);
+      let vx = (windDir ? dir * WALK_SPEED * (dir === -windDir ? tw.against : 1) + windDir * tw.air : dir * WALK_SPEED) + crossWind(x, y);
+      if (band?.kind === 'side') vx = band.dir * band.speed + dir * BAND_STEER;
       const nx = x + vx * DT;
       if (!hit(nx, y)) x = nx;
-      vy = Math.min(vy + g * DT, MAX_FALL);
+      if (band?.kind === 'side') vy *= 0.85;
+      else if (band) vy += (-band.speed - vy) * 0.12;
+      else vy = Math.min(vy + g * DT, MAX_FALL);
       const ny = y + vy * DT;
       if (hit(x, ny)) {
         if (vy > 0) {
@@ -117,7 +132,9 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
   }
 
   const plans = [];
-  for (const a of [-1, 0, 1]) for (const sw of [0, 8, 16, 24, 999]) for (const b of [-1, 0, 1]) plans.push([a, sw, b]);
+  // 空中で向きを変えるタイミング。250 は、上向きの帯で天井まで浮かんでから横へ出る動き（天王星）
+  const switches = bands.length ? [0, 8, 16, 24, 250, 999] : [0, 8, 16, 24, 999];
+  for (const a of [-1, 0, 1]) for (const sw of switches) for (const b of [-1, 0, 1]) plans.push([a, sw, b]);
 
   const keyOf = (x, y) => (x === -1 && y === -1 ? 'EXIT' : Math.round(x / 4) + ',' + Math.round(y));
   // 出発点：ふつうは扉の前の床。てっぺんに扉がある部屋は、穴から落ちて着地した所。
@@ -174,7 +191,8 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
   const pedL = pedestal.col * TILE;
   const pedR = (pedestal.col + 2) * TILE;
   const pedTopY = pedestal.row * TILE;
-  const nearOrb = (x, y) => x > pedL - 24 && x < pedR + 24 && y <= pedTopY + 2 * TILE;
+  // （台座より4行以上高い所は数えない：天王星の玉の部屋の屋根の上のように、あいだに天井があると届かないので）
+  const nearOrb = (x, y) => x > pedL - 24 && x < pedR + 24 && y <= pedTopY + 2 * TILE && y >= pedTopY - 4 * TILE;
   for (const [k, [x, y]] of nodes) {
     const atDoor = topDoor ? k === 'EXIT' : y === floorRow * TILE && x < (cm.ledgeEnd - 1) * TILE;
     if (atDoor || (goal === 'orbOrDoor' && nearOrb(x, y)) || (goal === 'fn' && goalFn(x, y))) {
@@ -318,7 +336,7 @@ function checkEscapeClimb(id) {
   const goalX = (climb.shelfCol + (climb.shelfW ?? 3)) * TILE; // 棚の上に立てたら（棚の左端の穴へ入る）
   // goal 'fn'：棚（か入り口）へたどり着ける場所を集める。たどり着けない場所のうち、溶岩が満ちきる高さより上にあるものは詰み
   // （溶岩より下の場所は、溶岩に触れると部屋の入り口へ戻されるので詰みにならない）
-  const r = analyze(id, planet, { ...cm, data }, { windDir: 0, from: 'door', goal: 'fn', useItems: false, deadBelowY: escapeLavaRow(cm, stage) * TILE, goalFn: (x, y) => y === goalY && x < goalX });
+  const r = analyze(id, planet, { ...cm, data }, { windDir: 0, from: 'door', goal: 'fn', useItems: false, useBands: false, deadBelowY: escapeLavaRow(cm, stage) * TILE, goalFn: (x, y) => y === goalY && x < goalX });
   const lavaY = escapeLavaRow(cm, stage) * TILE;
   const stuck = r.trapped.filter(([, y]) => y <= lavaY);
   const below = r.trapped.length - stuck.length;

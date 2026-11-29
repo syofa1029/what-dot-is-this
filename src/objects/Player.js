@@ -9,6 +9,10 @@ const SQUASH_MS = 120; // 着地でつぶれて戻るまで
 const BODY_W = 12; // 当たり判定（見た目が伸び縮みしても変えない）
 const BODY_H = 26;
 const JUMP_BUFFER_MS = 110;
+// メタンの氷の床（天王星）：地面の上で速さが目標に近づく割合（1秒あたり）。小さいほど滑る
+export const ICE_GRIP = 2.2;
+// 横向きの重力の帯の中で、左右キーで変えられる速さ（px/秒）
+export const BAND_STEER = 60;
 
 export class Player extends Phaser.Physics.Arcade.Sprite {
   constructor(scene, x, y, gravityMultiplier = 1) {
@@ -30,6 +34,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.lastJumpPress = -9999;
     this.jumpCut = false;
     this.windX = 0;
+    this.band = null; // 天王星の重力の帯（TiltedRoom が毎フレーム決める）
+    this.onIce = false; // 天王星のメタンの氷の床の上か（TiltedRoom が毎フレーム決める）
+    this.iceVX = 0;
     this.mirrored = false;
     this.launchedAt = -9999;
     this.launchedUntil = 0;
@@ -202,6 +209,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const speed = swimming ? WALK_SPEED * 0.72 : inWater ? WALK_SPEED * 0.65 : WALK_SPEED; // 水の中はゆっくり
     // windX：火星の砂嵐などの横風、conveyX：土星の輪（動く歩道）
     this.setVelocityX(dir * speed + this.windX + this.conveyX);
+    // メタンの氷の床（天王星）：onIce はシーン側が毎フレーム決める。地面の上では速さがゆっくりしか変わらない（滑る）
+    const dtSec = this.scene.game.loop.delta / 1000;
+    if (this.onIce && this.onGround) {
+      this.iceVX += (dir * speed - this.iceVX) * Math.min(1, ICE_GRIP * dtSec);
+      this.setVelocityX(this.iceVX + this.windX);
+    } else this.iceVX = this.body.velocity.x - this.windX;
     if (dir !== 0) this.setFlipX(dir < 0);
     // 坂の歩道（土星）：立ち止まっていても、運ばれて1マスの段差を登る
     this.tryStepUp(dir || Math.sign(this.conveyX));
@@ -211,6 +224,27 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.pending.jump = false;
     }
     const jumpHeld = k.z.isDown || k.space.isDown;
+
+    // 重力の帯（天王星）：band はシーン側が毎フレーム決める（DESIGN.md「天王星」）。
+    //   { kind: 'side', dir, speed }  横向きの帯：下へは落ちず、dir の向きへ運ばれる（横に落ちていく）。左右キーで少しだけ速さを変えられる
+    //   { kind: 'up', speed }         上向きの帯：上へ浮いていく。左右には歩ける。天井に当たったら止まるだけ
+    // 数字は scripts/check-maps.mjs のシミュレーションと同じ（1/60秒ごとに 0.85 倍、0.12 ずつ近づく）
+    const band = this.band;
+    if (band) {
+      this.body.setAllowGravity(false);
+      this.wasInWater = true; // 帯を出たら重力を戻す
+      const f = dtSec * 60;
+      if (band.kind === 'side') {
+        this.setVelocityX(band.dir * band.speed + dir * BAND_STEER);
+        this.setVelocityY(this.body.velocity.y * Math.pow(0.85, f));
+      } else {
+        const vy = this.body.velocity.y;
+        this.setVelocityY(vy + (-band.speed - vy) * Math.min(1, 0.12 * f));
+      }
+      this.lastJumpPress = -9999;
+      this.applyScale(1, 1);
+      return;
+    }
 
     if (swimming) {
       // ゆっくり沈み、ジャンプボタンを押すたびに上へ水をかく

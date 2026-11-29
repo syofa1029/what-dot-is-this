@@ -4,9 +4,14 @@
 //   spinners    回る足場：棒が中心を軸にゆっくり逆回り（反時計回り）に回り、両端の板に乗ると運ばれる（月と同じ一方通行の足場）
 //   ice         落ちてくる氷塊：画面の上のふちの、落ちる場所が0.6秒光ってから落ちる。当たると攻撃（弾かれる）。
 //               足場の上に落ちると割れずに数秒だけ残り、乗れる足場になる（登るときの近道）
+//   gravityBands 重力の帯：青く光る帯。中に入ると矢印の向きへ「落ちる」（side：横へ運ばれる、up：上へ浮かぶ）。
+//               プレイヤーの絵も向きに合わせて回す（画面は回さない）。帯の中の動きは Player.js（player.band）
+//   sleet       横向きに降る氷の粒：横向きの帯と横向きの風の中を、流れる向きへ飛ぶ。当たると押される（攻撃ではない）
+//   ice（タイル）メタンの氷の床：足元が氷のタイルなら player.onIce（Player.js で滑る）
 //   tiltDecor   横倒しの家具の模様（倒れた本棚、斜めの額縁、横向きの扉・時計・看板）。背景に埋め込む
 // 座標は「円の左上 = (0,0)」のタイル座標（toWorld）。
 import { TILE } from '../config/planets.js';
+import { T } from '../systems/CircleMap.js';
 import { Moon } from './Moon.js';
 import { Sound } from '../systems/Sound.js';
 import { dust, sparkle } from '../systems/Feel.js';
@@ -43,6 +48,8 @@ export class TiltedRoom {
     if (stage.tiltDecor) this.drawDecor(stage.tiltDecor, toWorld);
     if (!explore) return; // 逃走パートでは模様だけ
     this.setupWinds(stage.crossWinds ?? [], toWorld);
+    this.setupBands(stage.gravityBands ?? [], toWorld);
+    this.sleet = stage.sleet ? { ...stage.sleet, next: 0, grains: [] } : null;
     this.spinners = (stage.spinners ?? []).map((sp) => this.makeSpinner(sp, toWorld, player));
     this.ice = stage.ice ? { ...stage.ice, next: scene.time.now + 3000, falling: [], landed: [] } : null;
   }
@@ -71,6 +78,99 @@ export class TiltedRoom {
       this.objects.push(g, ...streaks);
       return { ...w, x0, x1, top, bottom, streaks };
     });
+  }
+
+  // ---------- 重力の帯 ----------
+  // 帯は青く光り、中に矢印（入る前に、どちらへ落ちるか分かる）。矢印はゆっくり流れる
+  setupBands(list, toWorld) {
+    const scene = this.scene;
+    this.bands = list.map((b) => {
+      const [x0, top] = toWorld(b.colFrom, b.from);
+      const [x1, bottom] = toWorld(b.colTo + 1, b.to + 1);
+      const g = scene.add.graphics().setDepth(-0.55);
+      g.fillStyle(0x58a8ff, 0.13).fillRect(x0, top, x1 - x0, bottom - top);
+      g.lineStyle(2, 0x9ad4ff, 0.7).strokeRect(x0 + 1, top + 1, x1 - x0 - 2, bottom - top - 2);
+      g.lineStyle(6, 0x58a8ff, 0.15).strokeRect(x0 - 2, top - 2, x1 - x0 + 4, bottom - top + 4);
+      const arrows = scene.add.graphics().setDepth(-0.5);
+      this.objects.push(g, arrows);
+      return { ...b, x0, x1, top, bottom, arrows, off: 0 };
+    });
+  }
+
+  drawBandArrows(b, dt) {
+    const g = b.arrows;
+    g.clear();
+    const side = b.kind === 'side';
+    const step = 40;
+    b.off = (b.off + dt * 30) % step;
+    g.lineStyle(3, 0xd8f0ff, 0.75);
+    if (side) {
+      const cy = (b.top + b.bottom) / 2;
+      for (let x = b.x0 + 14 + (b.dir > 0 ? b.off : step - b.off); x < b.x1 - 10; x += step) {
+        const d = b.dir * 7;
+        for (const y of [cy - 30, cy + 30].filter((yy) => yy > b.top + 10 && yy < b.bottom - 10).concat([cy])) g.lineBetween(x - d, y - 7, x + d, y).lineBetween(x + d, y, x - d, y + 7);
+      }
+    } else {
+      const cx = (b.x0 + b.x1) / 2;
+      for (let y = b.bottom - 14 - b.off; y > b.top + 10; y -= step) g.lineBetween(cx - 8, y + 7, cx, y).lineBetween(cx, y, cx + 8, y + 7);
+    }
+  }
+
+  // プレイヤーがどの帯の中か（体の真ん中で見る。scripts/check-maps.mjs と同じ）
+  bandAt(player) {
+    const y = player.body.bottom - 13;
+    return this.bands.find((b) => y >= b.top && y < b.bottom && player.x >= b.x0 && player.x < b.x1) ?? null;
+  }
+
+  updateBands(time, delta, player, paused) {
+    const dt = delta / 1000;
+    for (const b of this.bands) this.drawBandArrows(b, dt);
+    const b = paused ? null : this.bandAt(player);
+    if (b && !player.band) Sound.play('wind', { dur: 0.6 });
+    player.band = b ? { kind: b.kind, dir: b.dir ?? 0, speed: b.speed } : null;
+    // 絵の向き：横の帯では横倒し、上の帯では逆さま（ゆっくり回す。弾かれて回っているときはさわらない）
+    const target = !b ? 0 : b.kind === 'side' ? b.dir * 90 : 180;
+    if (!this.scene.tweens.isTweening(player)) {
+      const d = target - player.angle;
+      player.angle = Math.abs(d) < 2 ? target : player.angle + d * Math.min(1, dt * 10);
+    }
+  }
+
+  // ---------- 横向きに降る氷の粒 ----------
+  // 横向きの帯と横向きの風の中で、プレイヤーの近くに、流れる向きへ飛ぶ粒を出す。横向きの帯の中では、雨のように見える
+  updateSleet(time, delta, player, paused) {
+    const S = this.sleet;
+    const scene = this.scene;
+    const dt = delta / 1000;
+    const zones = [...this.bands.filter((b) => b.kind === 'side'), ...(this.winds ?? [])];
+    if (!paused && time > S.next) {
+      S.next = time + S.every * (0.6 + Math.random() * 0.8);
+      // プレイヤーに近いゾーン（上下 260px 以内）から
+      const z = zones.find((zz) => player.y > zz.top - 260 && player.y < zz.bottom + 260 && player.x > zz.x0 - 200 && player.x < zz.x1 + 200);
+      if (z) {
+        const y = z.top + 6 + Math.random() * (z.bottom - z.top - 12);
+        const x = z.dir > 0 ? z.x0 : z.x1;
+        const g = scene.add.rectangle(x, y, 10, 3, 0xe8fbff, 0.9).setDepth(9.5).setAngle(z.dir > 0 ? 8 : -8);
+        this.objects.push(g);
+        S.grains.push({ g, dir: z.dir, x0: z.x0, x1: z.x1, hit: false });
+      }
+    }
+    for (const gr of S.grains) {
+      if (paused) continue;
+      gr.g.x += gr.dir * S.speed * dt;
+      const b = player.body;
+      if (!gr.hit && Math.abs(gr.g.x - player.x) < 10 && gr.g.y > b.top && gr.g.y < b.bottom) {
+        // 当たった：押される（攻撃ではないので数えない）
+        gr.hit = true;
+        player.knock(gr.dir * S.push, -60, 140);
+        sparkle(scene, gr.g.x, gr.g.y, { count: 4, color: 0xe8fbff, depth: 9.6 });
+        Sound.play('iceFall');
+        gr.done = true;
+      }
+      if (gr.g.x < gr.x0 - 4 || gr.g.x > gr.x1 + 4) gr.done = true;
+      if (gr.done) gr.g.destroy();
+    }
+    S.grains = S.grains.filter((gr) => !gr.done);
   }
 
   // ---------- 回る足場 ----------
@@ -206,10 +306,21 @@ export class TiltedRoom {
       sp.rod.rotation = sp.pads[0].angle;
     }
     if (this.ice) this.updateIce(time, delta, player, paused);
+    if (this.bands?.length) this.updateBands(time, delta, player, paused);
+    if (this.sleet) this.updateSleet(time, delta, player, paused);
+    // メタンの氷の床：足元のタイルが氷なら滑る
+    const t = this.layer.getTileAtWorldXY(player.x, player.body.bottom + 4);
+    player.onIce = !!t && t.index === T.ICE && player.body.blocked.down;
   }
 
-  // ミスのあと：落ちている氷を消す
+  // ミスのあと：落ちている氷・氷の粒を消す
   reset() {
+    for (const gr of this.sleet?.grains ?? []) gr.g.destroy();
+    if (this.sleet) this.sleet.grains = [];
+    if (this.player) {
+      this.player.band = null;
+      this.player.onIce = false;
+    }
     if (!this.ice) return;
     for (const f of this.ice.falling) {
       f.warn?.destroy();
@@ -220,6 +331,7 @@ export class TiltedRoom {
   }
 
   destroy() {
+    if (this.player) this.player.angle = 0;
     for (const sp of this.spinners ?? []) sp.pads.forEach((m) => m.destroy());
     for (const l of this.ice?.landed ?? []) {
       l.collider.destroy();

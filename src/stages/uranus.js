@@ -9,6 +9,7 @@ const LANE_A = 119; // 左のレーン（列119〜123）
 const LANE_B = 128; // 右のレーン（列128〜132）。2本のレーンの間は4マスあける（薄い足場へ跳び上がる所で頭をぶつけない）
 const STEP = 5; // 足場の段差（行）
 const LEDGE_ROW = 128; // 中ほどの広い棚（望遠鏡）
+const ICE_ROWS = [158, 188, 218]; // メタンの氷の床にする、2本のレーンの間まで伸ばした足場（滑る。止まりたい所で止まれない）
 
 const platforms = [
   // 穴の真下の着地場所（穴は列125〜128）。ここから跳ぶと穴に入って戻れる。
@@ -22,11 +23,17 @@ for (let k = 1, row = 8 + STEP; row <= 248; k++, row += STEP) {
   } else if (k % 6 === 0) {
     // 6段ごとに、右のレーンの足場を2本のレーンの間（列124〜127）まで伸ばす。
     // レーンの間はてっぺんから底まで続く縦の抜け道なので、跳びそこねたときに底まで落ちないよう受け止める（落ちても約30行で済む）
-    platforms.push({ col: LANE_B - 4, row, w: 9, h: 1, tile: 'stone' });
+    platforms.push({ col: LANE_B - 4, row, w: 9, h: 1, tile: ICE_ROWS.includes(row) ? 'ice' : 'stone' });
   } else {
     platforms.push({ col: k % 2 ? LANE_A : LANE_B, row, w: 5, h: 1, tile: 'stone' });
   }
 }
+// 玉の部屋（右下）：横向きの帯（→）で氷の棚へ運ばれ、上向きの帯（↑）で玉のくぼみへ浮かび上がる（下 → 横 → 上）
+platforms.push({ col: 158, row: 231, w: 14, h: 1, tile: 'ice' }); // 氷の棚（メタンの氷。東の端の上に上向きの帯）。床からもレーンからも届かない
+platforms.push({ col: 172, row: 202, w: 9, h: 1, tile: 'stone' }); // 玉のくぼみの床（台座）。東へ降りれば床へ落ちて帰れる
+// 玉の部屋の屋根（列134〜右の内壁、row 194）：上（望遠鏡の棚など）から落ちて、帯を通らずに氷の棚や玉のくぼみへ着かないように。
+// 上向きの帯で浮かび上がっても、この屋根に当たるだけ。屋根の上に落ちても、西の端から縦穴へ戻れる
+platforms.push({ col: 134, row: 194, w: 100, h: 1, tile: 'stone' });
 // 上ルートの伏線：穴の左の、ひびの入った岩でふさがれた棚（逃走パートで崩す）。
 // 棚は左の内壁まで伸ばして、棚の上の空間を左からも入れないようにする
 platforms.push({ col: 89, row: 7, w: 20, h: 1, tile: 'stone' });
@@ -51,8 +58,18 @@ export default {
     { from: 78, to: 90, colFrom: 98, colTo: 156, dir: -1, speed: 70 },
     { from: 150, to: 162, colFrom: 98, colTo: 156, dir: 1, speed: 70 },
     { from: 185, to: 197, colFrom: 98, colTo: 156, dir: -1, speed: 70 },
-    { from: 218, to: 230, colFrom: 98, colTo: 156, dir: 1, speed: 70 },
   ],
+  // 重力の帯（DESIGN.md「天王星」）：青く光る帯。中に入ると、矢印の向きへ「落ちる」（プレイヤーの絵も回る。画面は回さない）。
+  //   side：下へは落ちず、dir の向きへ speed px/秒で運ばれる。up：上へ speed px/秒で浮かぶ（天井に当たったら止まるだけ）。
+  //   帯を出ると、ふつうの重力に戻る。中の数字は objects/Player.js と scripts/check-maps.mjs のシミュレーションで同じ
+  //   玉に届くには、下（縦穴）→ 横（帯1）→ 上（帯2）と、2回向きを変える。帰りは帯3（←）で縦穴へ戻るか、くぼみの東から床へ降りる
+  gravityBands: [
+    { kind: 'side', dir: 1, from: 222, to: 229, colFrom: 134, colTo: 157, speed: 260 }, // 帯1（→）：右のレーンから氷の棚へ
+    { kind: 'up', from: 195, to: 230, colFrom: 168, colTo: 171, speed: 150 }, // 帯2（↑）：氷の棚の東の端から、玉のくぼみの高さへ
+    { kind: 'side', dir: -1, from: 206, to: 213, colFrom: 134, colTo: 167, speed: 260 }, // 帯3（←）：帯2の上のほうから、縦穴へ戻る
+  ],
+  // 横向きに降る氷の粒：横向きの帯と横向きの風の中を、流れる向きへ飛ぶ。当たると押される（攻撃ではない。数えない）
+  sleet: { every: 380, speed: 430, push: 170 },
   // 回る足場：中心（col, row）のまわりを、半径 radius 行の棒が period 秒で逆回り（反時計回り）に1周。両端の板に乗れる。
   // レーンの外側に置く（通らなくても進めるが、乗ると高さを稼げる）
   spinners: [
@@ -79,8 +96,8 @@ export default {
     { kind: 'frame', col: 150, row: 240, angle: 75 },
   ],
 
-  // 玉の台座：いちばん下の床の真ん中
-  pedestal: { col: 126, row: 252 }, // 床（row 253）の上
+  // 玉の台座：右下の玉のくぼみ（row 202 の床の上）
+  pedestal: { col: 176, row: 201 },
 
   checkpoint: { col: 132.5, row: LEDGE_ROW },
 
