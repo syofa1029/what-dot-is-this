@@ -24,7 +24,9 @@ export class RoomFeatures {
    * @param opts.onHit     攻撃（敵・雷）を受けたときに呼ぶ（引数は攻撃の x。弾かれる向きを決める）。死なない（systems/Run.js）
    * @param opts.isPaused  true の間は敵が止まる（メッセージ表示中など）
    */
-  constructor(scene, { planet, stage, cm, mapX, mapY, layer, player, onMiss, onHit, isPaused }) {
+  constructor(scene, { planet, stage, cm, mapX, mapY, layer, player, onMiss, onHit, isPaused, finale = false }) {
+    this.finale = finale; // 海王星のフィナーレ（渦は finale: true のものだけ）
+    this.player0 = player;
     this.scene = scene;
     this.planet = planet;
     this.stage = stage;
@@ -428,25 +430,53 @@ export class RoomFeatures {
       return { x, y, r, gfx: g, popped: false }; // popped：フィナーレでボスの叩きつけに当たってはじけた（元に戻らない）
     });
 
-    // 黒い渦（大暗斑）：ゆっくり回る渦巻き。真ん中は真っ黒
-    const v = stage.vortex;
-    const [vx, vy] = this.toWorld(v.col, v.row);
-    this.vortex = { x: vx, y: vy, R: v.radius * TILE, core: v.core * TILE, pull: v.pull };
-    const vg = scene.add.graphics({ x: vx, y: vy }).setDepth(10.55);
-    for (let k = 0; k < 4; k++) {
-      vg.lineStyle(3, 0x02040c, 0.55 - k * 0.1);
-      vg.beginPath();
-      for (let t = 0; t < 1; t += 0.02) {
-        const a = k * (Math.PI / 2) + t * Math.PI * 3;
-        const rr = this.vortex.core + t * (this.vortex.R - this.vortex.core);
-        if (t === 0) vg.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-        else vg.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    // 黒い渦（大暗斑）：小・中・大の3種類。ゆっくり回る渦巻き。真ん中は真っ黒。いくつかは動く（stages/neptune.js の vortices）
+    const list = (stage.vortices ?? [stage.vortex]).filter((v) => v && (!this.finale || v.finale));
+    this.vortices = list.map((v) => {
+      const [hx, hy] = this.toWorld(v.col, v.row);
+      const R = v.radius * TILE;
+      const core = (v.core ?? 0) * TILE;
+      const vg = scene.add.graphics({ x: hx, y: hy }).setDepth(10.55);
+      const arms = v.size === 'small' ? 3 : 4;
+      const turns = v.size === 'large' ? 3.4 : v.size === 'medium' ? 2.6 : 1.8;
+      for (let k = 0; k < arms; k++) {
+        vg.lineStyle(v.size === 'small' ? 2 : 3, 0x02040c, 0.55 - k * 0.1);
+        vg.beginPath();
+        for (let t = 0; t < 1; t += 0.02) {
+          const a = k * ((Math.PI * 2) / arms) + t * Math.PI * turns;
+          const rr = Math.max(4, core) + t * (R - Math.max(4, core));
+          if (t === 0) vg.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+          else vg.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        }
+        vg.strokePath();
       }
-      vg.strokePath();
-    }
-    vg.fillStyle(0x000000, 0.95).fillCircle(0, 0, this.vortex.core);
-    this.vortexGfx = vg;
-    this.objects.push(vg);
+      vg.fillStyle(0x000000, 0.95).fillCircle(0, 0, Math.max(5, core));
+      // 大きい渦は、引っぱる範囲のふちがうっすら暗い（近づく前に分かる）
+      if (v.size === 'large') vg.fillStyle(0x000010, 0.12).fillCircle(0, 0, R);
+      this.objects.push(vg);
+      const move = v.move ? { ...v.move, dx: (v.move.dx ?? 0) * TILE, dy: (v.move.dy ?? 0) * TILE, r: (v.move.r ?? 0) * TILE } : null;
+      return { ...v, hx, hy, x: hx, y: hy, R, core, gfx: vg, move, freeUntil: 0 };
+    });
+    this.trap = null; // 吸い込まれている渦 { v, until }
+
+    // 海流の帯（いつも流れている）：横へ流れる細い光の筋で見せる
+    this.currentBands = (stage.currents ?? []).map((c) => {
+      const [x0, top] = this.toWorld(c.colFrom, c.from);
+      const [x1, bottom] = this.toWorld(c.colTo + 1, c.to + 1);
+      const g = scene.add.graphics().setDepth(10.52);
+      g.fillStyle(0x8ad8ff, 0.06).fillRect(x0, top, x1 - x0, bottom - top);
+      g.lineStyle(2, 0xbfeaff, 0.35);
+      for (let x = x0 + 16; x < x1 - 16; x += 48) for (const y of [top + 4, bottom - 4]) g.lineBetween(x - c.dir * 6, y - 4, x + c.dir * 6, y).lineBetween(x + c.dir * 6, y, x - c.dir * 6, y + 4);
+      const streaks = Array.from({ length: Math.round(((x1 - x0) * (bottom - top)) / 7000) }, () =>
+        scene.add.rectangle(x0 + Math.random() * (x1 - x0), top + 6 + Math.random() * (bottom - top - 12), 14 + Math.random() * 22, 1.5, 0xd8f4ff, 0.45).setDepth(10.53),
+      );
+      this.objects.push(g, ...streaks);
+      return { ...c, x0, x1, top, bottom, streaks };
+    });
+
+    // 息が残り少ないとき、画面のふちを暗くする（カメラのビネット。WebGL のときだけ）
+    const cam = scene.cameras.main;
+    this.breathVignette = cam.postFX ? cam.postFX.addVignette(0.5, 0.5, 0.9, 0) : null;
 
     // 海流
     this.current = stage.current;
@@ -489,19 +519,86 @@ export class RoomFeatures {
     this.breathBar.width = 200 * ratio;
     this.breathBar.setFillStyle(ratio < 0.25 ? (Math.floor(time / 200) % 2 ? 0xff5040 : 0xffa080) : 0x8ad8ff);
 
-    // 黒い渦：近いほど強く引き寄せ、真ん中に入ったらミス
-    const v = this.vortex;
-    this.vortexGfx.rotation = -time / 900;
-    const dx = v.x - pcx;
-    const dy = v.y - pcy;
-    const d = Math.hypot(dx, dy);
-    if (inWater && !paused) {
-      if (d < v.core) this.onMiss?.();
-      else if (d < v.R) {
-        const speed = v.pull * (0.4 + 1.6 * (1 - d / v.R));
-        player.x += (dx / d) * speed * dt;
-        player.y += (dy / d) * speed * dt;
+    // 黒い渦：近いほど強く引き寄せる。中・大の真ん中に入ると、trap ミリ秒抜け出せない（息が速く減る）。死なない
+    let drain = 1; // 息の減る速さ（倍）
+    for (const v of this.vortices) {
+      if (v.move && !paused) {
+        const ph = ((time - this.startTime) / 1000 / v.move.period) * Math.PI * 2;
+        if (v.move.kind === 'circle') {
+          v.x = v.hx + Math.cos(ph) * v.move.r;
+          v.y = v.hy + Math.sin(ph) * v.move.r;
+        } else {
+          v.x = v.hx + Math.sin(ph) * v.move.dx;
+          v.y = v.hy + Math.sin(ph) * v.move.dy;
+        }
+        v.gfx.setPosition(v.x, v.y);
       }
+      v.gfx.rotation = -time / (v.size === 'small' ? 600 : 900);
+    }
+    if (this.trap) {
+      const { v } = this.trap;
+      drain = 3.5;
+      player.setVelocity(0, 0);
+      player.x += (v.x - pcx) * Math.min(1, dt * 8);
+      player.y += (v.y - pcy) * Math.min(1, dt * 8);
+      player.angle = (player.angle + dt * 540) % 360; // 渦の中で回される
+      if (!paused && time > this.trap.until) {
+        // 抜け出した：入ってきた向きへ押し出され、少しのあいだはその渦に引っぱられない
+        v.freeUntil = time + 1600;
+        player.angle = 0;
+        player.knock(this.trap.outX * 260, this.trap.outY * 260, 260);
+        this.trap = null;
+      }
+    } else if (inWater && !paused) {
+      for (const v of this.vortices) {
+        if (time < v.freeUntil) continue;
+        const dx = v.x - pcx;
+        const dy = v.y - pcy;
+        const d = Math.hypot(dx, dy) || 1;
+        if (v.core && d < v.core) {
+          // 吸い込まれた：抜け出せない（息が減るだけ）
+          this.trap = { v, until: time + (v.trap ?? 2500), outX: -dx / d, outY: -dy / d };
+          Sound.play('bubbleRush');
+          this.scene.cameras.main.shake(200, 0.004);
+          break;
+        }
+        if (d < v.R) {
+          const speed = v.pull * (0.4 + 1.6 * (1 - d / v.R));
+          player.x += (dx / d) * speed * dt;
+          player.y += (dy / d) * speed * dt;
+        }
+      }
+    }
+
+    // 海流の帯：流される。逆らって泳ぐと息が速く減る
+    let bandFlow = 0;
+    for (const c of this.currentBands) {
+      for (const st of c.streaks) {
+        st.x += c.dir * (c.speed * 2.5 + st.width * 3) * dt;
+        if (c.dir > 0 && st.x > c.x1) st.x = c.x0;
+        if (c.dir < 0 && st.x < c.x0) st.x = c.x1;
+      }
+      if (inWater && pcy > c.top && pcy < c.bottom && pcx > c.x0 && pcx < c.x1) {
+        bandFlow = c.dir * c.speed;
+        const k = player.keys;
+        const input = (k?.right?.isDown ? 1 : 0) - (k?.left?.isDown ? 1 : 0);
+        if (input === -c.dir) drain = Math.max(drain, c.drain ?? 2);
+      }
+    }
+
+    // 息：減る速さは drain 倍（渦に吸い込まれているとき・海流の帯に逆らっているとき）
+    if (!paused && !inAir && drain > 1 && this.breath > 0) {
+      this.breath -= dt * (drain - 1);
+      if (this.breath <= 0) {
+        this.breath = 0;
+        this.onMiss?.();
+      }
+    }
+    // 息が残り少ない（3割より下）と、画面のふちが暗くなる
+    if (this.breathVignette) {
+      const low = Math.max(0, 1 - this.breath / (this.breathMax * 0.3));
+      this.breathVignette.strength = low * 0.85 * (0.85 + 0.15 * Math.sin(time / 180));
+      this.breathVignette.radius = 0.9 - low * 0.35;
     }
 
     // 海流：凪 → 予告（泡が流れる）→ 横へ押し流す。向きは毎回入れ替わる
@@ -514,7 +611,7 @@ export class RoomFeatures {
     const warning = t >= calm && !flowing;
     this.currentPhase = flowing ? 'flow' : warning ? 'warn' : 'calm';
     this.currentDir = dir;
-    player.windX = inWater && flowing ? dir * speed : 0;
+    player.windX = (inWater && flowing ? dir * speed : 0) + (inWater ? bandFlow : 0);
     const k = flowing ? 1 : warning ? 0.6 : 0;
     const bspeed = (300 + 500 * k) * dt;
     for (const b of this.bubbles) {
@@ -738,7 +835,11 @@ export class RoomFeatures {
   reset() {
     this.enemies.forEach((e) => e.reset());
     if (this.mz) this.mz.inside = null;
-    if (this.swim) this.breath = this.breathMax; // 海王星：息は満タンから
+    if (this.swim) {
+      this.breath = this.breathMax; // 海王星：息は満タンから
+      this.trap = null;
+      this.player0?.setAngle?.(0);
+    }
     this.tilted?.reset();
     this.puzzle?.reset();
     if (this.tail) {
@@ -878,6 +979,14 @@ export class RoomFeatures {
       player.inUpdraft = false;
       player.canGlide = false;
       player.body.setAllowGravity(true);
+    }
+    if (this.breathVignette) {
+      this.scene.cameras.main.postFX?.remove(this.breathVignette);
+      this.breathVignette = null;
+    }
+    if (this.trap) {
+      this.trap = null;
+      this.player0?.setAngle?.(0);
     }
     if (this.blur) {
       this.scene.tweens.killTweensOf(this.blur);

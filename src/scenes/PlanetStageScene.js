@@ -201,6 +201,7 @@ export class PlanetStageScene extends Phaser.Scene {
       onMiss: () => this.miss(),
       onHit: (x) => this.hurt(x),
       isPaused: () => this.busy,
+      finale: mode === 'finale',
     });
 
     this.player.setGravityMultiplier(planet.gravity);
