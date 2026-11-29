@@ -47,6 +47,9 @@ export class ThroneHall {
     const rcy = mapY + cm.cy * TILE;
     const R = (cm.R - 1.5) * TILE;
     this.topAt = (x) => rcy - Math.sqrt(Math.max(0, R * R - (x - rcx) ** 2));
+    this.rcx = rcx;
+    this.rcy = rcy;
+    this.Rout = cm.R * TILE; // 枠の外側のふち（これより外は暗黒）
     // その列の床の上面（階段）
     this.floorAt = (x) => {
       const c = (x - mapX) / TILE - 3; // PAD
@@ -247,17 +250,33 @@ export class ThroneHall {
     this.far.add([this.eyeGlow, this.eyes]);
   }
 
-  // 竜が目を覚ますときのカメラ（PlanetStageScene.startFinale）：奥の玉座の真ん中へ寄せ、竜の頭と目と、できれば下の紋章（fromY）も入る倍率。
-  // カメラの真ん中が玉座の真ん中（tx）のとき、奥の層はほかの層と同じ位置に見える（コンストラクタの far.x）
-  wakeView(fromY) {
+  // 竜が目を覚ますときのカメラ（PlanetStageScene.startFinale）：竜の頭・目と、紋章（fromX, fromY）の両方が画面に入り、
+  // 画面が円の内側（円の外の暗黒が映らない）に収まる中で、いちばん引ける倍率（0.4 倍から探す）と、カメラの真ん中。
+  // 奥の層（玉座・目）はカメラの 0.35 倍しか動かないので、カメラの真ん中を玉座より左へ寄せても、目は画面の中に残る（ただし門より右）
+  wakeView(fromX, fromY) {
     const cam = this.scene.cameras.main;
     const top = this.eyeY - 140; // 角の先まで
     const bottom = fromY + 90;
-    // 引きすぎると部屋の外（円の外の暗黒）まで映るので、0.55 倍より引かない。そのときは頭と目を優先して、上を合わせる
-    const zoom = Math.max(0.55, Math.min(0.8, cam.height / (bottom - top)));
-    const viewH = cam.height / zoom;
-    const y = viewH >= bottom - top ? (top + bottom) / 2 : top + viewH / 2;
-    return { x: this.tx, y, zoom };
+    const inside = (x, y) => Math.hypot(x - this.rcx, y - this.rcy) <= this.Rout;
+    for (let z = 0.4; z <= 0.8001; z += 0.01) {
+      const vw = cam.width / z;
+      const vh = cam.height / z;
+      if (vh < bottom - top) continue;
+      for (let k = 0; k <= 4; k++) {
+        const cy = bottom - vh / 2 + ((top + vh / 2 - (bottom - vh / 2)) * k) / 4;
+        for (let cx = fromX - vw / 2 + 80; cx <= fromX + vw / 2 - 80; cx += 16) {
+          const eyeX = this.tx + (1 - PARALLAX_FAR) * (cx - this.tx); // 目が画面に見える位置
+          if (Math.abs(eyeX - cx) > vw / 2 - 120) continue;
+          if (eyeX - 160 < this.entranceX) continue; // 奥の層は門より右にしか見えない（マスク）。頭が門の左にはみ出さないように
+          const x0 = cx - vw / 2;
+          const x1 = cx + vw / 2;
+          const y0 = cy - vh / 2;
+          const y1 = cy + vh / 2;
+          if ([[x0, y0], [x1, y0], [x0, y1], [x1, y1]].every(([x, y]) => inside(x, y))) return { x: cx, y: cy, zoom: Math.round(z * 100) / 100 };
+        }
+      }
+    }
+    return { x: this.tx, y: (top + bottom) / 2, zoom: 0.8 };
   }
 
   // 7つの星珠がはまった：竜の目が光る（フィナーレ）。目のまわりの水も明るくなる

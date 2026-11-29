@@ -424,7 +424,7 @@ export class PlanetStageScene extends Phaser.Scene {
     // そのあと目が開いて光る（ThroneHall.wakeEyes）
     const hall = room.features.hall;
     if (hall) {
-      const v = hall.wakeView(note.y);
+      const v = hall.wakeView(note.x, note.y);
       const cam = this.cameras.main;
       cam.stopFollow();
       cam.pan(v.x, v.y, 1800, 'Sine.easeInOut');
