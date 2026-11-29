@@ -17,8 +17,9 @@ import { Music } from '../systems/Music.js';
 //      縮むほど白く明るくなる。小さな光の点になった瞬間、画面が真っ白に光る
 //   → ここで SunHubScene が「闇の部屋」（5）を作り、白から戻す（fadeFromWhite）
 //
-// B（闇の部屋で、白く輝く玉に「手を伸ばす」）：ボスが現れる6カット（partB の上の説明）。最後に画面が割れて、炎の空間でボス戦へ。
-//   B はいつでも Enter 長押しで飛ばせる。2回目以降は自動で短く（3カット）
+// B（闇の部屋で、白く輝く玉に「手を伸ばす」）：ボスが現れる（partB の上の説明）。最後に画面が割れて、炎の空間へ。
+//   そのあとの降臨（ボスが降りてきてセリフ）は BossScene の entrance。合わせて約30秒（boss-intro2.md）。
+//   B はいつでも Enter 長押しで飛ばせる。2回目以降は自動で短い版
 //
 // A は、一度最後まで見たら Enter 長押し（0.7秒）でスキップできる。
 // スキップすると、待ち時間とトゥイーンを一気に進めて、その部分の最後の状態にする。
@@ -130,6 +131,7 @@ export class BossMovie {
     }
     this.timers.clear();
     for (const tw of this.tweens) tw.timeScale = 1000;
+    Sound.stopAll(0.1); // 円環で重ねている音も止める
   }
 
   // ---------- A：1〜4 ----------
@@ -276,26 +278,28 @@ export class BossMovie {
     });
   }
 
-  // ---------- B：6〜7 ----------
-  /**
-   * @param orb    { x, y }：白く輝く玉の位置（ワールド座標）
-   * @param freeze すべてを止める
-   * @param openEye (t, lookDir) → 目の開き具合 t（0〜1）と、見る向き（-1 左 / 1 右）で目を描く
-   */
-  // ---------- B：ボスが現れる（手を伸ばしてから。6カット、合計約10秒 → 画面が割れてボス戦へ） ----------
-  //   1. 石碑の上の玉の黒い点が、ゆっくり大きくなる（無音・2秒。心臓の音だけ）
-  //   2. 画面が白く飛ぶ。目を閉じたときの残像のように、黒い点だけが残る（1秒）
-  //   3. 部屋の明かりが落ちる。赤い壁が脈を打つ（1.5秒）
-  //   4. 黒い点が8つに割れて、惑星の軌道のように回る（2秒。ここから低い音を1つずつ重ねる）
-  //   5. 8つが1つに集まって、膨らんで、形になる（2秒）
-  //   6. 目が開く。カメラが寄る（2秒。ここで一気に鳴らす）。ムービー中は文字を一切出さない（名前も出さない）
-  //   → 画面が割れて、炎の空間でボス戦
-  // 2回目以降（seenIntroB）は自動で短く、3カットだけ（1 → 5 → 6）。いつでも Enter 長押しで飛ばせる
+  // ---------- B：ボスが現れる（手を伸ばしてから、画面が割れるまで。boss-intro2.md） ----------
+  // 前半（闇の部屋）
+  //   1. 白く輝く玉の黒い点が、ゆっくり大きくなる（2.5秒。心臓の音だけ）
+  //   2. 画面が白く飛ぶ。目を閉じたときの残像のように、黒い点だけが残る（1.5秒。心臓の音）
+  //   3. 明かりが落ちる。画面のふちの赤い壁が脈を打つ。点は画面のまんなかへ（2秒。心臓の音が大きくなる）
+  // 円環（集めてきた8つの玉が、黒い点に呑まれる。ring）
+  //   4a. 黒い点が一度脈を打つ。8つの玉が内側から1つずつ現れ、そのたびに軌道の輪が細く引かれる（4秒。低い音が1つずつ重なる）
+  //   4b. 8つがそろって回る。だんだん速くなり、輪が明るくなる（1.5秒。重なった音がうなる）
+  //   4c. 黒い点が膨らみ、外側の玉から順に吸い寄せられて光が消える（1.5秒。音が1つずつ抜けて、最後は無音）
+  //   5.  真っ暗。何もない（0.8秒。無音）
+  // 形になる
+  //   6. 膨らんで、ふちが炎のように揺らめく黒い染みになる。小さな赤い目がぽつぽつ開く（2.5秒。地鳴り）
+  //   7. 大きな目が開いて、プレイヤーのほうを見る。カメラが寄る（2秒。一気に鳴らす）
+  //   → 画面が割れる（1.5秒）。降臨（8a〜8f）は BossScene の entrance
+  // ムービー中は文字を一切出さない（名前も出さない）。いつでも Enter 長押しで飛ばせる。
+  // 2回目以降（seenIntroB）は短い版：1（1秒）→ 4（8つが一度に現れて、すぐ吸い込まれる。2秒）→ 7（1.5秒）→ 割れる
   async partB({ orb, player, freeze, hideWorld }) {
     const scene = this.scene;
     const cam = this.cam;
     this.skipping = false;
     const short = !!GameState.data.seenIntroB;
+    this.short = short;
     this.allowSkip('seenIntroB', true);
     freeze();
     const sx = orb.x - cam.worldView.x;
@@ -303,10 +307,10 @@ export class BossMovie {
     const CX = 480;
     const CY = 250;
     const D = 2800; // 重ねる深さ（闇の部屋の上）
-    const beat = () => {
-      if (!this.skipping) Sound.play('heartbeat');
+    const beat = (vol = 1) => {
+      if (!this.skipping) Sound.play('heartbeat', { vol });
     };
-    // 画面いっぱいの幕（白・黒）と、赤い壁の脈、黒い点、8つの点、形、目
+    // 画面いっぱいの幕（白・黒）と、赤い壁の脈、黒い点、円環、形、目
     const white = this.keep(scene.add.rectangle(0, 0, 960, 540, 0xffffff, 0).setOrigin(0).setScrollFactor(0).setDepth(D));
     const black = this.keep(scene.add.rectangle(0, 0, 960, 540, 0x000000, 0).setOrigin(0).setScrollFactor(0).setDepth(D + 1));
     const red = this.keep(scene.add.graphics().setScrollFactor(0).setDepth(D + 2).setAlpha(0));
@@ -315,86 +319,59 @@ export class BossMovie {
     const dotG = this.keep(scene.add.graphics().setScrollFactor(0).setDepth(D + 3));
     const drawDot = (glow = 0) => {
       dotG.clear();
+      if (dot.r <= 0) return;
       if (glow > 0) dotG.fillStyle(0x3a0a10, 0.35 * glow).fillCircle(dot.x, dot.y, dot.r * 1.8);
       dotG.fillStyle(0x000000, 1).fillCircle(dot.x, dot.y, dot.r);
     };
     const shape = this.keep(scene.add.graphics().setScrollFactor(0).setDepth(D + 4));
 
     if (!short) {
-      // 1. 黒い点が、ゆっくり大きくなる（無音。心臓の音だけ）
+      // 1. 黒い点が、ゆっくり大きくなる（心臓の音だけ）
       beat();
-      const beats = scene.time.addEvent({ delay: 900, repeat: 1, callback: beat });
-      await this.counter({ from: 2.4, to: 46, duration: 2000, ease: 'Sine.easeIn', onUpdate: (tw) => ((dot.r = tw.getValue()), drawDot(0.3)) });
+      const beats = scene.time.addEvent({ delay: 900, repeat: 1, callback: () => beat() });
+      await this.counter({ from: 2.4, to: 46, duration: 2500, ease: 'Sine.easeIn', onUpdate: (tw) => ((dot.r = tw.getValue()), drawDot(0.3)) });
       beats.remove();
 
       // 2. 画面が白く飛ぶ。黒い点だけが残る（残像のように、少しにじんで揺れる）
       white.setFillStyle(0xffffff, 1);
       beat();
+      const beats2 = scene.time.addEvent({ delay: 800, callback: () => beat() });
       await this.counter({
         from: 0,
         to: 1,
-        duration: 1000,
+        duration: 1500,
         onUpdate: (tw) => {
           const k = tw.getValue();
           dot.r = 46 - 14 * k;
-          dot.x = sx - 4 + Math.sin(k * 20) * 1.5;
+          dot.x = sx - 4 + Math.sin(k * 24) * 1.5;
           drawDot(1 - k);
         },
       });
+      beats2.remove();
 
-      // 3. 明かりが落ちる（白 → 黒）。赤い壁が脈を打つ。点は画面のまんなかへ漂う
-      beat();
-      const beats3 = scene.time.addEvent({ delay: 700, repeat: 1, callback: beat });
-      this.tween({ targets: white, fillAlpha: 0, duration: 500 });
-      this.tween({ targets: black, fillAlpha: 1, duration: 500 });
+      // 3. 明かりが落ちる（白 → 黒）。赤い壁が脈を打つ。点は画面のまんなかへ漂う。心臓の音が大きくなる
+      beat(1.3);
+      let n3 = 0;
+      const beats3 = scene.time.addEvent({ delay: 650, repeat: 1, callback: () => beat(1.6 + 0.3 * n3++) });
+      this.tween({ targets: white, fillAlpha: 0, duration: 600 });
+      this.tween({ targets: black, fillAlpha: 1, duration: 600 });
       const fromX = dot.x;
       const fromY = dot.y;
       await this.counter({
         from: 0,
         to: 1,
-        duration: 1500,
+        duration: 2000,
         ease: 'Sine.easeInOut',
         onUpdate: (tw) => {
           const k = tw.getValue();
           dot.x = fromX + (CX - fromX) * k;
           dot.y = fromY + (CY - fromY) * k;
           dot.r = 32 - 18 * k;
-          red.setAlpha(0.35 + 0.65 * Math.abs(Math.sin(k * Math.PI * 2.1)));
+          red.setAlpha(0.35 + 0.65 * Math.abs(Math.sin(k * Math.PI * 3)));
           drawDot();
         },
       });
       beats3.remove();
-
-      // 4. 黒い点が8つに割れて、惑星の軌道のように回る。低い音を1つずつ重ねていく
-      dotG.clear();
-      const orbits = this.keep(scene.add.graphics().setScrollFactor(0).setDepth(D + 3));
-      const minis = Array.from({ length: 8 }, (_, i) => ({ rx: 40 + i * 22, ry: (40 + i * 22) * 0.38, a: i * 0.8, sp: 2.4 / (1 + i * 0.35), r: i === 4 || i === 5 ? 6 : 4 }));
-      let hum = 0;
-      await this.counter({
-        from: 0,
-        to: 1,
-        duration: 2000,
-        onUpdate: (tw) => {
-          const k = tw.getValue();
-          // 2本、3本……と、低い音を重ねる
-          while (!this.skipping && hum < 4 && k >= hum / 4) {
-            Sound.play('deepHum', { dur: 4.5 - hum * 0.5 });
-            hum += 1;
-          }
-          red.setAlpha(0.5 + 0.5 * Math.abs(Math.sin(k * Math.PI * 3)));
-          const spread = Math.min(1, k * 3); // 最初は割れて広がる
-          orbits.clear();
-          orbits.lineStyle(1, 0x5a1a14, 0.6 * spread);
-          for (const m of minis) orbits.strokeEllipse(CX, CY, m.rx * 2 * spread, m.ry * 2 * spread);
-          for (const m of minis) {
-            m.a += m.sp * 0.05;
-            orbits.fillStyle(0x000000, 1).fillCircle(CX + Math.cos(m.a) * m.rx * spread, CY + Math.sin(m.a) * m.ry * spread, m.r + 3);
-            orbits.fillStyle(0x2a0808, 1).fillCircle(CX + Math.cos(m.a) * m.rx * spread, CY + Math.sin(m.a) * m.ry * spread, m.r);
-          }
-        },
-      });
-      this.minisG = orbits;
-      this.minis = minis;
     } else {
       // 短く：1（黒い点が大きくなる）を1秒で、明かりを落として、まんなかへ
       beat();
@@ -403,43 +380,35 @@ export class BossMovie {
       red.setAlpha(0.8);
       dot.x = CX;
       dot.y = CY;
-      dot.r = 14;
-      drawDot();
+    }
+    dot.r = 14;
+    drawDot();
+
+    // ---------- 円環：集めてきた8つの玉（drawOrb で同じ絵）が現れて、回って、黒い点に呑まれる ----------
+    await this.ring({ CX, CY, D, dot, drawDot, red, short });
+
+    // 5. 真っ暗。何もない（無音）
+    red.setAlpha(0);
+    dot.r = 0;
+    drawDot();
+    if (!short) await this.wait(800);
+
+    // 6. 膨らんで、ふちが炎のように揺らめく黒い染みになる。小さな赤い目がぽつぽつ開く（地鳴り）
+    if (!short) {
+      if (!this.skipping) Sound.play('rumble', { dur: 2.6 });
+      await this.counter({
+        from: 0,
+        to: 1,
+        duration: 2500,
+        onUpdate: (tw) => {
+          const k = tw.getValue();
+          red.setAlpha(0.55 * Phaser.Math.SmoothStep(k, 0.1, 0.7) * (0.75 + 0.25 * Math.sin(k * Math.PI * 5)));
+          drawBossShape(shape, CX, CY, 6 + 154 * Phaser.Math.Easing.Cubic.Out(k), Phaser.Math.SmoothStep(k, 0, 0.8), scene.time.now);
+        },
+      });
     }
 
-    // 5. （8つが）1つに集まって、膨らんで、形になる
-    if (!this.skipping) Sound.play('bossRise');
-    if (!this.skipping) Sound.play('deepHum', { dur: 3 });
-    const minis = this.minis;
-    const minisG = this.minisG;
-    dotG.clear();
-    await this.counter({
-      from: 0,
-      to: 1,
-      duration: short ? 1200 : 2000,
-      ease: 'Sine.easeIn',
-      onUpdate: (tw) => {
-        const k = tw.getValue();
-        red.setAlpha(0.6 + 0.4 * Math.abs(Math.sin(k * Math.PI * 4)));
-        if (minis && k < 0.45) {
-          // 集まる（らせんを描いて、まんなかへ）
-          const u = k / 0.45;
-          minisG.clear();
-          for (const m of minis) {
-            m.a += m.sp * 0.08 * (1 + u * 3);
-            minisG.fillStyle(0x000000, 1).fillCircle(CX + Math.cos(m.a) * m.rx * (1 - u), CY + Math.sin(m.a) * m.ry * (1 - u), m.r + 3);
-          }
-          return;
-        }
-        minisG?.clear();
-        // 膨らんで、黒い染みの形になる（ふちが炎のように揺らめく）
-        const u = minis ? (k - 0.45) / 0.55 : k;
-        drawBossShape(shape, CX, CY, 10 + 150 * Phaser.Math.Easing.Cubic.Out(u), u, scene.time.now);
-      },
-    });
-    drawBossShape(shape, CX, CY, 160, 1, scene.time.now);
-
-    // 6. 目が開く。カメラが寄る。ここで一気に鳴らす（文字は出さない）
+    // 7. 大きな目が開く。カメラが寄る。ここで一気に鳴らす（文字は出さない）
     if (!this.skipping) {
       Sound.play('squelch');
       Sound.play('eyesOpen');
@@ -449,15 +418,24 @@ export class BossMovie {
     }
     cam.shake(this.skipping ? 1 : 700, 0.01);
     red.setAlpha(1);
-    this.tween({ targets: cam, zoom: 1.25, duration: short ? 1500 : 2000, ease: 'Sine.easeInOut' });
+    const T7 = short ? 1500 : 2000;
+    const lookDir = player.x < orb.x ? -1 : 1;
+    this.tween({ targets: cam, zoom: 1.25, duration: T7, ease: 'Sine.easeInOut' });
     await this.counter({
       from: 0,
       to: 1,
-      duration: short ? 1500 : 2000,
+      duration: T7,
       onUpdate: (tw) => {
         const k = tw.getValue();
+        if (short) {
+          // 短い版は 6 を飛ばすので、ここで一気に膨らんで形になる
+          const u = Math.min(1, k * 2.5);
+          drawBossShape(shape, CX, CY, 6 + 154 * Phaser.Math.Easing.Cubic.Out(u) + 10 * k, u, scene.time.now);
+          drawBossEye(shape, CX, CY - 10, Phaser.Math.Clamp((k - 0.3) * 2.5, 0, 1), lookDir);
+          return;
+        }
         drawBossShape(shape, CX, CY, 160 + 10 * k, 1, scene.time.now);
-        drawBossEye(shape, CX, CY - 10, Math.min(1, k * 2.2), player.x < orb.x ? -1 : 1);
+        drawBossEye(shape, CX, CY - 10, Math.min(1, k * 2.2), lookDir);
       },
     });
 
@@ -471,7 +449,7 @@ export class BossMovie {
     Sound.play('shatter');
     const snap = await snapshot(scene.game);
     cam.setZoom(1);
-    for (const o of [white, black, red, dotG, shape, cracks, minisG]) o?.setVisible(false);
+    for (const o of [white, black, red, dotG, shape, cracks]) o?.setVisible(false);
     hideWorld();
     const back = this.keep(makeFireSpace(scene)); // 破片の奥の、赤い炎の色がよみがえった巨大な空間
     const shards = makeShards(scene, snap, CX, CY);
@@ -498,6 +476,165 @@ export class BossMovie {
     this.back = back;
     this.stopSkipWatch();
     GameState.set({ seenIntroB: true });
+  }
+
+  // 円環（4a〜4c）。8つの玉は、プレイヤーが集めてきた8部屋の玉そのもの（drawOrb で同じ絵）。旅を振り返って、それが黒い点に呑まれる
+  async ring({ CX, CY, D, dot, drawDot, red, short }) {
+    const scene = this.scene;
+    const tones = [55, 65.4, 73.4, 82.4, 98, 110, 130.8, 146.8]; // 玉ごとの低い音（内側ほど低い）
+    const rings = this.keep(scene.add.graphics().setScrollFactor(0).setDepth(D + 2.5)); // 軌道の輪（はっきり見える細い線）
+    const orbs = PLANET_ORDER.map((id, i) => {
+      const rx = 46 + i * 29;
+      const big = id === 'jupiter' || id === 'saturn';
+      const g = this.keep(scene.add.graphics().setScrollFactor(0).setDepth(D + 3.5).setVisible(false));
+      drawOrb(g, id, 0, 0, big ? 9 : 6);
+      // shown：現れた度合い（0〜1）、ringK：輪を引いた度合い、pull：吸い寄せられた度合い
+      return { g, rx, ry: rx * 0.36, a: -Math.PI / 2 + i * 0.9, sp: 1.3 / (1 + i * 0.28), shown: 0, ringK: 0, pull: 0, hum: null, f: tones[i] };
+    });
+    let ringAlpha = 0.5;
+    let ringColor = 0xc89a80;
+    const draw = () => {
+      rings.clear();
+      for (const o of orbs) {
+        if (o.ringK <= 0 || o.pull >= 1) continue;
+        const k = 1 - o.pull;
+        rings.lineStyle(1.5, ringColor, ringAlpha * k);
+        // 玉の今の位置から、ぐるりと輪を引いていく
+        const span = Math.PI * 2 * o.ringK;
+        const n = Math.max(2, Math.ceil(64 * o.ringK));
+        rings.beginPath();
+        for (let j = 0; j <= n; j++) {
+          const a = o.a - span * (j / n);
+          const x = CX + Math.cos(a) * o.rx * k;
+          const y = CY + Math.sin(a) * o.ry * k;
+          if (j === 0) rings.moveTo(x, y);
+          else rings.lineTo(x, y);
+        }
+        rings.strokePath();
+      }
+      for (const o of orbs) {
+        const k = 1 - Phaser.Math.Easing.Cubic.In(o.pull);
+        const vis = o.shown > 0 && o.pull < 1;
+        o.g.setVisible(vis);
+        if (!vis) continue;
+        // 奥（上側）を通るときは黒い点の後ろ。吸い寄せられるほど小さく、光が消える
+        o.g
+          .setPosition(CX + Math.cos(o.a) * o.rx * k, CY + Math.sin(o.a) * o.ry * k)
+          .setScale(o.shown * (0.35 + 0.65 * k))
+          .setAlpha(Math.min(1, o.shown * 1.5) * (1 - o.pull * 0.8))
+          .setDepth(Math.sin(o.a) < 0 ? D + 2.8 : D + 3.5);
+      }
+    };
+    const startHum = (o) => {
+      if (!this.skipping && !o.hum) o.hum = Sound.start('orbTone', { f: o.f });
+    };
+    const stopHum = (o) => {
+      o.hum?.stop(0.25);
+      o.hum = null;
+    };
+    let speed = 1;
+    let last = scene.time.now;
+    const step = () => {
+      const dt = Math.min(50, scene.time.now - last) / 1000;
+      last = scene.time.now;
+      for (const o of orbs) o.a += o.sp * speed * dt;
+    };
+
+    if (short) {
+      // 短い版：8つが一度に現れて、すぐ吸い込まれる（2秒）
+      orbs.forEach(startHum);
+      await this.counter({
+        from: 0,
+        to: 1,
+        duration: 2000,
+        onUpdate: (tw) => {
+          const k = tw.getValue();
+          speed = 1 + 4 * k;
+          step();
+          for (const [i, o] of orbs.entries()) {
+            o.shown = Math.min(1, k * 4);
+            o.ringK = Math.min(1, k * 3);
+            o.pull = Phaser.Math.Clamp((k - 0.45 - (7 - i) * 0.035) / 0.25, 0, 1);
+            if (o.pull >= 1) stopHum(o);
+          }
+          dot.r = 14 + 22 * Phaser.Math.SmoothStep(k, 0.4, 1);
+          red.setAlpha(0.6 + 0.4 * Math.abs(Math.sin(k * Math.PI * 3)));
+          drawDot();
+          draw();
+        },
+      });
+      orbs.forEach(stopHum);
+      rings.setVisible(false);
+      for (const o of orbs) o.g.setVisible(false);
+      return;
+    }
+
+    // 4a. 黒い点が一度脈を打つ
+    if (!this.skipping) Sound.play('heartbeat', { vol: 1.4 });
+    await this.counter({ from: 0, to: 1, duration: 400, onUpdate: (tw) => ((dot.r = 14 + 8 * Math.sin(tw.getValue() * Math.PI)), drawDot(0.6)) });
+    dot.r = 14;
+    drawDot();
+    //     まわりに8つの玉が、内側から1つずつ現れる（0.5秒ずつ）。現れるたびに、その玉の軌道の輪が細く引かれる
+    let appeared = 0;
+    await this.counter({
+      from: 0,
+      to: 8,
+      duration: 4000,
+      onUpdate: (tw) => {
+        const v = tw.getValue();
+        step();
+        while (appeared < 8 && v >= appeared) startHum(orbs[appeared++]);
+        for (const [i, o] of orbs.entries()) {
+          const u = Phaser.Math.Clamp(v - i, 0, 1);
+          o.shown = Phaser.Math.Easing.Back.Out(Math.min(1, u * 1.6));
+          o.ringK = Phaser.Math.Easing.Sine.InOut(u);
+        }
+        red.setAlpha(0.45 + 0.25 * Math.abs(Math.sin(v * Math.PI * 0.5)));
+        draw();
+      },
+    });
+    for (const o of orbs) startHum(o);
+
+    // 4b. 8つがそろって回る。だんだん速くなる。輪が明るくなる。重なった音がうなる
+    await this.counter({
+      from: 0,
+      to: 1,
+      duration: 1500,
+      ease: 'Sine.easeIn',
+      onUpdate: (tw) => {
+        const k = tw.getValue();
+        speed = 1 + 5 * k;
+        step();
+        ringAlpha = 0.5 + 0.45 * k;
+        ringColor = Phaser.Display.Color.GetColor(200 + 55 * k, 154 + 70 * k, 128 + 60 * k);
+        for (const o of orbs) o.hum?.setLevel(0.65 + 0.35 * k);
+        red.setAlpha(0.55 + 0.45 * Math.abs(Math.sin(k * Math.PI * 4)));
+        draw();
+      },
+    });
+
+    // 4c. 黒い点が膨らむ。外側の玉から順に吸い寄せられて、光が消える。音が1つずつ抜けていき、最後は無音
+    await this.counter({
+      from: 0,
+      to: 1,
+      duration: 1500,
+      onUpdate: (tw) => {
+        const k = tw.getValue();
+        step();
+        for (const [i, o] of orbs.entries()) {
+          const order = 7 - i; // 外側から
+          o.pull = Phaser.Math.Clamp((k - order * 0.1) / 0.28, 0, 1);
+          if (o.pull >= 1) stopHum(o);
+        }
+        dot.r = 14 + 26 * Phaser.Math.Easing.Sine.In(k);
+        red.setAlpha(0.8 * (1 - k));
+        drawDot(k);
+        draw();
+      },
+    });
+    orbs.forEach(stopHum);
+    rings.setVisible(false);
+    for (const o of orbs) o.g.setVisible(false);
   }
 
   keep(o) {

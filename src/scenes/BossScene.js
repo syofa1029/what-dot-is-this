@@ -11,7 +11,7 @@ import { Run } from '../systems/Run.js';
 import { UltCutIn } from '../objects/UltCutIn.js';
 
 // ボス戦（DESIGN.md「ボス戦」、boss-phases.md）。赤い部屋で、3つのフェーズのあとピンチ（大技）。
-// 登場ムービーで割れた画面の奥の「赤い炎の空間」がそのまま戦いの場になる。画面1枚ぶんで、カメラは動かない。
+// 登場ムービーで割れた画面の奥の「赤い炎の空間」がそのまま戦いの場になる。画面1枚ぶんで、カメラは動かない（登場の降臨で見上げるときだけ）。
 //
 //   フェーズ1「黒点」：触手の叩きつけ・放物線のフレア弾・床を這う影
 //   フェーズ2「灼熱」：燃える叩きつけ（床が燃え続ける）・目の光線（横一直線／床をなぞる）
@@ -157,6 +157,7 @@ export class BossScene extends Phaser.Scene {
     this.darkRT = this.add.renderTexture(-EDGE_PAD, -EDGE_PAD, W + EDGE_PAD * 2, 540 + EDGE_PAD * 2).setOrigin(0).setDepth(DARK_DEPTH).setVisible(false);
 
     const fromIntro = data?.from === 'intro';
+    this.introOpts = { short: !!data?.short, skipped: !!data?.skipped }; // 登場ムービーの短い版／飛ばしてきた
     const startX = fromIntro ? Phaser.Math.Clamp(data?.px ?? START_X, 60, W - 60) : START_X;
     this.player = new Player(this, startX, FLOOR_Y, 1);
     this.player.setCollideWorldBounds(true);
@@ -254,6 +255,7 @@ export class BossScene extends Phaser.Scene {
       delay: 400,
       loop: true,
       callback: () => {
+        if (this.boss.holdEyes) return; // 登場で降りてくる間は、1つずつ開けていく
         const i = Math.floor(Math.random() * small.length);
         this.boss.smallOpen[i] = this.boss.smallOpen[i] ? 0 : 1;
       },
@@ -278,7 +280,7 @@ export class BossScene extends Phaser.Scene {
     });
   }
 
-  // 'closed' 閉じている / 'open' 開いてこちらを見る / 'squint' 細めている / 'out' 降りている（穴だけ） / 'hurt' 踏まれて閉じた / 'hidden'
+  // 'closed' 閉じている / 'opening' 開いていく（登場） / 'open' 開いてこちらを見る / 'squint' 細めている / 'out' 降りている（穴だけ） / 'hurt' 踏まれて閉じた / 'hidden'
   drawBodyEyes() {
     const p = this.player;
     const c = this.boss.c;
@@ -302,6 +304,7 @@ export class BossScene extends Phaser.Scene {
         g.fillStyle(0x5a0000).fillCircle(dir * 5 * s, 0, 9 * s);
         g.fillStyle(0xfff0c0).fillEllipse(dir * 5 * s, 0, 2.5 * s, 14 * s);
       } else if (e.state === 'open') A.drawEyeAt(g, 0, 0, s, dir, false, blinking ? 0 : 1);
+      else if (e.state === 'opening') A.drawEyeAt(g, 0, 0, s, dir, false, this.eyeOpenK ?? 0); // 登場の 8e：ゆっくり開く
       else if (e.state === 'squint') A.drawEyeAt(g, 0, 0, s, dir, false, 0.28);
       else {
         g.lineStyle(3, e.state === 'hurt' ? 0xc82a14 : 0xff7a30, 0.9);
@@ -383,52 +386,202 @@ export class BossScene extends Phaser.Scene {
     this.bossBob.resume();
 
     // BGM：フェーズ1は重いテンポ、2は速く熱く、3は暗く速く激しく（最終奥義は runPinch で）
-    if (phase !== 'pinch') Music.play(`boss${phase}`);
+    // 登場ムービーからのときは、降臨のあと（セリフのところ）で鳴らす
+    if (phase !== 'pinch' && mode !== 'intro') Music.play(`boss${phase}`);
     if (phase === 'pinch') return this.runPinch(gen, mode);
 
     this.setBossGlow(0);
     this.setEyeLayout(phase === 3 ? 5 : 3);
     for (const e of this.bodyEyes) e.state = phase === 3 ? 'open' : 'closed';
     if (mode === 'intro') {
-      if (!(await this.entrance(gen))) return;
+      if (!(await this.entrance(gen))) return; // 降臨から始まりのセリフまで
     } else if (mode === 'retry') {
       this.cameras.main.fadeIn(200, 0, 0, 0);
     } else if (mode === 'resume') {
       this.cameras.main.fadeIn(400, 0, 0, 0);
       if (!(await this.w(gen, 400))) return;
     }
-    if (phase !== 3) this.bodyEyes[0].state = 'open';
-    if (mode === 'retry') this.say(this.taunt()); // やり直し：あおり（戦いは止めない）
-    if (!(await this.w(gen, mode === 'retry' ? 250 : 450))) return;
+    if (mode !== 'intro') {
+      if (phase !== 3) this.bodyEyes[0].state = 'open';
+      if (mode === 'retry') this.say(this.taunt()); // やり直し：あおり（戦いは止めない）
+      if (!(await this.w(gen, mode === 'retry' ? 250 : 450))) return;
+    }
     this.busy = false;
     p.unlock();
-    if (mode !== 'retry') this.say(START_LINES[phase]); // 始まりのセリフ（戦いは止めない）
+    if (mode !== 'retry' && mode !== 'intro') this.say(START_LINES[phase]); // 始まりのセリフ（戦いは止めない。登場からのときは entrance で出した）
     // 最初の攻撃までの間を少し長く（心の準備）。最初の攻撃だけ予告も長い（BossAttacks.js の firstWarnMul）
     if (!(await this.w(gen, FIRST_ATTACK_DELAY))) return;
     this.firstWarn = { at: null, extra: 0 };
     this.fight(gen);
   }
 
-  // 登場：ムービーの続き（炎の空間）から、床とプレイヤーが現れ、上から巨体が降りてきて目が開く
+  // 登場（降臨）：ムービーで割れた画面の奥の、炎の空間から（boss-intro2.md）
+  //   8a. 炎の空間。エレベーターと、小さなプレイヤーだけ。上のほうは暗い（1.5秒。炎のごうごうだけ）
+  //       プレイヤーを小さく残すのが大事（大きさを比べる相手がいると、ボスの大きさが伝わる）
+  //   8b. 上から影が落ちてくる。床とエレベーターが暗くなる。ボスはまだ見えない（1.5秒。低い地鳴り）。影が先、体があと
+  //   8c. 画面の上のふちから、黒いしずくが垂れてくる。ふちが黒く染まっていく（1秒。しずくの落ちる音）
+  //   8d. ボスがゆっくり降りてくる。カメラも少し上へ振る（見上げる）。体が画面に入るにつれて、小さな目が1つずつ開く
+  //       （3秒。地鳴りが大きくなる。目が開くたびに小さな音）
+  //   8e. 止まる。最後に大きな目が開いて、プレイヤーを見る（1秒。無音）
+  //   8f. セリフ「見抜いたところで、何が変わる」。ボスが止まりきってから出す（2.5秒）。カメラは戦いの前に元の位置へ戻す
+  // 2回目以降の短い版は 8d〜8f だけを短く（約3秒）。いつでも Enter 長押しで飛ばせる（ムービーを飛ばしてきたときは、ここも飛ばす）
+  // セリフまで出したら true（そのあと beginPhase が操作を戻して、最初の攻撃へ）
   async entrance(gen) {
     const p = this.player;
     const c = this.boss.c;
+    const cam = this.cameras.main;
+    const { short, skipped } = this.introOpts ?? {};
+    ensureTopDarkTexture(this);
+    this.ultSkip = !!skipped;
+    if (!skipped) this.allowUltSkip();
+    const snd = (name, o) => {
+      if (!this.ultSkip) Sound.play(name, o);
+    };
     this.bossBob.pause();
-    const parts = [this.floorGfx, ...this.elevParts, p];
-    for (const o of parts) o.setAlpha(0);
-    this.tweens.add({ targets: parts, alpha: 1, duration: 700 });
+    this.boss.holdEyes = true; // 小さな目の瞬きを止める（降りてくる間に1つずつ開ける）
+    this.boss.smallOpen = this.boss.small.map(() => 0);
     c.y = -260;
-    if (!(await this.w(gen, 700))) return false;
-    // 効果音：地の底からの低いうなり。巨体が降りてくる
-    Sound.play('bossRise');
-    this.cameras.main.shake(1800, 0.004);
-    await this.tweenP({ targets: c, y: BOSS_Y, duration: 1800, ease: 'Cubic.easeOut' });
-    // 効果音：たくさんの目が一斉に開く「ぱちっ」
-    Sound.play('eyesOpen');
-    this.boss.smallOpen = this.boss.small.map(() => 1);
-    if (!(await this.w(gen, 700))) return false;
-    this.bossBob.resume();
+    c.setDepth(7); // 降りてくる間は、影（shade）より手前
+    const parts = [this.floorGfx, ...this.elevParts, p];
+    const top = this.add.image(W / 2, -EDGE_PAD, 'boss-top-dark').setOrigin(0.5, 0).setDisplaySize(W + EDGE_PAD * 2, 260).setDepth(2.9); // 上のほうの暗さ
+    const shade = this.add.rectangle(-EDGE_PAD, -EDGE_PAD, W + EDGE_PAD * 2, 540 + EDGE_PAD * 2, 0x000000, 0).setOrigin(0).setDepth(6); // 落ちてくる影
+    const drips = this.add.graphics().setDepth(8); // 上のふちの黒い染みと、しずく
+    const drops = Array.from({ length: 11 }, (_, i) => ({ x: 30 + i * 84 + Math.random() * 50, at: Math.random() * 0.55, len: 16 + Math.random() * 30, sounded: false }));
+    let roar = null;
+    const LOOK_UP = -34; // 見上げるときのカメラ（背景は上下に EDGE_PAD ぶん大きいので、その中に収める）
+    const ease = Phaser.Math.Easing.Sine.InOut;
+    const order = Phaser.Utils.Array.Shuffle(this.boss.small.map((_, i) => i)); // 小さな目が開く順
+    const finish = () => {
+      top.destroy();
+      shade.destroy();
+      drips.destroy();
+      roar?.stop(0.15);
+      c.setDepth(3);
+      c.y = BOSS_Y;
+      cam.setScroll(0, 0);
+      cam.shakeEffect.reset();
+      this.boss.holdEyes = false;
+      this.boss.smallOpen = this.boss.small.map(() => 1);
+      this.bodyEyes[0].state = 'open';
+      this.stopUltSkip();
+      this.ultSkip = false;
+      this.bossBob.resume();
+    };
+    // 降りてくる（k：0〜1）。体が画面に入ってきた小さな目から、順に開く
+    const descend = (k, { pan = true, eyesFrom = 0.3 } = {}) => {
+      c.y = -260 + (BOSS_Y + 260) * ease(k);
+      if (pan) cam.setScroll(0, LOOK_UP * ease(Math.min(1, k / 0.6)));
+      this.boss.small.forEach((g, i) => {
+        if (this.boss.smallOpen[i]) return;
+        const rank = order.indexOf(i);
+        const inView = c.y + g.y > cam.scrollY + 14;
+        if ((inView && k >= eyesFrom + rank * 0.065) || k >= 1) {
+          this.boss.smallOpen[i] = 1;
+          snd('smallEye');
+        }
+      });
+    };
+    // 大きな目が開く（k：0〜1）。音は鳴らさない（無音）
+    const openEye = (k) => {
+      this.bodyEyes[0].state = k >= 1 ? 'open' : 'opening';
+      this.eyeOpenK = Phaser.Math.Clamp((k - 0.25) / 0.55, 0, 1);
+    };
+
+    if (short) {
+      for (const o of parts) o.setAlpha(1);
+      snd('bossRise');
+      if (!(await this.ecut(gen, 1300, (k) => descend(k, { pan: false, eyesFrom: 0.2 })))) return finish(), false;
+      if (!(await this.ecut(gen, 500, openEye))) return finish(), false;
+      finish();
+      Music.play('boss1');
+      this.say(START_LINES[1]);
+      return this.w(gen, 1200);
+    }
+
+    // 8a. 炎の空間。エレベーターと、小さなプレイヤーだけ。上のほうは暗い（炎のごうごうだけ）
+    for (const o of parts) o.setAlpha(0);
+    if (!this.ultSkip) roar = Sound.start('fireRoar');
+    if (!(await this.ecut(gen, 1500, (k) => parts.forEach((o) => o.setAlpha(Math.min(1, k * 2)))))) return finish(), false;
+
+    // 8b. 上から影が落ちてくる。床とエレベーターが暗くなる（低い地鳴り）
+    snd('rumble', { dur: 1.7, vol: 0.55 });
+    const shadeTo = 0.5;
+    if (
+      !(await this.ecut(
+        gen,
+        1500,
+        (k) => {
+          shade.fillAlpha = shadeTo * k;
+          top.setDisplaySize(W + EDGE_PAD * 2, 260 + 280 * k);
+        },
+        'Sine.easeIn',
+      ))
+    )
+      return finish(), false;
+
+    // 8c. 上のふちから、黒いしずくが垂れてくる。ふちが黒く染まっていく（しずくの落ちる音）
+    const dripsAt = (t, alpha) =>
+      drawDrips(drips, drops, t, alpha, (d) => {
+        if (d.sounded) return;
+        d.sounded = true;
+        snd('drip');
+      });
+    if (!(await this.ecut(gen, 1000, (k) => dripsAt(k, 1)))) return finish(), false;
+
+    // 8d. ボスがゆっくり降りてくる。カメラも少し上へ（見上げる）。地鳴りが大きくなる
+    snd('rumble', { dur: 3.1, vol: 1.3 });
+    if (!this.ultSkip) cam.shake(3000, 0.0022);
+    if (
+      !(await this.ecut(gen, 3000, (k) => {
+        descend(k);
+        shade.fillAlpha = shadeTo * (1 - 0.5 * k);
+        dripsAt(1 + 2.2 * k, 1 - 0.5 * k);
+      }))
+    )
+      return finish(), false;
+
+    // 8e. 止まる。最後に大きな目が開いて、プレイヤーを見る（無音）
+    cam.shakeEffect.reset();
+    roar?.stop(0.12);
+    roar = null;
+    if (!(await this.ecut(gen, 1000, openEye))) return finish(), false;
+
+    // 8f. 止まりきってから、セリフ。カメラは元の位置へ戻す（戦いが始まる前に）
+    Music.play('boss1');
+    this.say(START_LINES[1]);
+    if (
+      !(await this.ecut(gen, 2500, (k) => {
+        const u = ease(Math.min(1, k / 0.7));
+        cam.setScroll(0, LOOK_UP * (1 - u));
+        shade.fillAlpha = shadeTo * 0.5 * (1 - u);
+        top.setAlpha(1 - u);
+        dripsAt(3.2 + k, 0.5 * (1 - u));
+      }))
+    )
+      return finish(), false;
+    finish();
     return true;
+  }
+
+  // 登場の1カット：ms かけて fn(k)（k：0〜1）を呼ぶ。Enter 長押しで飛ばすと、すぐ fn(1) にして終わる。終わったあと、まだ同じ流れなら true
+  ecut(gen, ms, fn, ease = 'Linear') {
+    if (this.ultSkip) {
+      fn(1);
+      return Promise.resolve(gen === this.gen);
+    }
+    return new Promise((resolve) => {
+      let ended = false;
+      const done = () => {
+        if (ended) return;
+        ended = true;
+        this.skipWaiters.delete(done);
+        tw.remove();
+        fn(1);
+        resolve(gen === this.gen);
+      };
+      const tw = this.tweens.addCounter({ from: 0, to: 1, duration: ms, ease, onUpdate: (t) => fn(t.getValue()), onComplete: done });
+      this.skipWaiters.add(done);
+    });
   }
 
   async fight(gen) {
@@ -1336,6 +1489,48 @@ export class BossScene extends Phaser.Scene {
 
   tweenP(cfg) {
     return new Promise((resolve) => this.tweens.add({ ...cfg, onComplete: resolve }));
+  }
+}
+
+// 登場の「上のほうの暗さ」（上が黒く、下へ透明になる帯）
+function ensureTopDarkTexture(scene) {
+  if (scene.textures.exists('boss-top-dark')) return;
+  const t = scene.textures.createCanvas('boss-top-dark', 8, 256);
+  const c = t.getContext();
+  const g = c.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, 'rgba(0,0,0,0.96)');
+  g.addColorStop(0.45, 'rgba(0,0,0,0.6)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, 8, 256);
+  t.refresh();
+}
+
+// 登場の 8c：画面の上のふちの黒い染みと、そこから垂れて落ちるしずく。
+// t：8c が始まってからの時間（秒）。染みは1秒かけて広がる。onFall(d)：しずくがちぎれて落ち始めたとき
+function drawDrips(g, drops, t, alpha, onFall) {
+  g.clear();
+  if (alpha <= 0) return;
+  const h = 4 + 30 * Math.min(1, t); // 染みの下のふち（画面の上から）
+  const pts = [{ x: -EDGE_PAD, y: -EDGE_PAD }];
+  for (let x = -EDGE_PAD; x <= W + EDGE_PAD; x += 20) pts.push({ x, y: h + Math.sin(x * 0.045) * 4 + Math.sin(x * 0.13 + 1.3) * 2.5 });
+  pts.push({ x: W + EDGE_PAD, y: -EDGE_PAD });
+  g.fillStyle(0x000000, alpha).fillPoints(pts, true);
+  const GROW = 0.4; // 垂れ下がるのにかかる時間（秒）
+  for (const d of drops) {
+    const lt = t - d.at;
+    if (lt <= 0) continue;
+    const grow = Math.min(1, lt / GROW);
+    const len = d.len * grow;
+    // 染みから垂れ下がる、細長いしずく
+    g.fillStyle(0x000000, alpha).fillTriangle(d.x - 5, h - 2, d.x + 5, h - 2, d.x, h + len);
+    g.fillCircle(d.x, h + len, 3 + 2 * grow);
+    if (lt <= GROW) continue;
+    // ちぎれて落ちる
+    onFall?.(d);
+    const ft = lt - GROW;
+    const y = h + d.len + 20 + 0.5 * 1100 * ft * ft;
+    if (y < 600) g.fillEllipse(d.x, y, 6, 10);
   }
 }
 

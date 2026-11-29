@@ -688,7 +688,8 @@ export class SunHubScene extends Phaser.Scene {
     // 8. 破片が落ちきったら、そのまま炎の空間でボス戦（第1段階）へ。ここからはタイトルの「つづきから」もボス戦から
     GameState.set({ phase: 'boss', bossPhase: 1 });
     const cam = this.cameras.main;
-    this.scene.start('Boss', { from: 'intro', px: this.player.x - cam.scrollX });
+    // short：2回目以降の短い版、skipped：Enter 長押しで飛ばした（降臨も短く／飛ばす。BossScene の entrance）
+    this.scene.start('Boss', { from: 'intro', px: this.player.x - cam.scrollX, short: this.movie.short, skipped: this.movie.skipping });
   }
 
   // ---------- デバッグ（src/debug/Debug.js から。npm run dev で ?debug のときだけ使われる） ----------

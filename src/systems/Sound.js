@@ -2,7 +2,7 @@
 //
 //   Sound.unlock()        最初のキー操作で呼ぶ（ブラウザは、操作があるまで音を鳴らせない）
 //   Sound.play(name, o)   効果音を1回鳴らす（名前は下の SFX の表）
-//   Sound.start(name)     鳴り続ける音（溶岩のうなり など）。戻り値の stop(秒) でフェードして止める
+//   Sound.start(name, o)  鳴り続ける音（溶岩のうなり など）。戻り値の stop(秒) でフェードして止める
 //   Sound.stopAll(秒)     鳴り続けている音をすべて止める
 //   Sound.toggle()        M キー：音のオン／オフ（セーブに保存。BGM も一緒に消える）
 //   Sound.musicBus        BGM（Music.js）の出力先。効果音より小さい
@@ -112,9 +112,11 @@ const SFX = {
   },
   // 攻撃を受けた（死なない被弾）：短く「ドッ」と低い音
   // 心臓の鼓動（最終奥義の一息）：ドクン、ドクン
-  heartbeat: () => {
-    tone({ type: 'sine', f0: 70, f1: 40, dur: 0.18, vol: 0.4 });
-    tone({ type: 'sine', f0: 62, f1: 36, dur: 0.22, vol: 0.32, at: 0.2 });
+  // vol：大きさの倍率（ボスが現れるムービーの3カット目で大きくする）
+  heartbeat: (o = {}) => {
+    const v = o.vol ?? 1;
+    tone({ type: 'sine', f0: 70, f1: 40, dur: 0.18, vol: 0.4 * v });
+    tone({ type: 'sine', f0: 62, f1: 36, dur: 0.22, vol: 0.32 * v, at: 0.2 });
   },
   // 導入：遠くで、くぐもった振動音（ブーッ）。布団ごしの低い唸り
   buzz: () => {
@@ -251,6 +253,15 @@ const SFX = {
   eyesOpen: () => {
     for (let i = 0; i < 9; i++) tone({ f0: 700 + Math.random() * 600, dur: 0.03, vol: 0.05, at: Math.random() * 0.3 });
   },
+  // 地鳴り（ボスが現れるムービー）。dur 秒かけてだんだん大きくなる。vol：大きさの倍率
+  rumble: (o = {}) => {
+    const d = o.dur ?? 2.5;
+    const v = o.vol ?? 1;
+    noise({ dur: d, vol: 0.24 * v, filter: 'lowpass', f0: 140, f1: 200, swell: true });
+    tone({ type: 'triangle', f0: 40, f1: 36, dur: d, vol: 0.16 * v, attack: d * 0.6, vib: { rate: 7, depth: 3 } });
+  },
+  // 降りてくる巨体の小さな目が1つ開く「ぱちっ」
+  smallEye: () => tone({ type: 'triangle', f0: 520 + Math.random() * 260, f1: 300, dur: 0.06, vol: 0.06 }),
   eyeOpen: () => {
     noise({ dur: 0.2, vol: 0.1, f0: 500, f1: 200 });
     tone({ type: 'triangle', f0: 120, f1: 80, dur: 0.18, vol: 0.12 });
@@ -447,6 +458,45 @@ const SFX = {
 
 // ---------- 鳴り続ける音 ----------
 const LOOPS = {
+  // ボスが現れるムービーの円環：玉が1つ現れるたびに1つ重ねる低い音（o.f：高さ）。少しずらした2つの音でうなる
+  orbTone: (o = {}) => {
+    const f = o.f ?? 55;
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    const nodes = [f, f * 1.007].map((fr) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = fr;
+      osc.connect(g);
+      osc.start();
+      return osc;
+    });
+    g.connect(sfxBus);
+    g.gain.exponentialRampToValueAtTime(0.03, now() + 0.35);
+    return { gain: g, nodes, max: 0.045 };
+  },
+  // 炎の空間のごうごう（ボスが降りてくる前）
+  fireRoar: () => {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 380;
+    f.Q.value = 0.7;
+    const lfo = ctx.createOscillator();
+    const lg = ctx.createGain();
+    lfo.frequency.value = 0.6;
+    lg.gain.value = 120;
+    lfo.connect(lg).connect(f.frequency);
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    src.connect(f).connect(g).connect(sfxBus);
+    src.start();
+    lfo.start();
+    g.gain.exponentialRampToValueAtTime(0.16, now() + 0.8);
+    return { gain: g, nodes: [src, lfo], max: 0.22 };
+  },
   // 最終奥義の溶岩のうなり
   lava: () => {
     const src = ctx.createBufferSource();
@@ -641,11 +691,11 @@ export const Sound = {
     }
   },
 
-  start(name) {
+  start(name, opts) {
     const dummy = { stop() {}, setLevel() {} };
     if (!ctx || !LOOPS[name]) return dummy;
     try {
-      const h = LOOPS[name]();
+      const h = LOOPS[name](opts);
       const handle = {
         // 音量を変える（0〜1。h.max が最大。max のない音では何もしない）
         setLevel(k) {
