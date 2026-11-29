@@ -49,7 +49,7 @@ export class TitleScene extends Phaser.Scene {
     if (cleared) this.addBubble(cx, 200);
 
     // タイトル：赤い光がゆっくり脈打つ（後ろに赤い文字を重ねて、明るさと広がりを揺らす）。
-    // 名前は表示名のルールどおり（明かされるまでは「赤い部屋」）
+    // 題名は「What dot is this?」（displayGameTitle）
     const name = displayGameTitle(cleared ? 'end' : GameState.data.phase);
     const style = { fontFamily: FONT, fontSize: '48px', color: '#f2e6e0' };
     const glow = this.add.text(cx, 340, name, { ...style, color: '#ff2a14', stroke: '#ff2a14', strokeThickness: 10 }).setOrigin(0.5).setAlpha(0.15);
@@ -59,16 +59,17 @@ export class TitleScene extends Phaser.Scene {
       const fx = title.preFX.addGlow(0xff3018, 0, 0, false, 0.1, 12);
       this.tweens.add({ targets: fx, outerStrength: { from: 0, to: 2.2 }, duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     }
-    // 文字の真ん中あたりに、小さな黒い点をそっと置く（気づく人だけ気づく小ネタ）
+    // 「dot」の「o」の穴の中に、小さな黒い点をそっと置く（気づく人だけ気づく小ネタ）
     // （まわりにかすかな暗い赤の縁。黒い背景の上でも、よく見ればわかる）
     // クリア後は、この黒い点が小さな太陽に変わる（「クリア済み」の印）
+    const [dx, dy] = this.dotSpot(title, name, style);
     if (cleared) {
-      const halo = this.add.circle(cx + 7, 336, 6, 0xffd060, 0.35);
-      this.add.circle(cx + 7, 336, 3, 0xfff4c0);
+      const halo = this.add.circle(dx, dy, 6, 0xffd060, 0.35);
+      this.add.circle(dx, dy, 3, 0xfff4c0);
       this.tweens.add({ targets: halo, scale: { from: 0.8, to: 1.5 }, alpha: { from: 0.45, to: 0.1 }, duration: 1600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     } else {
-      this.add.circle(cx + 7, 336, 3.6, 0x6a1008, 0.9);
-      this.add.circle(cx + 7, 336, 2.2, 0x000000);
+      this.add.circle(dx, dy, 3.6, 0x6a1008, 0.9);
+      this.add.circle(dx, dy, 2.2, 0x000000);
     }
 
     // クリアした後（phase が 'end'）は、つづきから はない。はじめからにしても「クリア済み」は残す
@@ -223,5 +224,20 @@ export class TitleScene extends Phaser.Scene {
     const t = this.texts[this.index];
     this.pointer.setPosition(t.x - t.width / 2 - 24, t.y);
     this.desc?.setText(this.options[this.index].desc ?? '');
+  }
+
+  // 題名の「dot」の「o」のまんなか（見つからなければ、文字の真ん中）。文字の幅を測って求める
+  dotSpot(title, name, style) {
+    const i = name.indexOf('dot');
+    if (i < 0) return [title.x, title.y - 4];
+    const measure = (str) => {
+      const t = this.add.text(0, 0, str, style);
+      const w = t.width;
+      t.destroy();
+      return w;
+    };
+    const before = measure(name.slice(0, i + 1)); // 「What d」まで
+    const o = measure(name.slice(0, i + 2)) - before; // 「o」の幅
+    return [title.x - title.width / 2 + before + o / 2, title.y + 5];
   }
 }

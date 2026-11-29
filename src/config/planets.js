@@ -50,10 +50,11 @@ export function displayHubName(phase) {
   return isNameRevealed(phase) ? '太陽の部屋' : '赤い部屋';
 }
 
-// ゲームの題名（タイトル画面とブラウザのタブ）。「黒点の部屋」は石碑の謎の答えそのものなので、
-// 明かされるまでは「赤い部屋」。明かされた後・クリア後のタイトル画面で「黒点の部屋」になる。
-export function displayGameTitle(phase) {
-  return isNameRevealed(phase) ? '黒点の部屋' : '赤い部屋';
+// ゲームの題名（タイトル画面・ブラウザのタブ・エンドロール）。英語の題名は石碑の謎「これ何点？」の問いそのもので、
+// 答え（黒点）は含まないので、明かされる前も後も同じ（phase は前の形の名残。呼ぶ側を変えずにすむよう残してある）
+export const GAME_TITLE = 'What dot is this?';
+export function displayGameTitle(_phase) {
+  return GAME_TITLE;
 }
 
 // エレベーターのカウンターの名前。「公転」も答えにつながるので、明かされるまでは「回転数」。

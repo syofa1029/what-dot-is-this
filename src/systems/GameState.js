@@ -9,7 +9,7 @@ const META_KEY = 'kokuten-meta-v1';
 // チャレンジで始め直しても消さないもの（ベスト記録）
 const KEEP_ON_RESET = ['bestTime', 'bestHits'];
 
-// ブラウザのタブの題名も phase に合わせる（明かされるまでは「赤い部屋」）
+// ブラウザのタブの題名（displayGameTitle。今はいつも「What dot is this?」）
 function syncDocumentTitle(phase) {
   if (typeof document !== 'undefined') document.title = displayGameTitle(phase);
 }

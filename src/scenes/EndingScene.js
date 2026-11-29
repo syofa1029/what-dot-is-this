@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { FONT, PLANET_ORDER } from '../config/planets.js';
+import { FONT, PLANET_ORDER, GAME_TITLE } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 import { Music } from '../systems/Music.js';
 import { drawOrb } from '../systems/Orbs.js';
@@ -12,7 +12,7 @@ import { RING } from '../config/planets.js';
 // 背景を水星から海王星までの玉が順番に横切っていき、最後に太陽が白く輝いて終わる。そのあと目覚め（WakeUpScene）へ。
 // クレジットの名前は仮（「（名前）」は後で差し替える）。
 const CREDITS = [
-  ['title', '黒点の部屋'],
+  ['title', GAME_TITLE],
   ['gap'],
   ['head', '企画・制作'],
   ['name', '（名前）'],
