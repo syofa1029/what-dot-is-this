@@ -384,6 +384,7 @@ export class PlanetStageScene extends Phaser.Scene {
       onSweep: walls ? (x0, y0, x1, y1, half) => walls.sweep(x0, y0, x1, y1, half) : null,
       frontLimit: stop ? () => f.toWorld(stop.col, 0)[0] : null,
       onBody: walls ? (x, y0, y1) => walls.crush(x, y0, y1) : null,
+      hallX: stop ? f.toWorld(stop.col + 2, 0)[0] : null, // 門より右（玉座の間の中）では、天井から瓦礫
     });
     if (walls) {
       walls.onForce = (y) => room.chase.forceSlam(y);

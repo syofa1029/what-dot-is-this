@@ -90,7 +90,7 @@ export function redrawNoise(tex) {
 }
 
 // 惑星ごとのタイルセット。margin 1 / spacing 2 で、にじみ防止に1px外側まで塗る。
-export const TILESET = { size: 16, margin: 1, spacing: 2, count: 18 };
+export const TILESET = { size: 16, margin: 1, spacing: 2, count: 19 };
 
 export function ensureTileset(scene, planet) {
   const key = 'tiles-' + planet.id;
@@ -206,6 +206,15 @@ export function ensureTileset(scene, planet) {
     p(0x5a564c, 0, 14, 16, 2);
     p(0x6a665a, 14, 0, 2, 16);
     p(0x9a9484, 4, 6, 8, 3); // 彫りの帯
+  });
+  // 参道の石像と崩れた柱（海王星）：触れるもの。遺跡の石と同じ明るさで、縦の彫りと、小さなひび（砕ける物だと分かるように）
+  draw(T.STATUE, 0x7a7466, (x, y, p) => {
+    p(0xb8ae94, 0, 0, 16, 2);
+    p(0x948c78, 0, 0, 2, 16);
+    p(0x4a463e, 0, 14, 16, 2);
+    p(0x56524a, 14, 0, 2, 16);
+    p(0x5e5a50, 5, 3, 2, 10);
+    p(0x5e5a50, 10, 6, 1, 4);
   });
   // 沈んだ遺跡の石（海王星の参道と玉座の間の床・門・梁）：触れるもの。明るく少し暖かい、輪郭のくっきりした石
   draw(T.RUIN, 0x6e6a60, (x, y, p) => {

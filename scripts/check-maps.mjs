@@ -415,6 +415,27 @@ function checkSwim(id, cm) {
   const fin = chain(buttonTest);
   if (!near(fin.dist, atEmblem).length) fails.push(`フィナーレ：ボタンだけで紋章の前まで行けない（押せたボタン：${fin.order.join('→') || 'なし'}）`);
   if (near(bfs(grid([])), atEmblem).length) fails.push('フィナーレ：ひびの岩を砕かなくても紋章の前まで行ける');
+  // フィナーレの道のり：扉の前 → 要るボタン → 紋章の前。いちばん近い道のりを、泳ぐ速さ（130px/秒）で割った秒数（上下左右だけで数えるので、少し長め）
+  const finRoute = (() => {
+    let from = [start];
+    let total = 0;
+    const legs = [];
+    const best = (d, targets) => targets.reduce((b, [c, r]) => (d.has(key(c, r)) && (!b || d.get(key(c, r)) < b[0]) ? [d.get(key(c, r)), c, r] : b), null);
+    let k = 0;
+    for (; k < fin.order.length && !near(fin.states[k].dist, atEmblem).length; k++) {
+      const l = levers.find((lv) => lv.id === fin.order[k]);
+      const b = best(bfs(grid(fin.states[k].opened), from), near(fin.states[k].dist, buttonTest(l)));
+      if (!b) return null;
+      total += b[0];
+      legs.push(`${l.id}まで${sec(b[0])}秒`);
+      from = [[b[1], b[2]]];
+    }
+    const b = best(bfs(grid(fin.states[k].opened), from), near(fin.states[k].dist, atEmblem));
+    if (!b) return null;
+    total += b[0];
+    legs.push(`紋章まで${sec(b[0])}秒`);
+    return `フィナーレの道のり 約${sec(total)}秒（${legs.join('・')}）`;
+  })();
   // 玉座の間の入り口（stage.bossStop）：紋章の前でプレイヤーがいる高さ（体の真ん中）は、すべて入り口のすき間と格子の高さの中
   // （プレイヤーの高さへの叩きつけが、すき間を通って格子に当たる）。すき間の岩はふさがっていて、すき間の外の高さは岩で止まる
   const bs = stage.bossStop;
@@ -483,6 +504,7 @@ function checkSwim(id, cm) {
     note:
       (fails.length ? `  NG: ${fails.join(' / ')}` : '') +
       `  レバー ${ex.order.join('→')}・フィナーレのボタン ${fin.order.join('→')}${gougeText}` +
+      (finRoute ? `・${finRoute}` : '') +
       (orbDist !== undefined ? `・空気だまりのない区間 いちばん長いのは${longestAt}への寄り道で約${longest}秒` : ''),
   };
 }

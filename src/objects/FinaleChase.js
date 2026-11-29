@@ -4,6 +4,7 @@ import { Sound } from '../systems/Sound.js';
 // 海王星のフィナーレ：ボスそのものが、エレベーター側（後ろ・左）から追ってくる（DESIGN.md「海王星（逃走の最終ステージ・フィナーレ）」）。
 // ラストにふさわしく、進むほど激しくなる3段階（部屋に入った所から紋章までの、どこまで進んだかで決まる）。
 //
+//   玉座の間の中   天井から瓦礫が落ちてくる（ボスは門で止まって、すき間から撃ち続ける。待っている間を安全にしすぎない）
 //   第1段           叩きつけ（横向き）と、光線1本（泡に当たると屈折）と、噴出（地形を無視する）。1度に1つ
 //   第2段           叩きつけが2連発。光線が3本に枝分かれ。小竜が2匹、前（右）から突っ込んでくる。噴出。1度に1つ
 //   第3段（65%〜）  1. 画面が揺れて、竜が咆哮する（一息置く。攻撃は止まる）
@@ -26,14 +27,15 @@ export const WAVE_SPEED = 82; // 第3段（大波）のボスの速さ（泳ぐ�
 export const CHASE_LEAD = 3.5; // スタートとやり直しのとき、プレイヤーの何秒ぶん後ろにいるか
 const RESTART_MS = 800; // やり直したあと、ボスが動き出すまで
 const FIRST_ATTACK_MS = 2600; // 部屋に入ってから、最初の攻撃まで
-const GAP_MS = { 1: 1700, 2: 1300 }; // 攻撃が終わってから、次の攻撃まで（第1段・第2段）
-const STAGE_AT = [0.35, 0.65]; // 第2段・第3段に入る、進んだ割合
+const GAP_MS = { 1: 1360, 2: 1040 }; // 攻撃が終わってから、次の攻撃まで（第1段・第2段）。間取りを詰めて逃げる距離が短くなったので、前（1700・1300）から2割詰めた
+const STAGE_AT = [0.25, 0.55]; // 第2段・第3段に入る、進んだ割合（前は 0.35・0.65。逃げる距離が短くなったので早めた）
 const PATTERN = {
   1: ['slam', 'beam', 'erupt', 'slam', 'slam', 'beam', 'erupt'],
   2: ['slam2', 'erupt', 'beam3', 'dragons', 'slam2', 'erupt', 'dragons', 'beam3'],
 };
 // 第3段：種類ごとに、ばらばらの間隔で来る（ミリ秒）。始まる時刻は、ほかの攻撃と少なくとも MIN_SEP ずらす
-const RAGE = { slam: [2400, 3200], beam3: [3000, 3900], dragons: [3600, 4800], whirl: [2600, 3600], erupt: [2800, 3800] };
+// （前の間隔から2割詰めた）
+const RAGE = { slam: [1920, 2560], beam3: [2400, 3120], dragons: [2880, 3840], whirl: [2080, 2880], erupt: [2240, 3040] };
 const MIN_SEP = 700;
 const FIRST_WARN = 1.7; // 最初の攻撃と、はじめての種類の攻撃の予告の長さ（倍）
 
@@ -77,6 +79,13 @@ const ERUPT_FADE = 0.35;
 const ERUPT_R = 40; // 当たる範囲（px）
 const ERUPT_LEAD = 0.45; // 何秒先の位置をねらうか（今の泳ぐ向きと速さから）
 
+// 天井から落ちる瓦礫（玉座の間の中。門の外のボスが、すき間から撃ち続けるあいだの圧）：
+// 落ちる所の真上から砂がこぼれて（予告）、岩のかたまりが落ちてくる。岩か床に当たると砕ける。ほかの攻撃と始まる時刻を MIN_SEP ずらす
+const RUBBLE_EVERY = [1700, 2600]; // 次の瓦礫まで（ミリ秒）
+const RUBBLE_WARN = 0.8;
+const RUBBLE_SPEED = 460; // 落ちる速さ（px/秒）
+const RUBBLE_HALF = 12; // 当たり判定（半分）
+
 const ROAR_MS = 1800; // 第3段の咆哮（一息置く）
 const FACE_IN = 0.8; // 正面に回りこむ
 const FACE_HOLD = 4.6; // 正面に立ちふさがっている
@@ -88,7 +97,9 @@ const BUBBLES = 26; // 画面のまわりに浮かべておく泡の数
 export class FinaleChase {
   // water：水の円 { cx, cy, r }。layer：岩のタイル。pockets：空気だまり（RoomFeatures の airPockets。はじけたら popped）
   // startX / goalX：部屋に入った所と紋章の x（どこまで進んだかで段階が決まる）。onStage(n)：段階が変わった（字幕を出す）
-  constructor(scene, { water, layer, pockets, onFireOut, startX = 0, goalX = 1, onStage = null, onImpact = null, onSweep = null, frontLimit = null, onBody = null }) {
+  constructor(scene, { water, layer, pockets, onFireOut, startX = 0, goalX = 1, onStage = null, onImpact = null, onSweep = null, frontLimit = null, onBody = null, hallX = null }) {
+    this.hallX = hallX; // これより右（玉座の間の中）では、天井から瓦礫が落ちてくる
+    this.nextRubble = 0;
     this.onFireOut = onFireOut;
     this.onBody = onBody; // ボスの体の先端（x）と体の高さ（上・下）。岩に届いたら砕く（CrackedWalls.crush）
     this.onImpact = onImpact;
@@ -187,6 +198,7 @@ export class FinaleChase {
       if (!this.face && player.body.left < this.front - 4) hit = 'body';
       if (this.face && this.stepFace(dt, player)) hit = 'body';
       this.schedule(time, pc, view, player);
+      this.scheduleRubble(time, pc, view);
       for (const q of this.queue) if (time >= q.at) this.attacks.push(q.make());
       this.queue = this.queue.filter((q) => time < q.at);
       for (const a of this.attacks) if (this.stepAttack(a, dt, player, view)) hit = hit || 'attack';
@@ -217,6 +229,23 @@ export class FinaleChase {
     } else {
       this.nextAttack = Math.min(this.nextAttack, time + 900);
     }
+  }
+
+  // 天井から落ちる瓦礫（玉座の間の中だけ。段階に関係なく。正面に回りこんでいる間・咆哮の間は落とさない）
+  scheduleRubble(time, pc, view) {
+    if (this.hallX === null || pc.x < this.hallX || this.face || time < this.roarUntil) return;
+    if (!this.nextRubble) this.nextRubble = time + 1200;
+    if (time < this.nextRubble) return;
+    if (this.attacks.some((a) => a.born > time - MIN_SEP)) {
+      this.nextRubble = time + 200;
+      return;
+    }
+    const [lo, hi] = RUBBLE_EVERY;
+    this.nextRubble = time + lo + Math.random() * (hi - lo);
+    // 落ちる所：プレイヤーの少し先か、真上（どちらもありうる）。天井（画面の上のふち）から
+    const x = pc.x + (Math.random() < 0.5 ? 0 : 60 + Math.random() * 120) * (Math.random() < 0.8 ? 1 : -1);
+    const m = this.warnMul('rubble');
+    this.attacks.push({ kind: 'rubble', t: 0, born: time, x, y: null, top: view.y - 20, warn: RUBBLE_WARN * m });
   }
 
   // 次の攻撃を決める
@@ -562,6 +591,30 @@ export class FinaleChase {
       if (a.x < view.x - 80) return this.done(a, false);
       return false;
     }
+    if (a.kind === 'rubble') {
+      if (a.t < a.warn) return false;
+      if (a.y === null) {
+        a.y = a.top;
+        Sound.play('rockfall');
+      }
+      a.y += RUBBLE_SPEED * dt;
+      if (!a.hit && r.right > a.x - RUBBLE_HALF && r.left < a.x + RUBBLE_HALF && r.bottom > a.y - RUBBLE_HALF && r.top < a.y + RUBBLE_HALF) {
+        a.hit = true;
+        return true;
+      }
+      // 岩・床に当たったら砕ける（画面の下まで落ちたら消える）
+      if ((this.layer.getTileAtWorldXY(a.x, a.y + RUBBLE_HALF)?.collides && a.y > a.top + 40) || a.y > view.bottom + 40) {
+        if (a.y < view.bottom) {
+          Sound.play('rockHit');
+          for (let i = 0; i < 5; i++) {
+            const d = this.scene.add.rectangle(a.x, a.y, 4 + Math.random() * 4, 4 + Math.random() * 4, 0x6e6a60).setDepth(10.7);
+            this.scene.tweens.add({ targets: d, x: d.x + (Math.random() - 0.5) * 60, y: d.y - 10 - Math.random() * 20, alpha: 0, duration: 500, onComplete: () => d.destroy() });
+          }
+        }
+        return this.done(a, false);
+      }
+      return false;
+    }
     if (a.kind === 'erupt') {
       const tB = a.t - a.warn;
       if (tB >= 0 && tB - dt < 0) {
@@ -837,6 +890,22 @@ export class FinaleChase {
       g.fillStyle(0x10060c, 1).fillTriangle(x - 16, a.y, x + 4, a.y - 11, x + 4, a.y + 11); // 頭
       g.fillStyle(0xff3020, 1).fillCircle(x - 2, a.y - 3, 2.6);
       g.fillStyle(0x6a1020, 1).fillTriangle(x + 40, a.y - 4, x + 52, a.y - 16, x + 50, a.y); // ひれ
+      return;
+    }
+    if (a.kind === 'rubble') {
+      if (a.y === null) {
+        // 予告：落ちる所の真上から、砂がこぼれる
+        const k = a.t / a.warn;
+        for (let i = 0; i < 6; i++) {
+          const yy = a.top + ((time / 3 + i * 47) % (120 + 200 * k));
+          g.fillStyle(0xb0a890, 0.5 + 0.4 * k).fillRect(a.x - 6 + ((i * 5) % 12), yy, 2, 4);
+        }
+        g.fillStyle(0xff4030, 0.25 + 0.4 * k).fillTriangle(a.x - 8, a.top + 30, a.x + 8, a.top + 30, a.x, a.top + 44);
+        return;
+      }
+      g.fillStyle(0x6e6a60, 1).fillRect(a.x - RUBBLE_HALF, a.y - RUBBLE_HALF, RUBBLE_HALF * 2, RUBBLE_HALF * 2);
+      g.fillStyle(0xb0a890, 1).fillRect(a.x - RUBBLE_HALF, a.y - RUBBLE_HALF, RUBBLE_HALF * 2, 3);
+      g.fillStyle(0x44403a, 1).fillTriangle(a.x - RUBBLE_HALF, a.y + RUBBLE_HALF, a.x + 4, a.y + RUBBLE_HALF, a.x - 4, a.y + RUBBLE_HALF + 6);
       return;
     }
     if (a.kind === 'erupt') {

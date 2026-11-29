@@ -115,11 +115,11 @@ export class CrackedWalls {
     return this.tileAt(c, r)?.index === T.CRACKED;
   }
 
-  // フィナーレで攻撃・ボスの体が砕ける岩：ひびの岩と、ふつうの岩（壁1・壁2・岩棚・渦の下の岩）。
+  // フィナーレで攻撃・ボスの体が砕ける岩：ひびの岩と、ふつうの岩（壁1・壁2・岩棚・渦の下の岩）と、参道の石像・崩れた柱。
   // 参道と玉座の間の石（ruin）・門・祭壇・格子・枠は砕けない（門は「ボスの体が入れない」を守る）
   isGougeable(c, r) {
     const i = this.tileAt(c, r)?.index;
-    return i === T.CRACKED || i === T.STONE;
+    return i === T.CRACKED || i === T.STONE || i === T.STATUE;
   }
 
   removeCell(c, r) {
@@ -314,7 +314,7 @@ export class CrackedWalls {
       if (kind === 'slam') this.breakLattice();
       return;
     }
-    if (t.index !== T.CRACKED && t.index !== T.STONE) return;
+    if (t.index !== T.CRACKED && t.index !== T.STONE && t.index !== T.STATUE) return;
     const cells = gougeCells((cc, rr) => this.isGougeable(cc, rr), c, r, dir);
     if (!cells.length) return;
     const gone = [];
