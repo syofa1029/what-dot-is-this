@@ -18,7 +18,7 @@ const ENTRIES = {
   jupiter: [...obs('jupiter'), 'jupiterGalileo', 'jupiterSpot', 'jupiterDoor', 'measure-jupiter'],
   saturn: [...obs('saturn'), 'obs-saturn-h', 'saturnHourglass', 'saturnDiagram', 'saturnWheelTop', 'saturnWheelMemo', 'saturnLeverMemo', 'saturnLatchMemo', 'saturnPlateMemo', 'measure-saturn'],
   uranus: [...obs('uranus'), 'uranusTelescope', 'uranusMemo', 'measure-uranus'],
-  neptune: [...obs('neptune'), 'neptuneMemo', 'neptuneEmblem', 'measure-neptune'],
+  neptune: [...obs('neptune'), 'neptuneCrackMemo', 'neptuneCrack', 'neptuneMemo', 'neptuneEmblem', 'measure-neptune'],
 };
 
 // メモの文面：ページの配列はつなげる（鏡文字のページと図のページは除く。鏡文字は読めたページが残る）

@@ -51,6 +51,11 @@ export const CLUES = {
 
   // 海王星（深海の部屋）
   neptuneMemo: '岩に刻まれた文字。\n「見えないものは、計算で見つけた」',
+  neptuneCrackMemo: 'レバーのそばの岩に、札が打ちつけてある。\n「揺らせば、ひびは割れる」',
+  neptuneCrack: 'ひびが入っている。……どこかで揺らせば',
+  neptuneLeverDone: 'レバーは、もう動かない。',
+  neptuneFar: '……遠くで、岩の砕ける音がした。',
+  neptuneLattice: '玉座の囲いが固い。……あの一撃なら',
   neptuneEmblem: [
     '台座の奥の岩に、海竜の紋章が刻まれている。\n三叉の角と、珊瑚の冠。まわりに小さな穴が七つ。',
     '「七つの星がそろうとき、海は応える」',
@@ -86,6 +91,11 @@ export const CLUE_KIND = {
   uranusTelescope: 'mechanism', // 黒いガラスの覆いが外れて落ちている（横たわる者の頼みごと）
   neptuneMemo: 'riddle',
   neptuneEmblem: 'riddle',
+  neptuneCrackMemo: 'mechanism', // 揺らせば、ひびは割れる（レバーとひびの岩）
+  neptuneCrack: 'mechanism', // ひびが入っている
+  neptuneLeverDone: 'mechanism',
+  neptuneFar: 'mechanism',
+  neptuneLattice: 'mechanism', // フィナーレ：紋章の前の格子（ボスの一撃なら砕ける）
   marsMemo: 'riddle',
 };
 

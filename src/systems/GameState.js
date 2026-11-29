@@ -41,6 +41,11 @@ const defaults = () => ({
   bossTalkSeen: [],
   // 逃走パート：エレベーターがつながっている星（ESCAPE_ORDER の番号。-1 はまだどこにもつながっていない）
   escapeAt: -1,
+  // 海王星のひびの岩（CrackedWalls）：探索で砕いた岩（'wall1' など。戻らない）と、
+  // フィナーレで砕いた岩・押したボタン・格子（'lattice'）と、攻撃でえぐれたマス（'c,r'）。フィナーレに入るときに空にする
+  neptuneOpen: [],
+  finaleOpen: [],
+  finaleGouged: [],
   seenFinale: false, // 海竜の登場から決着までを最後まで見たか（見たら Enter 長押しで飛ばせる）
   cleared: false, // エンディングまで見たか（タイトルの黒い点が小さな太陽になる）
   // チャレンジのベスト（クリアタイム ms と、そのときの被弾数）

@@ -7,7 +7,7 @@
 //
 // ジャンプ・歩行・重力はゲームと同じ値。空中で向きを変える操作もいくつか試す。
 // 自動で1マス登る処理（Player.tryStepUp）は使わないので、実際のゲームより少し厳しめの判定になる。
-import { buildCircleMap, escapeClimb, PAD } from '../src/systems/CircleMap.js';
+import { buildCircleMap, escapeClimb, gougeCells, PAD } from '../src/systems/CircleMap.js';
 import { PLANETS, BASE_GRAVITY, WALK_SPEED, JUMP_VELOCITY, TILE, PLANET_ORDER, RING, roomAt } from '../src/config/planets.js';
 import { STAGES } from '../src/stages/index.js';
 import { OBSERVERS } from '../src/config/story.js';
@@ -290,29 +290,164 @@ function spotsOf(id) {
 }
 
 // 水の中の部屋（海王星）：どこへでも泳げるので、ジャンプのシミュレーションはしない。
-// かわりに、体（横1マス×縦2マス）が通れるすき間だけで、扉の前から台座の上までつながっているかを調べ、
-// いちばん近い道のりを泳ぐ時間（横の泳ぐ速さ 130px/秒 で概算）を出す。
-// 水の中は上下にも自由に動けるので、行けるなら帰れる（トラップの判定はいらない）
+// かわりに、体（横1マス×縦2マス）が通れるすき間だけで、どこまでつながっているかを調べ、
+// 道のりを泳ぐ時間（横の泳ぐ速さ 130px/秒 で概算）を出す。水の中は上下にも自由に動けるので、行けるなら帰れる（トラップの判定はいらない）
+//
+// ひびの岩（stage.platforms の breakable、stage.crackLevers）：レバーで砕ける岩を、状態ごとに調べる（DESIGN.md「海王星」）
+//   探索      はじめ（全部ふさがっている）から、届いたレバーの岩を砕いていく。最後に玉に届くこと。
+//             砕いていない岩が1つでもあると玉に届かないこと（＝ひびの岩を素通りできない）。
+//             どのレバーも、1つ外すと（引けないことにすると）玉に届かなくなること。上の海流の帯の中からは、notFromBand のレバーを引けないこと
+//   フィナーレ ひびの岩はもとに戻る。ボタン（触れるだけ）だけで、ボスの攻撃を当てなくても、紋章の格子の前まで行けること
+//             攻撃でえぐるのは、1発では通れず、縦に2発重ねると通れること（gougeCells）
 function checkSwim(id, cm) {
-  const { data, cols, rows, floorRow, pedestal } = cm;
-  const open = (c, r) => c >= 0 && r >= 1 && c < cols && r < rows && data[r][c] < 0 && data[r - 1][c] < 0;
+  const stage = STAGES[id];
+  const { cols, rows, floorRow, pedestal } = cm;
+  const groups = Object.fromEntries(Object.entries(cm.crackCells ?? {}).filter(([k]) => k !== 'lattice'));
+  const levers = stage.crackLevers ?? [];
+  const px = (c) => (c + 0.5) * TILE; // そのマスに立つ体の真ん中の x
+  const feet = (r) => (r + 1) * TILE; // 足元の y
+  const W = (col, row) => [(PAD + col) * TILE, (PAD + row) * TILE];
   const key = (c, r) => r * cols + c;
   const start = [2, floorRow - 1];
-  const dist = new Map([[key(...start), 0]]);
-  const q = [start];
-  while (q.length) {
-    const [c, r] = q.shift();
-    const d = dist.get(key(c, r));
-    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const n = [c + dc, r + dr];
-      if (!open(...n) || dist.has(key(...n))) continue;
-      dist.set(key(...n), d + 1);
-      q.push(n);
+  // opened：砕いた岩のまとまり。extra：ほかに消えたマス（えぐれた所）
+  const grid = (opened, extra = []) => {
+    const data = cm.data.map((row) => row.slice());
+    for (const g of opened) for (const [c, r] of groups[g] ?? []) data[r][c] = -1;
+    for (const [c, r] of extra) data[r][c] = -1;
+    return data;
+  };
+  const bfs = (data, from = [start]) => {
+    const open = (c, r) => c >= 0 && r >= 1 && c < cols && r < rows && data[r][c] < 0 && data[r - 1][c] < 0;
+    const dist = new Map(from.map((p) => [key(...p), 0]));
+    const q = [...from];
+    while (q.length) {
+      const [c, r] = q.shift();
+      const d = dist.get(key(c, r));
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const n = [c + dc, r + dr];
+        if (!open(...n) || dist.has(key(...n))) continue;
+        dist.set(key(...n), d + 1);
+        q.push(n);
+      }
     }
+    return dist;
+  };
+  const cells = (dist) => [...dist.keys()].map((k) => [k % cols, Math.floor(k / cols)]);
+  const near = (dist, test) => cells(dist).filter(([c, r]) => test(px(c), feet(r)));
+  const leverTest = (l) => {
+    const [lx, ly] = W(l.col, l.row);
+    return (x, y) => Math.abs(x - lx) < 20 && Math.abs(y - 14 - ly) < 34; // CrackedWalls.leverNear と同じ
+  };
+  const buttonTest = (l) => {
+    const [bx, by0] = W(l.col, l.row);
+    const by = by0 + (l.post ?? 1.6) * TILE - 5;
+    return (x, y) => Math.abs(x - bx) < 22 && Math.abs(y - 13 - by) < 30; // CrackedWalls.update のボタンと同じ（体の真ん中）
+  };
+  const orbIn = (dist) => dist.has(key(pedestal.col, pedestal.row - 1)) || dist.has(key(pedestal.col + 1, pedestal.row - 1));
+  const sec = (tiles) => Math.round((tiles * TILE) / 130);
+
+  // ひびの岩のない部屋
+  if (!levers.length) {
+    const dist = bfs(cm.data);
+    const goal = dist.get(key(pedestal.col, pedestal.row - 1)) ?? dist.get(key(pedestal.col + 1, pedestal.row - 1));
+    return { id, nodes: dist.size, trapped: [], orbReached: goal !== undefined, note: goal === undefined ? '' : `  泳いで台座まで約${sec(goal)}秒（いちばん近い道のり）` };
   }
-  const goal = dist.get(key(pedestal.col, pedestal.row - 1)) ?? dist.get(key(pedestal.col + 1, pedestal.row - 1));
-  const seconds = goal === undefined ? null : Math.round((goal * TILE) / 130);
-  return { id, nodes: dist.size, trapped: [], orbReached: goal !== undefined, note: seconds === null ? '' : `  泳いで台座まで約${seconds}秒（いちばん近い道のり）` };
+
+  // 届いたレバー（ボタン）の岩を砕いていく。skip：引けないことにするレバー
+  const chain = (test, skip = null) => {
+    const opened = new Set();
+    const order = [];
+    const states = [];
+    for (;;) {
+      const dist = bfs(grid(opened));
+      states.push({ opened: new Set(opened), dist });
+      const l = levers.find((lv) => lv.id !== skip && !opened.has(lv.opens) && near(dist, test(lv)).length);
+      if (!l) return { opened, order, states, dist };
+      opened.add(l.opens);
+      order.push(l.id);
+    }
+  };
+  const fails = [];
+  const ex = chain(leverTest);
+  if (!orbIn(ex.dist)) fails.push(`探索：玉に届かない（引けたレバー：${ex.order.join('→') || 'なし'}）`);
+  for (const g of Object.keys(groups)) {
+    const rest = Object.keys(groups).filter((k) => k !== g);
+    if (orbIn(bfs(grid(rest)))) fails.push(`探索：ひびの岩「${g}」を砕かなくても玉に届く`);
+  }
+  for (const l of levers) if (orbIn(chain(leverTest, l.id).dist)) fails.push(`探索：レバー「${l.id}」を引かなくても玉に届く`);
+  // 上の海流の帯の中（右へ流れる帯）からは、notFromBand のレバーを引けない
+  const bands = (stage.currents ?? []).filter((c) => c.dir > 0);
+  for (const l of levers.filter((lv) => lv.notFromBand)) {
+    const t = leverTest(l);
+    const inBand = bands.some((b) => cells(ex.dist).some(([c, r]) => c >= PAD + b.colFrom && c <= PAD + b.colTo && r - 1 >= PAD + b.from && r <= PAD + b.to && t(px(c), feet(r))));
+    if (inBand) fails.push(`探索：上の海流の帯の中から、レバー「${l.id}」を引けてしまう`);
+  }
+  // 息：レバーへの寄り道で、空気だまり（と扉の外）のない区間がいちばん長くなる所（引く前の空気だまり → レバー → 引いた後の空気だまり）
+  const pockets = (stage.airPockets ?? []).map((a) => {
+    const [ax, ay] = W(a.col, a.row);
+    return (x, y) => Math.hypot(x - ax, y - 13 - ay) < a.r * TILE;
+  });
+  let longest = 0;
+  let longestAt = '';
+  ex.order.forEach((lid, i) => {
+    const l = levers.find((lv) => lv.id === lid);
+    const before = ex.states[i];
+    const after = ex.states[i + 1];
+    const at = near(before.dist, leverTest(l));
+    const air = (dist) => [[start], ...pockets.map((pt) => near(dist, pt))].filter((a) => a.length);
+    const d1 = Math.min(...air(before.dist).map((a) => bfs(grid(before.opened), a)).map((d) => Math.min(...at.map(([c, r]) => d.get(key(c, r)) ?? Infinity))));
+    const fromLever = bfs(grid(after.opened), at);
+    const d2 = Math.min(...air(after.dist).map((a) => Math.min(...a.map(([c, r]) => fromLever.get(key(c, r)) ?? Infinity))));
+    const t = sec(d1 + d2);
+    if (t > longest) {
+      longest = t;
+      longestAt = lid;
+    }
+  });
+
+  // フィナーレ：ひびの岩はもとに戻る。ボタンだけで紋章の格子の前まで
+  const emblem = (stage.notes ?? []).find((n) => n.kind === 'emblem');
+  const [ex0, ey0] = W(emblem.col, emblem.row);
+  const atEmblem = (x, y) => Math.abs(x - ex0) < emblem.rangeX && Math.abs(y - 14 - ey0) < emblem.rangeY;
+  const fin = chain(buttonTest);
+  if (!near(fin.dist, atEmblem).length) fails.push(`フィナーレ：ボタンだけで紋章の前まで行けない（押せたボタン：${fin.order.join('→') || 'なし'}）`);
+  if (near(bfs(grid([])), atEmblem).length) fails.push('フィナーレ：ひびの岩を砕かなくても紋章の前まで行ける');
+  // 攻撃でえぐる：壁1のまんなかの高さに、左から1発 → 通れない。その1つ下にもう1発 → 通れる
+  let gougeText = '';
+  const g1 = groups[levers[0]?.opens];
+  if (g1 && levers[1]) {
+    const c0 = Math.min(...g1.map(([c]) => c));
+    const rs = g1.map(([, r]) => r);
+    const rm = Math.floor((Math.min(...rs) + Math.max(...rs)) / 2);
+    const beyond = leverTest(levers[1]);
+    const isCr = (removed) => (c, r) => g1.some(([a, b]) => a === c && b === r) && !removed.some(([a, b]) => a === c && b === r);
+    const hit1 = gougeCells(isCr([]), c0, rm, 1);
+    const firstC = (removed, r) => Math.min(...g1.filter(([a, b]) => b === r && isCr(removed)(a, b)).map(([a]) => a));
+    const hit2 = gougeCells(isCr(hit1), firstC(hit1, rm + 1), rm + 1, 1);
+    const one = near(bfs(grid([], hit1)), beyond).length > 0;
+    const two = near(bfs(grid([], [...hit1, ...hit2])), beyond).length > 0;
+    if (one) fails.push('フィナーレ：壁を1発えぐっただけで通れてしまう');
+    if (!two) fails.push('フィナーレ：壁を縦に2発えぐっても通れない');
+    gougeText = `・えぐる 1発 ${one ? '通れる' : '通れない'}／縦に2発 ${two ? '通れる' : '通れない'}`;
+  }
+
+  // 調べる物・観測者は、どれかの状態で届けばよい
+  const all = [...ex.states, ...fin.states].flatMap((st) => cells(st.dist));
+  const missed = spotsOf(id)
+    .filter((sp) => !all.some(([c, r]) => sp.test(px(c), feet(r))))
+    .map((sp) => sp.label);
+  const orbDist = ex.dist.get(key(pedestal.col, pedestal.row - 1)) ?? ex.dist.get(key(pedestal.col + 1, pedestal.row - 1));
+  return {
+    id,
+    nodes: ex.dist.size,
+    trapped: fails.map(() => [0, 0]),
+    orbReached: orbIn(ex.dist),
+    missed,
+    note:
+      (fails.length ? `  NG: ${fails.join(' / ')}` : '') +
+      `  レバー ${ex.order.join('→')}・フィナーレのボタン ${fin.order.join('→')}${gougeText}` +
+      (orbDist !== undefined ? `・空気だまりのない区間 いちばん長いのは${longestAt}への寄り道で約${longest}秒` : ''),
+  };
 }
 
 // 逃走パート：ひびの岩を消し、崩れた岩の階段を足したマップで、扉の前から棚の左端（穴）まで行けるか
@@ -351,9 +486,11 @@ for (const id of ids) {
   const ms = Math.round(performance.now() - t);
   const ok = r.trapped.length === 0 && r.orbReached && !(r.missed ?? []).length;
   if (!ok) failed = true;
-  const trappedText = r.trapped.length
-    ? `  抜け出せない場所 ${r.trapped.length} か所: ` +
-      r.trapped
+  // （trapped の [0, 0] は、状態ごとの確かめ（土星・海王星）の NG の数。中身は note に出る）
+  const realTrapped = r.trapped.filter(([x, y]) => x || y);
+  const trappedText = realTrapped.length
+    ? `  抜け出せない場所 ${realTrapped.length} か所: ` +
+      realTrapped
         .slice(0, 5)
         .map(([x, y]) => `(col ${(x / TILE).toFixed(1)}, row ${y / TILE})`)
         .join(' ')

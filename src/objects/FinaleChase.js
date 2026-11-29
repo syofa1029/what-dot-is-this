@@ -18,6 +18,8 @@ import { Sound } from '../systems/Sound.js';
 //   ボス本体   画面の後ろ側に見切れるほど大きく映り、目が光る。先端（右のふち）がコース上を一定の速さで進む。触れたら弾かれる
 //   最初の炎   部屋に入って最初の1回だけ、ボスが炎を吐く。水の中なのでジュッと消えて湯気になる（当たらない）
 //   泡         水の中に大小の泡が浮かび、ゆっくり上へのぼる。叩きつけではじけ、光線を曲げる
+//   ひびの岩   叩きつけ（伸びきったときの先端）と光線（撃った瞬間の先端）が当たった所を onImpact で知らせる（CrackedWalls がえぐる・格子を砕く）。
+//              通り道は onSweep で知らせる（ボタンは攻撃が当たっても押される）。frontLimit：ボスの先端がこれより先へ進まない（格子の手前）
 export const CHASE_SPEED = 55; // ボスの先端の速さ（px/秒。泳ぐ速さ（約130）の半分より少し速いくらい）
 export const WAVE_SPEED = 82; // 第3段（大波）のボスの速さ（泳ぐ速さより、まだ十分遅い）
 export const CHASE_LEAD = 3.5; // スタートとやり直しのとき、プレイヤーの何秒ぶん後ろにいるか
@@ -77,8 +79,11 @@ const BUBBLES = 26; // 画面のまわりに浮かべておく泡の数
 export class FinaleChase {
   // water：水の円 { cx, cy, r }。layer：岩のタイル。pockets：空気だまり（RoomFeatures の airPockets。はじけたら popped）
   // startX / goalX：部屋に入った所と紋章の x（どこまで進んだかで段階が決まる）。onStage(n)：段階が変わった（字幕を出す）
-  constructor(scene, { water, layer, pockets, onFireOut, startX = 0, goalX = 1, onStage = null }) {
+  constructor(scene, { water, layer, pockets, onFireOut, startX = 0, goalX = 1, onStage = null, onImpact = null, onSweep = null, frontLimit = null }) {
     this.onFireOut = onFireOut;
+    this.onImpact = onImpact;
+    this.onSweep = onSweep;
+    this.frontLimit = frontLimit;
     this.onStage = onStage;
     this.startX = startX;
     this.goalX = goalX;
@@ -166,6 +171,7 @@ export class FinaleChase {
     if (this.on && !paused) {
       this.updateStage(time, player);
       if (time >= this.moveAt && !this.face) this.front += (this.wave ? WAVE_SPEED : CHASE_SPEED) * dt;
+      if (this.frontLimit) this.front = Math.min(this.front, this.frontLimit());
       if (!this.face && player.body.left < this.front - 4) hit = 'body';
       if (this.face && this.stepFace(dt, player)) hit = 'body';
       this.schedule(time, pc, view, player);
@@ -278,6 +284,12 @@ export class FinaleChase {
       const y = Phaser.Math.Clamp(pc.y + (Math.random() - 0.5) * 220, view.y + 60, view.bottom - 60);
       if (this.inWater(x, y, WHIRL_R * 0.5)) this.attacks.push({ kind: 'whirl', t: 0, born: time, x, y, warn: WHIRL_WARN * m });
     }
+  }
+
+  // 保険（CrackedWalls）：玉座の格子の高さへ、必ず叩きつける（正面に回りこんでいる間は、あとで）
+  forceSlam(y) {
+    if (!this.on || this.face) return;
+    this.attacks.push(this.makeSlam(y, SLAM_WARN * FIRST_WARN, this.scene.time.now));
   }
 
   makeSlam(y, warn, time) {
@@ -479,6 +491,12 @@ export class FinaleChase {
       }
       const k = this.slamK(tOut);
       a.tip = this.slamTip(a.y, k);
+      // 伸びきった瞬間：先端が当たった所（ひびの岩・格子）と、通り道（ボタン）を知らせる
+      if (tOut >= SLAM_OUT && !a.struck) {
+        a.struck = true;
+        if (a.tip < this.front + SLAM_REACH - 1) this.onImpact?.('slam', a.tip + 2, a.y, 1);
+        this.onSweep?.(this.front, a.y, a.tip, a.y, SLAM_HALF);
+      }
       if (k > 0) {
         const x0 = this.front;
         // 通り道の泡・空気だまりは、はじけて消える
@@ -528,7 +546,15 @@ export class FinaleChase {
     a.paths = tA >= 0 ? this.beamPaths(a) : null;
     if (tA >= 0 && tA - dt < 0) Sound.play('charge');
     const tF = tA - a.aim - BEAM_BLINK;
-    if (tF >= 0 && tF - dt < 0) Sound.play('beam');
+    if (tF >= 0 && tF - dt < 0) {
+      Sound.play('beam');
+      // 撃った瞬間：光線の先端が当たった所（ひびの岩）と、通り道（ボタン）を知らせる
+      for (const path of a.paths ?? []) {
+        for (const sg of path) this.onSweep?.(sg.x0, sg.y0, sg.x1, sg.y1, BEAM_HALF);
+        const last = path[path.length - 1];
+        this.onImpact?.('beam', last.x1, last.y1, Math.sign(last.x1 - last.x0) || 1);
+      }
+    }
     if (tF >= 0 && tF < BEAM_FIRE && !a.hit) {
       const pts = [
         [r.center.x, r.top + 5],

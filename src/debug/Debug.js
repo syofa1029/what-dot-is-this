@@ -182,6 +182,8 @@ export function installDebug(game) {
       escapeAt: n,
       starOrbs: ESCAPE_ORDER.slice(0, Math.min(n, 7)),
       revolutions: n + 1,
+      finaleOpen: [], // フィナーレのひびの岩は、もとに戻った形から
+      finaleGouged: [],
     });
   };
   const startWheel = (n) => {

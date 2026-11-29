@@ -335,7 +335,22 @@ export class PlanetStageScene extends Phaser.Scene {
       if (n === 2) this.game.events.emit('boss-say', '……まだ、逃げるか', { shake: true });
       if (n === 3) this.game.events.emit('boss-say', 'オオオオオオ……！', { shake: true, hold: 1800 });
     };
-    room.chase = new FinaleChase(this, { water: f.swim, layer: room.layer, pockets: f.airPockets, onFireOut, startX: room.enterX, goalX: emblem?.x ?? room.enterX + 3000, onStage });
+    // ひびの岩（CrackedWalls）：攻撃が当たるとえぐれる・ボタンは攻撃でも押される・格子は叩きつけで砕ける。
+    // 格子が砕けるまで、ボスは格子の手前で止まる（格子の前で叩きつけを待つあいだ、体に押しつぶされないように）
+    const walls = f.walls;
+    room.chase = new FinaleChase(this, {
+      water: f.swim,
+      layer: room.layer,
+      pockets: f.airPockets,
+      onFireOut,
+      startX: room.enterX,
+      goalX: emblem?.x ?? room.enterX + 3000,
+      onStage,
+      onImpact: walls ? (kind, x, y, dir) => walls.impact(kind, x, y, dir) : null,
+      onSweep: walls ? (x0, y0, x1, y1, half) => walls.sweep(x0, y0, x1, y1, half) : null,
+      frontLimit: walls?.lattice ? () => (walls.latticeOpen ? Infinity : walls.lattice.x - 230) : null,
+    });
+    if (walls) walls.onForce = (y) => room.chase.forceSlam(y);
     objs.push(room.chase);
     room.escapeObjs = objs;
   }
@@ -699,7 +714,9 @@ export class PlanetStageScene extends Phaser.Scene {
       const next = (st.escapeAt ?? -1) + 1;
       nextRoom = ESCAPE_ORDER[next];
       await this.closeDoor();
-      GameState.set({ escapeAt: next, revolutions: prev + 1, hasRotated: true, phase: nextRoom === 'neptune' ? 'finale' : 'escape' });
+      // フィナーレに入るときは、海王星のひびの岩を全部もとに戻す（壊した岩・押したボタンは、そこからミスしても戻らない）
+      const fin = nextRoom === 'neptune' ? { finaleOpen: [], finaleGouged: [] } : {};
+      GameState.set({ escapeAt: next, revolutions: prev + 1, hasRotated: true, phase: nextRoom === 'neptune' ? 'finale' : 'escape', ...fin });
     } else {
       await this.closeDoor();
       const offset = (st.ringOffset + 1) % 8;
@@ -1061,18 +1078,22 @@ export class PlanetStageScene extends Phaser.Scene {
     // ↑：操作盤 → 部屋の中の調べられる物・巻尺の順
     const atPanel = this.elevator.isAtPanel(p) && p.onGround;
     const emblem = room?.mode === 'finale' ? room.features.notes.find((n) => n.kind === 'emblem') : null;
-    const atEmblem = !!emblem && Math.abs(p.x - emblem.x) < emblem.rangeX && Math.abs(p.y - 14 - emblem.y) < emblem.rangeY;
+    // 紋章の前の石の格子が砕けるまでは、はめられない（格子はボスの叩きつけでしか砕けない。CrackedWalls）
+    const atEmblem = !!emblem && room.features.walls?.latticeOpen !== false && Math.abs(p.x - emblem.x) < emblem.rangeX && Math.abs(p.y - 14 - emblem.y) < emblem.rangeY;
     const obs = room?.observer;
     obs?.update(time, delta, p, this.busy);
     const atObserver = !atPanel && !!obs && !this.busy && obs.nearby(p);
     const action = !atPanel && !atObserver && room && !this.busy ? room.features.nearbyAction(p) : null;
     this.elevator.hint.setVisible(atPanel && !this.busy);
-    this.hint.setVisible((!!action || atObserver) && !this.busy).setPosition(p.x, p.y - 40);
+    this.hint.setVisible((!!action || atObserver || atEmblem) && !this.busy).setPosition(p.x, p.y - 40);
     if (!this.busy && p.interactPressed()) {
       if (atPanel) this.usePanel();
       else if (atEmblem) this.startFinale(emblem);
       else if (atObserver) this.talkObserver(() => obs.talk(this.dialog));
-      else if (action) this.say(action());
+      else if (action) {
+        const r = action(); // レバー（海王星のひびの岩）は演出だけで、文面を返さない
+        if (r) this.say(r);
+      }
     }
 
     // アイテムに触れたら拾う

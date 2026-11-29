@@ -10,6 +10,12 @@
 //   - 息が残り少なくなると、画面のふちが暗くなる
 // 座標は「円の左上 = (0,0)」のタイル座標。直径247、中心(123.5,123.5)、扉の床は row 125。
 // 岩の壁2枚にそれぞれ1か所だけすき間があり、その間の渦をよけて泳ぐ。
+// すき間は、ひびの入った岩でふさがれている。レバーを引くと砕ける（src/objects/CrackedWalls.js）。
+//   レバー1（壁1）：壁1のすぐ手前、空気だまり1のそば。仕掛けを教える
+//   レバー2（壁2）：下の、渦の下の岩のそば。上の海流の帯からは届かない（大きい渦の下を回って降りるしかない）
+//   レバー3（玉座の足元）：部屋のいちばん奥の、海竜の玉座の背の上。玉は玉座の足元の下のくぼみにある
+// フィナーレでは、ひびの岩は全部もとに戻り、レバーの場所はボタン（触れるだけ）になる。玉座の胸の紋章は石の格子の奥で、
+// 格子はボスの叩きつけでしか砕けない
 // 海王星は逃走パートの通り道ではない（逃走の最後はフィナーレ）ので、上ルートの伏線は置かない。
 export default {
   ledgeLength: 6,
@@ -22,13 +28,38 @@ export default {
     // 岩の壁2（列135〜137）。すき間は row 128〜134
     { col: 135, row: 135, w: 3, toFloor: true, tile: 'stone' },
     { col: 135, row: 127, w: 3, toCeiling: true, tile: 'stone' },
-    // 渦の下の岩（メモが刻まれている）、チェックポイントの岩、台座の岩棚
+    // すき間をふさぐ、ひびの入った岩（breakable：レバーで砕ける。CircleMap が cm.crackCells に集める）
+    { col: 50, row: 100, w: 3, h: 7, tile: 'cracked', breakable: 'wall1' },
+    { col: 135, row: 128, w: 3, h: 7, tile: 'cracked', breakable: 'wall2' },
+    // レバー1の岩棚（空気だまり1のそば）
+    { col: 42, row: 105, w: 6, h: 1, tile: 'stone' },
+    // 渦の下の岩（メモが刻まれている）。左のでっぱりにレバー2（メモと調べる範囲が重ならないように、岩の反対側）
     { col: 84, row: 150, w: 7, toFloor: true, tile: 'stone' },
+    { col: 80, row: 150, w: 4, toFloor: true, tile: 'stone' },
+    // チェックポイントの岩
     { col: 116, row: 133, w: 6, h: 1, tile: 'stone' },
-    { col: 196, row: 126, w: 14, toFloor: true, tile: 'stone' },
+    // 玉座の間（列184〜221）の床。玉座の足元の手前（列200〜203）だけ1段低いくぼみ（玉）。くぼみの口を、ひびの岩がふさぐ
+    { col: 184, row: 134, w: 16, toFloor: true, tile: 'stone' },
+    { col: 200, row: 137, w: 4, toFloor: true, tile: 'stone' },
+    { col: 204, row: 134, w: 18, toFloor: true, tile: 'stone' },
+    { col: 200, row: 134, w: 4, h: 1, tile: 'cracked', breakable: 'throne' },
+    // 海竜の玉座（壊せない黒い石）：座った体（列205〜213）と、高い背もたれ（列207〜213、上は row 102）
+    { col: 205, row: 112, w: 9, h: 22, tile: 'throne' },
+    { col: 207, row: 102, w: 7, h: 10, tile: 'throne' },
+    // 玉座の胸の紋章の前の、石の格子（床から胸の高さまで。探索では壊せない）
+    { col: 204, row: 124, w: 1, h: 10, tile: 'lattice', breakable: 'lattice' },
   ],
 
-  pedestal: { col: 200, row: 125 },
+  // 玉：玉座の足元の下のくぼみ（ひびの岩の下）
+  pedestal: { col: 201, row: 136 },
+  // ひびの岩を砕くレバー（row は取っ手の付け根、post は足元までの行）。far：砕ける岩が画面の外（「遠くで、岩の砕ける音がした」）
+  crackLevers: [
+    { id: 'lever1', opens: 'wall1', col: 43.5, row: 103.4, post: 1.6 },
+    { id: 'lever2', opens: 'wall2', col: 81.5, row: 148.4, post: 1.6, far: true, notFromBand: true }, // notFromBand：上の海流の帯の中からは引けない（npm run check）
+    { id: 'lever3', opens: 'throne', col: 208.5, row: 100.4, post: 1.6 },
+  ],
+  // 玉座の間の見た目（CrackedWalls.js の drawThroneHall）
+  throneHall: { col0: 184, col1: 222, floor: 134, throne: { col: 205, row: 102, w: 9 }, tail: { col: 218, row: 110 } },
   checkpoint: { col: 118.5, row: 133 },
 
   breath: 60, // 秒
@@ -67,6 +98,11 @@ export default {
 
   notes: [
     { kind: 'memo', clue: 'neptuneMemo', col: 87.5, row: 149.6 },
-    { kind: 'emblem', clue: 'neptuneEmblem', col: 205, row: 123.4, rangeX: 40, rangeY: 48 }, // 台座の奥の海竜の紋章（岩棚の上、台座のすぐ後ろ）
+    { kind: 'memo', clue: 'neptuneCrackMemo', col: 46.5, row: 104.4 }, // レバー1のそばの札「揺らせば、ひびは割れる」
+    // ひびの岩を調べる（ふさがっているあいだだけ）。壁1はレバー1が目の前なので置かない
+    { kind: 'crack', clue: 'neptuneCrack', col: 134, row: 131, rangeX: 24, rangeY: 60, whileClosed: 'wall2' },
+    { kind: 'crack', clue: 'neptuneCrack', col: 201.5, row: 133.4, rangeX: 34, rangeY: 26, whileClosed: 'throne' },
+    // 玉座の胸の海竜の紋章（石の格子の奥。探索では調べられるだけ）。フィナーレでは格子が砕けてから↑ではめる
+    { kind: 'emblem', clue: 'neptuneEmblem', col: 205.9, row: 128.5, rangeX: 48, rangeY: 64 },
   ],
 };

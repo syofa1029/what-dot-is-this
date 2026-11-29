@@ -6,6 +6,7 @@ import { Moon } from './Moon.js';
 import { Shadow } from './Shadow.js';
 import { TiltedRoom } from './TiltedRoom.js';
 import { SaturnPuzzle } from './SaturnPuzzle.js';
+import { CrackedWalls, drawThroneHall } from './CrackedWalls.js';
 import { Sound } from '../systems/Sound.js';
 import { isRequestDone, markRequestDone } from './Observer.js';
 import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
@@ -154,6 +155,10 @@ export class RoomFeatures {
     // 水の中の部屋（海王星）：泳ぎ・呼吸・空気だまり・黒い渦・海流
     if (stage?.swim) this.setupSwim(stage, cm, rcx, rcy);
 
+    // ひびの入った岩とレバー・ボタン、海竜の玉座の間（海王星）
+    if (stage?.throneHall) drawThroneHall(scene, this.toWorld, stage.throneHall, this.objects);
+    if (stage?.crackLevers) this.walls = new CrackedWalls(scene, { stage, cm, layer, toWorld: this.toWorld, mapX, mapY, finale, objects: this.objects });
+
     // 大赤斑（木星）
     this.redSpot = stage?.redSpot
       ? { ...stage.redSpot, centerX: (this.toWorld(stage.redSpot.from, 0)[0] + this.toWorld(stage.redSpot.to + 1, 0)[0]) / 2 }
@@ -176,7 +181,7 @@ export class RoomFeatures {
     this.notes = (stage?.notes ?? []).map((n) => {
       const [x, y] = this.toWorld(n.col, n.row);
       const kind = noteKind(n);
-      if (n.kind !== 'memo') this.objects.push(drawKindGlow(scene, x, y, kind));
+      if (n.kind !== 'memo' && n.kind !== 'crack') this.objects.push(drawKindGlow(scene, x, y, kind));
       if (n.kind === 'calendar') this.objects.push(drawCalendar(scene, x, y));
       if (n.kind === 'envelope') this.objects.push(drawEnvelope(scene, x, y));
       if (n.kind === 'memo') this.objects.push(kind === 'mechanism' ? drawPlaque(scene, x, y) : drawParchment(scene, x, y, n.onWall));
@@ -763,6 +768,7 @@ export class RoomFeatures {
     if (this.redSpot) this.updateRedSpot(player);
     this.tilted?.update(time, delta, player, this.isPaused());
     this.puzzle?.update(time, delta, player, this.isPaused());
+    this.walls?.update(time, delta, player, this.isPaused());
     if (this.nextLightning && inRoom && time > this.nextLightning) {
       this.scene.cameras.main.flash(140, 255, 236, 200);
       this.nextLightning = time + 6000 + Math.random() * 6000;
@@ -909,7 +915,17 @@ export class RoomFeatures {
 
   // ↑で調べられる物が近くにあれば、その文面（文字列か、ページの配列）を返す関数を返す
   nearbyAction(player) {
-    const note = this.notes.find((n) => Math.abs(player.x - n.x) < (n.rangeX ?? 26) && Math.abs(player.y - 14 - n.y) < (n.rangeY ?? 34));
+    // ひびの岩を砕くレバー（探索）。引くと揺れて岩が砕ける（CrackedWalls.pull が動けなくして演出する。文面は返さない）
+    const lever = this.walls?.leverNear(player);
+    if (lever) return () => (this.walls.pull(lever), null);
+    // 砕けたひびの岩（whileClosed）は、もう調べられない。フィナーレの紋章は↑ではめる（PlanetStageScene）ので、ここでは読まない
+    const note = this.notes.find(
+      (n) =>
+        !(n.whileClosed && this.walls?.isOpen(n.whileClosed)) &&
+        !(this.finale && n.kind === 'emblem') &&
+        Math.abs(player.x - n.x) < (n.rangeX ?? 26) &&
+        Math.abs(player.y - 14 - n.y) < (n.rangeY ?? 34),
+    );
     if (note) return () => this.readNote(note);
     if (GameState.data.items.includes('tape') && this.touchingFrame(player)) return () => this.measure();
     return null;
@@ -1168,8 +1184,9 @@ function drawSkyRings(scene, cx, cy) {
 }
 
 // 海竜の紋章（海王星の台座の奥）：オリジナルの意匠。三叉の角と珊瑚の冠を持つ竜の頭と、まわりの7つの小さな穴
+// 玉座の胸に彫ってあるので、タイル（玉座）より手前に描く。石の格子（CrackedWalls）はさらに手前
 function drawEmblem(scene, x, y) {
-  const g = scene.add.graphics({ x, y }).setDepth(-1);
+  const g = scene.add.graphics({ x, y }).setDepth(0.5);
   g.fillStyle(0x123a5a).fillCircle(0, 0, 26);
   g.lineStyle(2, 0x6ab8d8).strokeCircle(0, 0, 26);
   // 竜の頭と体（S字）

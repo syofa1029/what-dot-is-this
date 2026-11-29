@@ -24,8 +24,10 @@ export const T = {
   REDSPOT: 12, // 大赤斑（木星）：触れると回転しながら弾き飛ばされる床
   RING: 13, // 土星の輪（横から見た細い帯）。上に立つと動く歩道のように運ばれる
   ICE: 14, // メタンの氷の床（天王星）：滑る。止まりたい所で止まれない
+  THRONE: 15, // 海竜の玉座（海王星）：深い青黒の、つるりと光る黒い石。壊せない（ひびは入っていない）
+  LATTICE: 16, // 玉座の胸の紋章をふさぐ石の格子（海王星）。探索では壊せない。フィナーレでボスの叩きつけだけが砕く
 };
-export const TILE_NAMES = { wood: T.WOOD, fabric: T.FABRIC, shelf: T.SHELF, tv: T.TV, stone: T.STONE, metal: T.METAL, cracked: T.CRACKED, mirror: T.MIRROR, redspot: T.REDSPOT, ring: T.RING, ice: T.ICE };
+export const TILE_NAMES = { wood: T.WOOD, fabric: T.FABRIC, shelf: T.SHELF, tv: T.TV, stone: T.STONE, metal: T.METAL, cracked: T.CRACKED, mirror: T.MIRROR, redspot: T.REDSPOT, ring: T.RING, ice: T.ICE, throne: T.THRONE, lattice: T.LATTICE };
 
 export const PAD = 3; // 枠の外の暗黒の厚み（エレベーターまでの通路の長さにもなる）
 const FRAME_THICKNESS = 1.5;
@@ -111,6 +113,8 @@ export function buildCircleMap(planet, stage = null) {
   // --- 足場 ---
   let ledgeEnd; // 扉の前の床（円の座標で何列目まで）
   const darkCells = []; // 暗くなると見えなくなる足場のマス（グリッド座標）
+  // 砕けるひびの岩（海王星の壁のすき間・玉座の足元：platforms の breakable）と、玉座の格子。{ id: [[c, r]] }（グリッド座標）
+  const crackCells = {};
   // --- 地面（木星・土星のような巨大な部屋用）：stage.terrain の折れ線に沿って、厚みのある地面を作る ---
   // 地面より下は実体を作らない（届かない空洞。見た目は RoomFeatures が塗る）。
   // 各列は、両隣の地面のうち深いほうまで埋めて、段差の下にすき間ができないようにする。
@@ -152,6 +156,7 @@ export function buildCircleMap(planet, stage = null) {
       const put = (c, r) => {
         set(c, r, tile);
         if (p.hideInDark) darkCells.push([c, r]);
+        if (p.breakable) (crackCells[p.breakable] ??= []).push([c, r]);
       };
       for (let c = c0; c < c0 + p.w; c++) {
         if (p.toFloor) {
@@ -216,7 +221,7 @@ export function buildCircleMap(planet, stage = null) {
   const data = new Array(rows);
   for (let r = 0; r < rows; r++) data[r] = Array.from(grid.subarray(r * cols, (r + 1) * cols));
 
-  return { data, cols, rows, cx, cy, R, floorRow, ledgeEnd, pedestal, darkCells, terrainSurface, topDoor };
+  return { data, cols, rows, cx, cy, R, floorRow, ledgeEnd, pedestal, darkCells, terrainSurface, topDoor, crackCells };
 }
 
 /**
@@ -233,7 +238,8 @@ export function buildCircleMap(planet, stage = null) {
  * 戻り値：{ clear: [[c, r]], fill: [[c, r]], shelfCol, shelfW, shelfRow, step }（グリッド座標）。ひびの岩がない部屋は null
  */
 export function escapeClimb(cm, stage, planet) {
-  const cr = stage?.platforms?.find((p) => p.tile === 'cracked');
+  // （海王星の砕けるひびの岩（breakable）は上ルートの伏線ではないので数えない。海王星は逃走パートの通り道ではない）
+  const cr = stage?.platforms?.find((p) => p.tile === 'cracked' && !p.breakable);
   if (!cr) return null;
   const shelf = stage.platforms.find((p) => p.tile !== 'cracked' && p.row === cr.row && p.col + p.w === cr.col);
   const { data } = cm;
@@ -266,4 +272,25 @@ export function escapeClimb(cm, stage, planet) {
   for (let x = from; x <= to; x++) put(x, F);
   for (const e of ec.extra ?? []) for (let x = 0; x < e.w; x++) put(PAD + e.col + x, PAD + e.row);
   return { clear, fill, shelfCol: PAD + (shelf?.col ?? cr.col - 1), shelfW: shelf?.w ?? 1, shelfRow: S, step };
+}
+
+// 海王星のフィナーレ：ボスの攻撃が、ひびの岩に当たったとき（src/objects/CrackedWalls.js。到達チェックでも使う）
+const GOUGE_DEPTH = 3; // えぐれる深さ（マス。壁の厚みぶん）
+
+// 攻撃がひびの岩に当たったとき、えぐれるマス目（[c, r]）。円形（半径約1.5マス）にえぐれる：
+//   当たった高さの1マスは、当たった所から攻撃の向き（dir：右へ 1、左へ -1）へ GOUGE_DEPTH マスまで（貫通する）
+//   その上と下の1マスは、手前の1マスだけ（いちばん手前に残っているひびの岩）
+// だから1発では高さ1マスの穴（プレイヤーは通れない）。2発を縦に重ねると高さ2マスになって通れる
+export function gougeCells(isCracked, c, r, dir) {
+  const out = [];
+  for (let k = 0; k < GOUGE_DEPTH; k++) if (isCracked(c + dir * k, r)) out.push([c + dir * k, r]);
+  for (const rr of [r - 1, r + 1]) {
+    for (let k = 0; k < GOUGE_DEPTH; k++) {
+      if (isCracked(c + dir * k, rr)) {
+        out.push([c + dir * k, rr]);
+        break;
+      }
+    }
+  }
+  return out;
 }

@@ -90,7 +90,7 @@ export function redrawNoise(tex) {
 }
 
 // 惑星ごとのタイルセット。margin 1 / spacing 2 で、にじみ防止に1px外側まで塗る。
-export const TILESET = { size: 16, margin: 1, spacing: 2, count: 15 };
+export const TILESET = { size: 16, margin: 1, spacing: 2, count: 17 };
 
 export function ensureTileset(scene, planet) {
   const key = 'tiles-' + planet.id;
@@ -197,6 +197,24 @@ export function ensureTileset(scene, planet) {
     p(0xbff4ee, 9, 6, 4, 1);
     p(0xffffff, 3, 4, 2, 1);
     p(0x5ab0aa, 0, 13, 16, 3);
+  });
+  // 海竜の玉座（海王星）：深い青黒の、つるりと光る黒い石。ひびは入れない（ひびの岩と見分けがつくように）
+  draw(T.THRONE, 0x0c1628, (x, y, p) => {
+    p(0x1c2c48, 0, 0, 16, 1);
+    p(0x16243c, 0, 0, 1, 16);
+    p(0x070c18, 0, 15, 16, 1);
+    p(0x3a5a88, 3, 3, 4, 1); // つるりとした照り返し
+    p(0x2a4468, 2, 4, 2, 1);
+    p(0x5a80b0, 4, 3, 1, 1);
+  });
+  // 石の格子（玉座の胸の紋章の前）：太い石の縦の棒と、横の帯
+  draw(T.LATTICE, 0x08101c, (x, y, p) => {
+    p(0x6a7888, 2, 0, 4, 16);
+    p(0x6a7888, 10, 0, 4, 16);
+    p(0x8a98a8, 2, 0, 1, 16);
+    p(0x8a98a8, 10, 0, 1, 16);
+    p(0x4a5868, 0, 6, 16, 3);
+    p(0x7a8898, 0, 6, 16, 1);
   });
 
   tex.refresh();
