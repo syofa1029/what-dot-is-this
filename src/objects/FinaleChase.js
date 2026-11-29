@@ -19,7 +19,8 @@ import { Sound } from '../systems/Sound.js';
 //   最初の炎   部屋に入って最初の1回だけ、ボスが炎を吐く。水の中なのでジュッと消えて湯気になる（当たらない）
 //   泡         水の中に大小の泡が浮かび、ゆっくり上へのぼる。叩きつけではじけ、光線を曲げる
 //   ひびの岩   叩きつけ（伸びきったときの先端）と光線（撃った瞬間の先端）が当たった所を onImpact で知らせる（CrackedWalls がえぐる・格子を砕く）。
-//              通り道は onSweep で知らせる（ボタンは攻撃が当たっても押される）。frontLimit：ボスの先端がこれより先へ進まない（格子の手前）
+//              通り道は onSweep で知らせる（ボタンは攻撃が当たっても押される）。frontLimit：ボスの先端（体）がこれより先へ進まない（玉座の間の入り口の岩。触手と光線はすき間を通る）。
+//              slamNext()：次の攻撃を必ず叩きつけにする（玉座の格子の前に着いたとき。高さは撃つ瞬間のプレイヤーの高さ）
 export const CHASE_SPEED = 55; // ボスの先端の速さ（px/秒。泳ぐ速さ（約130）の半分より少し速いくらい）
 export const WAVE_SPEED = 82; // 第3段（大波）のボスの速さ（泳ぐ速さより、まだ十分遅い）
 export const CHASE_LEAD = 3.5; // スタートとやり直しのとき、プレイヤーの何秒ぶん後ろにいるか
@@ -84,6 +85,7 @@ export class FinaleChase {
     this.onImpact = onImpact;
     this.onSweep = onSweep;
     this.frontLimit = frontLimit;
+    this.wantSlam = false; // 次の攻撃を叩きつけにする（slamNext）
     this.onStage = onStage;
     this.startX = startX;
     this.goalX = goalX;
@@ -212,6 +214,8 @@ export class FinaleChase {
     if (time < this.roarUntil) return;
     if (this.stage === 3) {
       // 2. 一度だけ、追い越して正面から立ちふさがる
+      // （プレイヤーがもう玉座の間の入り口の岩より先にいれば、体は入れないので回りこまない）
+      if (!this.faceDone && !this.face && this.frontLimit && pc.x > this.frontLimit()) this.faceDone = true;
       if (!this.faceDone && !this.face) {
         this.face = { t: 0, x: view.right + 220, y: pc.y, shots: 0, nextShot: FACE_IN + 0.5 };
         Sound.play('bossRise');
@@ -238,7 +242,7 @@ export class FinaleChase {
         }
         const [lo, hi] = RAGE[kind];
         this.rage[kind] = time + lo + Math.random() * (hi - lo);
-        this.launch(kind, time, pc, view, player);
+        this.launch(this.takeSlam(kind), time, pc, view, player);
       }
       return;
     }
@@ -253,7 +257,18 @@ export class FinaleChase {
     const list = PATTERN[this.stage];
     const kind = list[this.patternI % list.length];
     this.patternI += 1;
-    this.launch(kind, time, pc, view, player);
+    this.launch(this.takeSlam(kind), time, pc, view, player);
+  }
+
+  // 次の攻撃を必ず叩きつけにする（玉座の格子の前に着いたとき。CrackedWalls）
+  slamNext() {
+    this.wantSlam = true;
+  }
+
+  takeSlam(kind) {
+    if (!this.wantSlam) return kind;
+    this.wantSlam = false;
+    return 'slam';
   }
 
   // 予告の長さ（倍）：最初の攻撃と、はじめての種類は長め

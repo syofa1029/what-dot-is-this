@@ -336,8 +336,9 @@ export class PlanetStageScene extends Phaser.Scene {
       if (n === 3) this.game.events.emit('boss-say', 'オオオオオオ……！', { shake: true, hold: 1800 });
     };
     // ひびの岩（CrackedWalls）：攻撃が当たるとえぐれる・ボタンは攻撃でも押される・格子は叩きつけで砕ける。
-    // 格子が砕けるまで、ボスは格子の手前で止まる（格子の前で叩きつけを待つあいだ、体に押しつぶされないように）
+    // ボスの体は、玉座の間の入り口の狭い岩（stage.bossStop）より先へ入れない。触手と光線だけが、すき間を通って届く
     const walls = f.walls;
+    const stop = STAGES.neptune.bossStop;
     room.chase = new FinaleChase(this, {
       water: f.swim,
       layer: room.layer,
@@ -348,9 +349,12 @@ export class PlanetStageScene extends Phaser.Scene {
       onStage,
       onImpact: walls ? (kind, x, y, dir) => walls.impact(kind, x, y, dir) : null,
       onSweep: walls ? (x0, y0, x1, y1, half) => walls.sweep(x0, y0, x1, y1, half) : null,
-      frontLimit: walls?.lattice ? () => (walls.latticeOpen ? Infinity : walls.lattice.x - 230) : null,
+      frontLimit: stop ? () => f.toWorld(stop.col, 0)[0] : null,
     });
-    if (walls) walls.onForce = (y) => room.chase.forceSlam(y);
+    if (walls) {
+      walls.onForce = (y) => room.chase.forceSlam(y);
+      walls.onArrive = () => room.chase.slamNext();
+    }
     objs.push(room.chase);
     room.escapeObjs = objs;
   }

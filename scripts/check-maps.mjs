@@ -412,6 +412,22 @@ function checkSwim(id, cm) {
   const fin = chain(buttonTest);
   if (!near(fin.dist, atEmblem).length) fails.push(`フィナーレ：ボタンだけで紋章の前まで行けない（押せたボタン：${fin.order.join('→') || 'なし'}）`);
   if (near(bfs(grid([])), atEmblem).length) fails.push('フィナーレ：ひびの岩を砕かなくても紋章の前まで行ける');
+  // 玉座の間の入り口（stage.bossStop）：紋章の前でプレイヤーがいる高さ（体の真ん中）は、すべて入り口のすき間と格子の高さの中
+  // （プレイヤーの高さへの叩きつけが、すき間を通って格子に当たる）。すき間の岩はふさがっていて、すき間の外の高さは岩で止まる
+  const bs = stage.bossStop;
+  if (bs) {
+    const lat = cm.crackCells?.lattice ?? [];
+    const latRows = lat.map(([, r]) => r);
+    const rowsAt = [...new Set(near(fin.dist, atEmblem).map(([, r]) => Math.floor((feet(r) - 13) / TILE)))];
+    const c0 = PAD + bs.col;
+    const gapOpen = [];
+    for (let r = PAD + bs.gapFrom - 6; r <= PAD + bs.gapTo + 6; r++) if (cm.data[r][c0] < 0) gapOpen.push(r - PAD); // すき間のまわりだけ見る
+    if (gapOpen.length && (Math.min(...gapOpen) < bs.gapFrom || Math.max(...gapOpen) > bs.gapTo)) fails.push(`フィナーレ：入り口の岩のすき間が bossStop と合わない（row ${Math.min(...gapOpen)}〜${Math.max(...gapOpen)}）`);
+    if (!gapOpen.length) fails.push('フィナーレ：入り口の岩にすき間がない');
+    // 実際に開いているすき間の行（グリッド）と、格子の行の両方に入っていること
+    const bad = rowsAt.filter((r) => !gapOpen.includes(r - PAD) || r < Math.min(...latRows) || r > Math.max(...latRows));
+    if (bad.length) fails.push(`フィナーレ：紋章の前の高さ（row ${bad.map((r) => r - PAD).join(',')}）が、入り口のすき間か格子から外れている`);
+  }
   // 攻撃でえぐる：壁1のまんなかの高さに、左から1発 → 通れない。その1つ下にもう1発 → 通れる
   let gougeText = '';
   const g1 = groups[levers[0]?.opens];

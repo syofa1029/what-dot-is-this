@@ -15,7 +15,7 @@ import { subtitle } from '../systems/Cutscene.js';
 //
 // stage.platforms の breakable：砕けるひびの岩（'wall1' など。格子は 'lattice'）。CircleMap が cm.crackCells にマス目を集める。
 // stage.crackLevers：[{ id, opens, col, row, post, far }]（row はレバーの取っ手。post は取っ手から足元までの行。far：開く岩が画面の外）
-export const LATTICE_INSURANCE_MS = 30000; // 格子の前に来てから、これだけたっても壊れていなければ、ボスが格子の高さへ叩きつける
+export const LATTICE_INSURANCE_MS = 8000; // 格子の前に来てから、これだけたっても壊れていなければ、ボスが格子の高さへ叩きつける
 export class CrackedWalls {
   constructor(scene, { stage, cm, layer, toWorld, mapX, mapY, finale, objects }) {
     this.scene = scene;
@@ -82,6 +82,7 @@ export class CrackedWalls {
       return lever;
     });
     this.onForce = null; // フィナーレ：保険の叩きつけ（PlanetStageScene が FinaleChase.forceSlam につなぐ）
+    this.onArrive = null; // フィナーレ：格子の前に着いた → 次の攻撃を叩きつけに（FinaleChase.slamNext）
   }
 
   isOpen(id) {
@@ -193,17 +194,21 @@ export class CrackedWalls {
     for (const l of this.levers) {
       if (!l.pulled && Math.abs(px - l.bx) < 22 && Math.abs(py - l.by) < 30) this.press(l);
     }
-    // 格子の前：はじめて来たら「あの一撃なら」。30秒たっても壊れていなければ、ボスが格子の高さへ叩きつける（保険）
+    // 格子の前：はじめて来たら「あの一撃なら」。次の攻撃は必ず叩きつけ（プレイヤーの高さへ）。
+    // 8秒たっても壊れていなければ、ボスが格子の高さへ叩きつける（保険。3秒ごと）
     const L = this.lattice;
     if (L && !L.open) {
       const near = Math.abs(px - L.x) < 90 && py > L.top - 40 && py < L.bottom + 20;
-      if (near && this.nearLatticeAt === null) this.nearLatticeAt = time;
+      if (near && this.nearLatticeAt === null) {
+        this.nearLatticeAt = time;
+        this.onArrive?.();
+      }
       if (near && !this.latticeSaid) {
         this.latticeSaid = true;
         subtitle(this.scene, CLUES.neptuneLattice, { voice: 'plain', hold: 1800, y: 420 });
       }
       if (this.nearLatticeAt !== null && time - this.nearLatticeAt > LATTICE_INSURANCE_MS && time > this.nextForce) {
-        this.nextForce = time + 5000;
+        this.nextForce = time + 3000;
         this.onForce?.(L.y);
       }
     }

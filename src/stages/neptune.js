@@ -38,6 +38,9 @@ export default {
     { col: 80, row: 150, w: 4, toFloor: true, tile: 'stone' },
     // チェックポイントの岩
     { col: 116, row: 133, w: 6, h: 1, tile: 'stone' },
+    // 玉座の間の入り口の岩（列180〜181）。すき間は row 125〜133 だけ（床に立った高さも含む）（ボスの体は入れない。触手と光線は通る。stage.bossStop）
+    { col: 180, row: 124, w: 2, toCeiling: true, tile: 'stone' },
+    { col: 180, row: 134, w: 2, toFloor: true, tile: 'stone' },
     // 玉座の間（列184〜221）の床。玉座の足元の手前（列200〜203）だけ1段低いくぼみ（玉）。くぼみの口を、ひびの岩がふさぐ
     { col: 184, row: 134, w: 16, toFloor: true, tile: 'stone' },
     { col: 200, row: 137, w: 4, toFloor: true, tile: 'stone' },
@@ -50,6 +53,9 @@ export default {
     { col: 204, row: 124, w: 1, h: 10, tile: 'lattice', breakable: 'lattice' },
   ],
 
+  // フィナーレ：ボスの体（先端）は、玉座の間の入り口の岩より先へ入れない。すき間（gapFrom〜gapTo 行）は、紋章の前でプレイヤーがいる高さを
+  // すべて含む（格子の前では、プレイヤーの高さへの叩きつけが、すき間を通って必ず格子に当たる。npm run check）
+  bossStop: { col: 180, gapFrom: 125, gapTo: 133 },
   // 玉：玉座の足元の下のくぼみ（ひびの岩の下）
   pedestal: { col: 201, row: 136 },
   // ひびの岩を砕くレバー（row は取っ手の付け根、post は足元までの行）。far：砕ける岩が画面の外（「遠くで、岩の砕ける音がした」）
@@ -92,7 +98,7 @@ export default {
   currents: [
     { from: 84, to: 91, colFrom: 55, colTo: 130, dir: 1, speed: 100, drain: 2.2 }, // 壁の間の上：右へ（行きは助けになる）
     { from: 150, to: 157, colFrom: 55, colTo: 130, dir: -1, speed: 100, drain: 2.2 }, // 壁の間の下：左へ（行きは逆らう）
-    { from: 112, to: 119, colFrom: 140, colTo: 192, dir: -1, speed: 85, drain: 2.2 }, // 壁2の先：左へ（台座へ向かうとき逆らう）
+    { from: 112, to: 119, colFrom: 140, colTo: 179, dir: -1, speed: 85, drain: 2.2 }, // 壁2の先：左へ（玉座の間へ向かうとき逆らう。入り口の岩の手前まで）
   ],
   current: { calm: 8000, warn: 1300, flow: 2600, speed: 150 },
 
@@ -103,6 +109,6 @@ export default {
     { kind: 'crack', clue: 'neptuneCrack', col: 134, row: 131, rangeX: 24, rangeY: 60, whileClosed: 'wall2' },
     { kind: 'crack', clue: 'neptuneCrack', col: 201.5, row: 133.4, rangeX: 34, rangeY: 26, whileClosed: 'throne' },
     // 玉座の胸の海竜の紋章（石の格子の奥。探索では調べられるだけ）。フィナーレでは格子が砕けてから↑ではめる
-    { kind: 'emblem', clue: 'neptuneEmblem', col: 205.9, row: 128.5, rangeX: 48, rangeY: 64 },
+    { kind: 'emblem', clue: 'neptuneEmblem', col: 205.9, row: 128.5, rangeX: 48, rangeY: 40 }, // 高さの範囲は、入り口のすき間の中（bossStop）
   ],
 };
