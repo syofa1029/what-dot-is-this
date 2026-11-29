@@ -4,7 +4,7 @@ import { CLUES, ITEMS, measureText, clueKind } from '../config/clues.js';
 import { GameState } from '../systems/GameState.js';
 import { Moon } from './Moon.js';
 import { Shadow } from './Shadow.js';
-import { SnowMountain } from './SnowMountain.js';
+import { SnowMountain, drawLyingTelescope } from './SnowMountain.js';
 import { SaturnPuzzle } from './SaturnPuzzle.js';
 import { CrackedWalls } from './CrackedWalls.js';
 import { ThroneHall } from './ThroneHall.js';
@@ -1205,17 +1205,6 @@ function drawEmblem(scene, x, y) {
 }
 
 // 古い大きな望遠鏡（天王星）。三脚の上の、斜め上を向いた真鍮の筒。y は足元の少し上
-// ハーシェルの望遠鏡（天王星）：横倒しで、太陽のほう（左）を向いて雪の上に置いてある
-function drawLyingTelescope(scene, x, y) {
-  const g = scene.add.graphics({ x, y }).setDepth(-1);
-  g.lineStyle(2, 0x5a4a30).lineBetween(8, 16, 14, 4).lineBetween(14, 4, 22, 16); // 倒れた三脚
-  g.fillStyle(0xb88a40).fillRect(-26, 6, 40, 7); // 真鍮の筒（左が筒の先）
-  g.fillStyle(0xd8aa58).fillRect(-26, 6, 40, 2);
-  g.fillStyle(0x8a6a30).fillRect(-30, 5, 5, 9).fillRect(12, 7, 6, 5);
-  g.fillStyle(0xf4feff, 0.9).fillRect(-24, 4, 30, 2); // 筒の上に積もった雪
-  return g;
-}
-
 function drawTelescope(scene, x, y) {
   const g = scene.add.graphics({ x, y }).setDepth(-1);
   g.lineStyle(2, 0x5a4a30).lineBetween(0, -6, -8, 16).lineBetween(0, -6, 8, 16).lineBetween(0, -6, 0, 16); // 三脚

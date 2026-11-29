@@ -276,7 +276,8 @@ export default {
       { col: 64, row: S2_FLOOR },
       { col: 40, row: S4_BASE },
     ],
-    // 逃走パート：倒れて橋になるつらら、玉の側の熱風
+    // 逃走パート：倒れて橋になるつらら、玉の側の熱風、倒れている望遠鏡
+    telescope: { col: 146, row: PLATEAU - 1 },
     bridge: { col0: 100, col1: 101, row: PLATEAU },
     hotWind: { calm: 4000, warn: 1500, gust: 1500, firstCalm: 2000, push: 300, pushMs: 350, area: { col0: 70, col1: 99, row0: 8, row1: PLATEAU } },
   },

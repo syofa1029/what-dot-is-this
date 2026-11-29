@@ -35,6 +35,18 @@ const CORNICE_BACK_MS = 4500; // 崩れた雪庇が積もり直すまで
 const CURTAIN_GAP = 27; // つららの下のすき間（px）：体の高さ（26px）＋1。歩いてくぐれるが、跳べない
 const SLIP = new Set([T.ICE, T.THIN_ICE]);
 
+// ハーシェルの望遠鏡（天王星）：横倒しで、太陽のほう（左）を向いて雪の上に置いてある（RoomFeatures の notes の telescope で lying: true）
+export function drawLyingTelescope(scene, x, y, fallen = false) {
+  const g = scene.add.graphics({ x, y }).setDepth(-1);
+  g.lineStyle(2, 0x5a4a30).lineBetween(8, 16, 14, 4).lineBetween(14, 4, 22, 16); // 倒れた三脚
+  g.fillStyle(0xb88a40).fillRect(-26, 6, 40, 7); // 真鍮の筒（左が筒の先）
+  g.fillStyle(0xd8aa58).fillRect(-26, 6, 40, 2);
+  g.fillStyle(0x8a6a30).fillRect(-30, 5, 5, 9).fillRect(12, 7, 6, 5);
+  if (!fallen) g.fillStyle(0xf4feff, 0.9).fillRect(-24, 4, 30, 2); // 筒の上に積もった雪
+  if (fallen) g.setAngle(8); // 逃走パート：持ち主のいない望遠鏡が、傾いて倒れている
+  return g;
+}
+
 export function uranusProgress() {
   return GameState.data.obs?.uranus ?? {};
 }
@@ -984,6 +996,9 @@ export class SnowMountain {
     this.lastHot = 'calm';
     this.drips = this.scene.time.addEvent({ delay: 140, loop: true, callback: () => this.drip() });
     this.objects.push({ destroy: () => this.drips.remove() });
+    // 横たわる者はいない。望遠鏡だけが倒れている
+    const tl = this.cfg.telescope;
+    if (tl) this.objects.push(drawLyingTelescope(this.scene, ...this.toWorld(tl.col, tl.row), true));
   }
 
   // 霧氷がしずくになって落ちる・足元から湯気（見た目だけ）
@@ -992,6 +1007,12 @@ export class SnowMountain {
     const scene = this.scene;
     const x = p.x + (Math.random() - 0.5) * 900;
     const y = p.y - 200 + Math.random() * 300;
+    // 下を見ると、つづら折りの山道が崩れ落ちていく（平地の下の、区間4のくぼみに、岩と雪のかたまりが落ちていく）
+    if (Math.random() < 0.08) {
+      const [bx, by] = this.toWorld(50 + Math.random() * 30, 27);
+      const chunk = scene.add.rectangle(bx, by, 8 + Math.random() * 10, 6 + Math.random() * 8, Math.random() < 0.5 ? 0xe8f4f6 : 0x3a5a60).setDepth(0.35);
+      scene.tweens.add({ targets: chunk, y: by + 160 + Math.random() * 80, angle: (Math.random() - 0.5) * 300, duration: 900 + Math.random() * 400, ease: 'Quad.easeIn', onComplete: () => chunk.destroy() });
+    }
     if (Math.random() < 0.5) {
       const d = scene.add.rectangle(x, y, 1.5, 4, 0xcff4ff, 0.8).setDepth(0.9);
       scene.tweens.add({ targets: d, y: y + 80, alpha: 0, duration: 600, ease: 'Quad.easeIn', onComplete: () => d.destroy() });
