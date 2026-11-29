@@ -71,13 +71,16 @@ export default {
     { id: 'lever2', opens: 'wall2', col: 81.5, row: 148.4, post: 1.6, far: true, notFromBand: true }, // notFromBand：上の海流の帯の中からは引けない（npm run check）
     { id: 'lever3', opens: 'throne', col: 208.5, row: 100.4, post: 1.6 },
   ],
-  // 玉座の間の見た目（src/objects/ThroneHall.js）。center：玉座（と紋章）の真ん中の列。backTop：背もたれのいちばん上の行
+  // 玉座の間の見た目（src/objects/ThroneHall.js）。center：参道（柱・階段）の真ん中の列。throneX：奥の巨大な玉座の真ん中の列（祭壇の真ん中）。
+  // seatRow：奥の玉座の座面の行（祭壇の肩の高さにそろえる）。altar：祭壇（＝玉座のタイル。当たり判定はそのまま）の形と、紋章のくぼみ
   throneHall: {
     col0: 182,
     col1: 238,
     center: 205.9,
     floor: 134,
-    backTop: 101,
+    throneX: 209,
+    seatRow: 112,
+    altar: { col0: 207, col1: 213, top: 102, shoulderCol: 205, shoulder: 112, nicheCol0: 204.2, nicheCol1: 207.6, nicheTop: 123.6, nicheBottom: 133.8 },
     steps: [[182, 188, 140], [189, 193, 138], [194, 198, 136], [199, 213, 134], [214, 218, 136], [219, 223, 138], [224, 238, 140]],
     // 赤い布：入り口から玉座の足元まで（くぼみの手前で止まる）と、玉座の右も対称に
     carpet: [[182, 188, 140], [189, 193, 138], [194, 198, 136], [199, 199, 134], [214, 218, 136], [219, 223, 138], [224, 238, 140]],

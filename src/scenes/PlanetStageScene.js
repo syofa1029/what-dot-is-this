@@ -65,6 +65,12 @@ export class PlanetStageScene extends Phaser.Scene {
     const cam = this.cameras.main;
     cam.setBackgroundColor('#000000');
     cam.setRoundPixels(true);
+    // カメラを引いても（海王星の玉座の間など）、画面に貼りついた物（息のゲージ・字幕・メッセージ・デバッグ表示）の大きさと位置は変えない
+    if (!this.uiZoomHooked) {
+      this.uiZoomHooked = true;
+      this.sys.events.on('prerender', () => this.unzoomUi(true));
+      this.sys.events.on('render', () => this.unzoomUi(false));
+    }
 
     this.elevator = new Elevator(this);
     this.elevator.setCount(GameState.data.revolutions);
@@ -245,6 +251,33 @@ export class PlanetStageScene extends Phaser.Scene {
     }
     if (orb && mode === 'explore' && !isRequestDone(planetId)) this.room.membrane = this.makeMembrane(orb.x, orb.y);
     this.updateBounds();
+  }
+
+  // 画面に貼りついた物（scrollFactor 0）を、カメラの倍率の逆に縮めて描く（描き終わったら元に戻す）。
+  // カメラは中心を軸に倍率をかけるので、中心からの距離を 1/倍率 にして、大きさも 1/倍率 にすると、倍率 1 のときと同じに見える
+  unzoomUi(before) {
+    if (!before) {
+      for (const [o, x, y, sx, sy] of this.uiUnzoomed ?? []) {
+        o.x = x;
+        o.y = y;
+        o.setScale(sx, sy);
+      }
+      this.uiUnzoomed = null;
+      return;
+    }
+    const cam = this.cameras.main;
+    const z = cam.zoom;
+    if (Math.abs(z - 1) < 1e-4) return;
+    const cx = cam.x + cam.width / 2;
+    const cy = cam.y + cam.height / 2;
+    this.uiUnzoomed = [];
+    for (const o of this.children.list) {
+      if (o.scrollFactorX !== 0 || o.scrollFactorY !== 0 || !o.visible || typeof o.setScale !== 'function') continue;
+      this.uiUnzoomed.push([o, o.x, o.y, o.scaleX, o.scaleY]);
+      o.x = cx + (o.x - cx) / z;
+      o.y = cy + (o.y - cy) / z;
+      o.setScale(o.scaleX / z, o.scaleY / z);
+    }
   }
 
   // 玉を覆う薄い膜（観測者の頼みを聞くまで、玉を取れない）。ゆっくり揺らめく
