@@ -457,6 +457,17 @@ function checkSwim(id, cm) {
     gougeText = `・えぐる 1発 ${one ? '通れる' : '通れない'}／縦に2発 ${two ? '通れる' : '通れない'}`;
   }
 
+  // 玉座の間の真ん中（DESIGN.md「海王星」）：奥の玉座（throneX）・柱の列（center）・祭壇（altar の左右の端の真ん中）・
+  // いちばん上の段（steps の row が floor の段の左右の端の真ん中）が、同じ列にそろっている
+  const th = stage.throneHall;
+  if (th) {
+    const mid = ([a, b]) => (a + b + 1) / 2;
+    const top = th.steps.find(([, , r]) => r === th.floor);
+    const centers = { 玉座: th.throneX, 柱の列: th.center, 祭壇: mid([th.altar.col0, th.altar.col1]), いちばん上の段: top ? mid(top) : null };
+    const off = Object.entries(centers).filter(([, v]) => Math.abs(v - th.throneX) > 0.01);
+    if (off.length) fails.push(`玉座の間の真ん中がそろっていない（${Object.entries(centers).map(([k, v]) => `${k} ${v}`).join('・')}）`);
+  }
+
   // 調べる物・観測者は、どれかの状態で届けばよい
   const all = [...ex.states, ...fin.states].flatMap((st) => cells(st.dist));
   const missed = spotsOf(id)
