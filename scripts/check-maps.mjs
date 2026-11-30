@@ -23,7 +23,12 @@ function checkPlanet(id) {
   const planet = PLANETS[id];
   const cm = buildCircleMap(planet, STAGES[id] ?? null);
   if (STAGES[id]?.swim) return checkSwim(id, cm);
-  if (STAGES[id]?.checkStates) return checkStates(id, planet, cm, STAGES[id].checkStates);
+  if (STAGES[id]?.checkStates) {
+    const r = checkStates(id, planet, cm, STAGES[id].checkStates);
+    // COMBO_NO_LADDER=1：鉄球が棚に上がっても縄ばしごが下りない（前の作り）として調べる。詰みが見つかることの確かめ用
+    if (STAGES[id].checkCombos) mergeCombos(r, checkCombos(id, planet, cm, STAGES[id].checkCombos, { ladderOnBall: !process.env.COMBO_NO_LADDER }));
+    return r;
+  }
   if (!STAGES[id]?.tailwind) return analyze(id, planet, cm, { windDir: 0, from: 'door', goal: 'door', spots: spotsOf(id) });
 
   // 追い風の部屋（木星）：行き（右向きの風）と帰り（玉を取った後の左向きの風）を別々に調べる
@@ -44,7 +49,7 @@ function checkPlanet(id) {
 // プレイヤーの動きをシミュレーションして、行ける場所と、そこから goal へ行けるかを調べる
 //   windDir：追い風の向き（0 なら風なし）。from：'door'（扉の前）か 'pedestal'（台座の上）
 //   goal：'door'（扉の前）か 'orbOrDoor'（玉に届く所か扉の前）
-function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [], useItems = true, waterTop = null, waterTo = null, links: linkList = null, starts = [], deadBelowY = null, solids = [], clears = [], voids = [] }) {
+function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [], useItems = true, waterTop = null, waterTo = null, links: linkList = null, starts: rawStarts = [], simStarts = false, deadBelowY = null, solids = [], clears = [], voids = [] }) {
   const { data, cols, rows, floorRow, pedestal } = cm;
   const tw = STAGES[id]?.tailwind;
   // solids：仕掛けで閉じている所（土星の門・天王星の動かした後の氷塊など。stage.checkStates の solids）
@@ -142,6 +147,8 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
     tx: (PAD + l.to.col + 0.5) * TILE,
     ty: (PAD + l.to.row) * TILE,
   }));
+  // simStarts：出発点を少し上から落として、その状態の地面か水面に乗せる（土星の組み合わせの確かめ。水位で水面の高さが変わるので）
+  const starts = simStarts ? rawStarts.map(([x, y]) => sim(x, y - 8, false, 0, 0, 0) ?? [x, y]) : rawStarts;
   const nodes = new Map([start, ...itemSpots, ...starts].map((p) => [keyOf(...p), p]));
   const edges = new Map();
   const queue = [start, ...itemSpots, ...starts];
@@ -203,7 +210,30 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
   // 届かない場所（立てる所のどこからも触れられない・調べられない）
   const stand = [...nodes.values()].filter((p) => p !== EXIT);
   const missed = spots.filter((sp) => !stand.some(([x, y]) => sp.test(x, y))).map((sp) => sp.label);
-  return { id, nodes: nodes.size, nodeList: [...nodes.values()], trapped, orbReached, goalReached, missed, startCanReturn: canReturn.has(keyOf(...start)) };
+  // reach(pred)：pred(key, [x, y]) を満たす場所へ行ける場所（key の集まり）。土星の組み合わせの確かめで、goal を変えて何度も使う
+  const reach = (pred) => {
+    const got = new Set();
+    const q = [];
+    for (const [k, p] of nodes) if (pred(k, p)) (got.add(k), q.push(k));
+    while (q.length) for (const a of rev.get(q.shift()) ?? []) if (!got.has(a)) (got.add(a), q.push(a));
+    return got;
+  };
+  const isDoor = (k, [x, y]) => (topDoor ? k === 'EXIT' : y === floorRow * TILE && x < (cm.ledgeEnd - 1) * TILE);
+  return {
+    id,
+    nodes: nodes.size,
+    nodeList: [...nodes.values()],
+    trapped,
+    orbReached,
+    goalReached,
+    missed,
+    startCanReturn: canReturn.has(keyOf(...start)),
+    nodeMap: nodes,
+    startKeys: starts.map((p) => keyOf(...p)),
+    reach,
+    isDoor,
+    nearOrb: (k, [x, y]) => nearOrb(x, y),
+  };
 }
 
 // 仕掛けで地形が変わる部屋（土星：水位の高い・低い、門の開け閉め）を、状態ごとに調べる（stage.checkStates）。
@@ -283,6 +313,98 @@ function checkStates(id, planet, cm, states) {
       (needText.length ? `  1つ外すと行けなくなる（確かめた）：${needText.join('・')}` : '') +
       (urText.length ? `  入れない（確かめた）：${urText.join('・')}` : ''),
   };
+}
+
+// 仕掛けの置き場所の組み合わせを全部調べる（土星：谷の鉄球2つの置き場所 × 水位。stage.checkCombos）。
+//   状態ごとに、部屋のあちこち（spec.starts）から出発して行ける場所を全部集め、
+//   そのどこからでも「玉」と「扉の前」の両方へ行けるかを確かめる。行き方は、その状態のまま歩いて行くか、
+//   仕掛けを動かして（spec.rules の actions）別の状態へ移り、移った先の着地点から行けるか。
+//   「行ける」は全部の状態をまとめて、増えなくなるまでくり返して決める。
+//   縄ばしご（下りている・いない）も状態に入れる。プレイヤーが梁か棚の上に立つと下りる（spec.rules の action）。
+//   ladderOnBall：鉄球が棚（くぼみ・ふち）にあれば、縄ばしごはかならず下りている（ゲームと同じ）。
+//   false にすると前の作り（プレイヤーが立ったときだけ下りる）を調べる。詰みが見つかることの確かめ用
+function checkCombos(id, planet, cm, spec, { ladderOnBall = true } = {}) {
+  const places = spec.places;
+  // 2つの鉄球の置き場所（順番は区別しない）
+  const pairs = [];
+  for (let i = 0; i < places.length; i++)
+    for (let j = i; j < places.length; j++) {
+      if (i === j && spec.single.includes(places[i])) continue;
+      const n = Object.fromEntries(places.map((p) => [p, 0]));
+      n[places[i]] += 1;
+      n[places[j]] += 1;
+      pairs.push(n);
+    }
+  const onShelf = (n) => n['くぼみ'] > 0 || n['ふち'] > 0;
+  const keyOfState = (n, high, ladder) =>
+    places.flatMap((p) => Array(n[p]).fill(p)).join('・') + (high ? '／水位が高い' : '／水位が低い') + (ladder ? '／はしごあり' : '／はしごなし');
+  const ladderAfter = (n, ladder) => ladder || (ladderOnBall && onShelf(n));
+  const startsPx = spec.starts.map((st) => [(PAD + st.col) * TILE, (PAD + st.row) * TILE]);
+  const states = new Map();
+  for (const n of pairs)
+    for (const high of [false, true])
+      for (const ladder of [false, true]) {
+      if (ladderAfter(n, ladder) !== ladder) continue; // 鉄球が棚にあるのに、はしごなし：ありえない（すぐ下りる）
+      const r = spec.rules({ n, high, ladder });
+      const res = analyze(id, planet, cm, {
+        windDir: 0,
+        from: 'door',
+        goal: 'door',
+        useItems: false,
+        waterTop: r.waterTop,
+        links: r.links,
+        solids: r.solids,
+        starts: startsPx,
+        simStarts: true,
+      });
+      // 仕掛けを動かせる所：action.from のどれかの範囲に立っている
+      const at = (rg, [x, y]) => y === (PAD + rg.row) * TILE && x >= (PAD + rg.col0) * TILE && x < (PAD + rg.col1 + 1) * TILE;
+      const toKey = (a) => keyOfState(a.to.n, a.to.high, ladderAfter(a.to.n, a.to.ladder ?? ladder));
+      states.set(keyOfState(n, high, ladder), { n, high, res, actions: r.actions.map((a) => ({ ...a, toKey: toKey(a) })), at });
+      }
+  const landKey = (st, label) => st.res.startKeys[spec.starts.findIndex((s) => s.label === label)];
+  // goal：'orb' か 'door'。増えなくなるまで、状態ごとの「goal へ行ける場所」を広げる
+  const solve = (goalPred) => {
+    const good = new Map([...states.keys()].map((k) => [k, new Set()]));
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const [k, st] of states) {
+        const ok = (key, p) =>
+          goalPred(st.res, key, p) ||
+          st.actions.some((a) => a.from.some((rg) => st.at(rg, p)) && good.get(a.toKey)?.has(landKey(states.get(a.toKey), a.land)));
+        const got = st.res.reach(ok);
+        if (got.size !== good.get(k).size) {
+          good.set(k, got);
+          changed = true;
+        }
+      }
+    }
+    return good;
+  };
+  const toOrb = solve((res, key, p) => res.nearOrb(key, p));
+  const toDoor = solve((res, key, p) => res.isDoor(key, p));
+  const fails = [];
+  let nodes = 0;
+  for (const [k, st] of states) {
+    nodes += st.res.nodes;
+    const all = [...st.res.nodeMap.entries()].filter(([key]) => key !== 'EXIT');
+    const noOrb = all.filter(([key]) => !toOrb.get(k).has(key));
+    const noDoor = all.filter(([key]) => !toDoor.get(k).has(key));
+    const where = (list) => {
+      const [, [x, y]] = list[0];
+      return `${list.length} か所。例 col ${(x / TILE - PAD).toFixed(1)}, row ${(y / TILE - PAD).toFixed(2)}`;
+    };
+    if (noOrb.length) fails.push(`${k}：玉へ行けない所がある（${where(noOrb)}）`);
+    if (noDoor.length) fails.push(`${k}：扉へ戻れない所がある（${where(noDoor)}）`);
+  }
+  return { states: states.size, nodes, fails };
+}
+
+// 組み合わせの確かめの結果を、checkStates の結果に足す
+function mergeCombos(r, c) {
+  r.nodes += c.nodes;
+  r.trapped.push(...c.fails.map(() => [0, 0]));
+  r.note += `  鉄球2つの置き場所×水位×縄ばしご ${c.states} 通り：${c.fails.length ? 'NG: ' + c.fails.join(' / ') : 'どこからでも玉と扉へ行ける'}`;
 }
 
 // 拾うアイテム・調べる物・観測者・舞っているページの場所と、立っている足元 (x, y) から届くかの判定（ゲームと同じ範囲）

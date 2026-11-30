@@ -178,4 +178,76 @@ export default {
       ],
     },
   ],
+  // npm run check（その2）：谷の鉄球2つの置き場所と水位の、組み合わせを全部調べる（scripts/check-maps.mjs の checkCombos）。
+  //   置き場所：谷（水に浮いている。足場・打ち上げに使える）・くぼみ（板の上。門が開く）・ふち（棚のふち）・栓（水門の穴）
+  //   水位：高い・低い（栓があるのに低い＝上がっている途中、栓がないのに高い＝下がっている途中、も調べる）
+  //   2つとも栓、はない（穴には1つしか入らない）ので、10通り − 1 = 9通り × 水位2つ。
+  //   縄ばしご（下りている・いない）も分ける。ただし鉄球が棚（くぼみ・ふち）にあれば、かならず下りている。合わせて 27 の状態。
+  //   それぞれの状態で、部屋のあちこち（starts）から出発して行ける場所のどこからでも、
+  //   「その状態のまま」か「仕掛けを動かして別の状態へ移って」、玉と扉の前の両方へ行けることを確かめる。
+  checkCombos: {
+    places: ['谷', 'くぼみ', 'ふち', '栓'],
+    single: ['栓'], // 1つしか入らない所
+    high: 330, // 高い水面の行（低いときは water の top のまま）
+    // 出発させる所（行。水の所は水面の行、陸は地面の行。少し上から落として、その状態の水面か地面に乗せる）
+    starts: [
+      { label: '谷の水', col: 110, row: 334 },
+      { label: '谷の東の端', col: 118, row: 334 },
+      { label: '浜', col: 82, row: 333 },
+      { label: '深い池', col: 88, row: 334 },
+      { label: '梁の上', col: 123.5, row: 326 },
+      { label: '棚のふち', col: 126.5, row: 330 },
+      { label: 'くぼみ', col: 129, row: 331 },
+      { label: '棚の上', col: 134, row: 330 },
+      { label: '門の東の段', col: 142.5, row: 326 },
+      { label: '右上の台地', col: 200, row: 290 },
+      { label: '高い壁の上', col: 75, row: 314 },
+      { label: '左の腕', col: 35, row: 302 },
+      { label: '飛び石の池の東の岸', col: 58.5, row: 304 },
+      { label: '飛び石の池', col: 50, row: 308 },
+    ],
+    // 状態ごとの地形とつながりと、仕掛けを動かして移れる先（to の ladder を省くと、今のまま）。
+    // n：置き場所ごとの数、high：水位が高いか、ladder：縄ばしごが下りているか
+    rules({ n, high, ladder }) {
+      const surf = high ? 330.25 : 334.25; // 谷の水面（浮いた足の行）
+      const valley = { col0: 91, col1: 121, row: surf };
+      const valleyEast = { col0: 115, col1: 121, row: surf };
+      const beach = high ? { col0: 80, col1: 84, row: 330.25 } : { col0: 80, col1: 83, row: 333 };
+      const shelf = { col0: 126, col1: 139, row: 330 };
+      const recess = { col0: 127, col1: 130, row: 331 };
+      const links = [{ from: { col0: 45, col1: 56, row: 308.25 }, to: { col: 58, row: 304 } }]; // パズル1（池の鉄球）
+      if (ladder) links.push({ from: valleyEast, to: { col: 123, row: 326 } }); // 縄ばしごで梁の上へ
+      if (high && n['谷']) {
+        links.push({ from: { col0: 115, col1: 121, row: 330.25 }, to: { col: 123, row: 326 } }); // 浮いた鉄球の上から梁の上へ
+        links.push({ from: { col0: 86, col1: 90, row: 330.25 }, to: { col: 75, row: 314 } }); // 留め金の打ち上げ → 回し車 → 高い壁の上
+      }
+      const move = (from, to) => ({ ...n, [from]: n[from] - 1, [to]: (n[to] ?? 0) + 1 });
+      const actions = [];
+      // 栓をする：谷の鉄球を水門の穴へ。水位が上がる
+      if (n['谷'] && !n['栓']) actions.push({ label: '栓をする', from: [valley], to: { n: move('谷', '栓'), high: true }, land: '谷の水' });
+      // 浜のレバー：栓が外れて谷へ。水位が下がる
+      if (n['栓'] || high) actions.push({ label: 'レバー', from: [beach], to: { n: n['栓'] ? move('栓', '谷') : n, high: false }, land: '浜' });
+      // 水位が高いとき、谷の鉄球を梁の下へ押す（流れでも勝手に行く）：ふちに乗り上げるか、くぼみまで入る
+      if (high && n['谷']) {
+        actions.push({ label: '梁の下へ（くぼみ）', from: [valleyEast], to: { n: move('谷', 'くぼみ'), high }, land: '谷の東の端' });
+        actions.push({ label: '梁の下へ（ふち）', from: [valleyEast], to: { n: move('谷', 'ふち'), high }, land: '谷の東の端' });
+      }
+      // ふちの鉄球：東へ押してくぼみへ、西へ押して谷へ
+      if (n['ふち']) {
+        actions.push({ label: 'ふち → くぼみ', from: [shelf, recess], to: { n: move('ふち', 'くぼみ'), high }, land: '棚の上' });
+        actions.push({ label: 'ふち → 谷', from: [shelf, recess], to: { n: move('ふち', '谷'), high }, land: '棚の上' });
+      }
+      // 梁か棚の上に立つと、縄ばしごを下ろす
+      if (!ladder) actions.push({ label: '縄ばしごを下ろす', from: [{ col0: 122, col1: 125, row: 326 }, shelf, recess], to: { n, high, ladder: true }, land: '棚の上' });
+      // 水位が低いとき、くぼみの鉄球を格子へ押すと、管を通って谷へ出る
+      if (n['くぼみ'] && !high) actions.push({ label: 'くぼみ → 管 → 谷', from: [shelf, recess], to: { n: move('くぼみ', '谷'), high }, land: '棚の上' });
+      return {
+        waterTop: high ? 330 : null,
+        // 門：くぼみ（板の上）に鉄球がなければ閉じている
+        solids: n['くぼみ'] ? [] : [{ col0: 140, col1: 140, row0: 322, row1: 329 }],
+        links,
+        actions,
+      };
+    },
+  },
 };

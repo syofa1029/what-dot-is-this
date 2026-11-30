@@ -16,7 +16,7 @@
 // 仕掛け
 //   - 低い梁（lintel）：谷の東の端の上。下面は高い水面の16px上 → 浮いた鉄球（上の端は水面の12px上）はくぐれる、
 //     浮いたプレイヤー（頭は水面の22px上）はくぐれない。水位が高いあいだ、梁の下の鉄球は流れで棚のほうへ運ばれる
-//   - 縄ばしご：はじめて梁か棚の上に立つと、梁の西の面に下ろす（段は上からだけ乗れる）
+//   - 縄ばしご：はじめて梁か棚の上に立つか、鉄球が棚（ふち・くぼみ）に上がると、梁の西の面に下ろす（段は上からだけ乗れる）
 //   - 板（plate）：棚のくぼみの床。鉄球かプレイヤーが乗っているあいだだけ、門（gate）が開く（人は降りたらすぐ閉まり、門まで間に合わない）
 //   - 格子（grate）：くぼみの床。鉄球だけが下の管に落ち、谷の管の口（pipeMouth）から出てくる。
 //     水位が高いと管の口が沈んでいて、格子の上で止まる（水位が下がると、そのまま管へ落ちる）
@@ -357,18 +357,28 @@ export class SaturnPuzzle {
     this.ladderDown = false;
   }
 
-  // はじめて梁か棚の上に立った：縄ばしごを下ろす（それからは、水位が高くても低くても、谷の水から梁の上へ登れる）
+  // 縄ばしごを下ろす（それからは、水位が高くても低くても、谷の水から梁の上へ登れる）。
+  //   - プレイヤーがはじめて梁か棚の上に立ったとき（ふつうの解き方：浮いた鉄球から梁へ跳ぶ）
+  //   - 鉄球が棚（ふち・くぼみ）に上がったとき。水位が高いと、鉄球だけが梁の下を流れて先に棚へ上がることがある。
+  //     そのとき下ろさないと、谷に足場の鉄球がなくなって、プレイヤーが棚へ行けずに詰む
   updateLadder(player) {
     if (this.ladderDown || !this.lintel) return;
     const pb = player.body;
     const L = this.lintel;
     const right = this.gate ? this.gate.x0 : L.x1 + 256;
-    if (!pb.blocked.down || player.x < L.x0 || player.x > right || pb.bottom > L.bottom + 40) return;
+    const onTop = pb.blocked.down && player.x >= L.x0 && player.x <= right && pb.bottom <= L.bottom + 40;
+    const ballUp = this.balls.some((b) => b.mode === 'free' && !b.floating && b.sprite.x > L.x1 && b.sprite.x < right && b.sprite.y < L.bottom + 48);
+    if (!onTop && !ballUp) return;
     this.ladderDown = true;
     this.scene.tweens.add({ targets: this.ladderG, alpha: 1, duration: 600 });
     for (const z of this.rungs) z.body.enable = true;
     Sound.play('rustle');
-    this.scene.say?.({ kind: 'mechanism', pages: '梁のはしに巻いてあった縄ばしごを、下の水へ下ろした。\n……これで、水からも梁の上へ登れる。' });
+    this.scene.say?.({
+      kind: 'mechanism',
+      pages: onTop
+        ? '梁のはしに巻いてあった縄ばしごを、下の水へ下ろした。\n……これで、水からも梁の上へ登れる。'
+        : '棚のほうで、ごとりと音がした。\n梁のはしに巻いてあった縄ばしごがほどけて、下の水へ垂れ下がった。',
+    });
   }
 
   // ---------- 棚のくぼみの板・格子、管の口 ----------
