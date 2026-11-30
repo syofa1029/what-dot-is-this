@@ -385,6 +385,9 @@ export class Observer {
   async talk(dialog) {
     this.dialog = dialog;
     const id = this.id;
+    // 会った順（はじめて話しかけた順）を覚える。エンドロールの並びと包帯のほどけ方は、部屋ではなく、この順で決める
+    const met = GameState.data.metOrder ?? [];
+    if (!met.includes(id)) GameState.set({ metOrder: [...met, id] });
     if (id === 'mercury') return this.talkMessenger();
     if (id === 'venus') {
       if (isRequestDone('venus')) return this.after();

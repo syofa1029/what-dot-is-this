@@ -48,6 +48,13 @@ const LAST_HOLD_MS = CARD_MS * 1.5;
 const SCROLL = 34; // 文字が流れる速さ（px/秒）
 const OBS_RISE = 46; // 観測者が昇っていく速さ（px/秒）
 
+// 観測者に出会った順（エンドロールの並び）。目のない者（深海の部屋）はいつも最後
+export function meetOrder(met = GameState.data.metOrder ?? []) {
+  const LAST = 'neptune';
+  const seen = met.filter((id, i) => RING.includes(id) && id !== LAST && met.indexOf(id) === i);
+  return [...seen, ...RING.filter((id) => id !== LAST && !seen.includes(id)), LAST];
+}
+
 export class EndingScene extends Phaser.Scene {
   constructor() {
     super('Ending');
@@ -91,16 +98,18 @@ export class EndingScene extends Phaser.Scene {
       this.tweens.add({ targets: g, x: fromLeft ? 1020 : -60, y: g.y + (i % 3 - 1) * 40, duration: 9000, delay: 1500 + i * 3200, ease: 'Linear' });
     });
     // 8人の観測者が、出会った順に1人ずつ、左右交互に下から昇っていく。呼び名だけ出す。
-    // 後の人ほど包帯がほどけていき、最後の「目のない者」は途中で止まって、小さく手を振る
-    this.observers = RING.map((id, i) => {
+    // 後の人ほど包帯がほどけていき、最後の「目のない者」は途中で止まって、小さく手を振る。
+    // 順番はセーブの metOrder（はじめて話しかけた順）。話しかけなかった人は、そのあとに外周の順で。目のない者はいつも最後
+    const order = meetOrder();
+    this.observers = order.map((id, i) => {
       const d = OBSERVERS[id];
-      const last = i === RING.length - 1;
+      const last = i === order.length - 1;
       const x = i % 2 === 0 ? 170 : 790;
       const c = this.add.container(x, 600).setDepth(4).setAlpha(0);
       const g = this.add.graphics().setScale(2.2);
       const label = this.add.text(0, 14, d.name, { fontFamily: FONT, fontSize: '15px', color: '#b8b0b8' }).setOrigin(0.5, 0);
       c.add([g, label]);
-      const o = { id, d, c, g, last, bandage: 1 - (i / (RING.length - 2)) * 0.92, at: 1200 + i * 3000, stopY: last ? 330 : null };
+      const o = { id, d, c, g, last, bandage: 1 - (i / (order.length - 2)) * 0.92, at: 1200 + i * 3000, stopY: last ? 330 : null };
       this.tweens.add({ targets: c, alpha: 0.8, duration: 900, delay: o.at });
       return o;
     });

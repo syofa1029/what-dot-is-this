@@ -66,9 +66,11 @@ export function displayCounterLabel(phase) {
 export const PLANET_ORDER = ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'];
 
 // 探索パートの外周の並び。つながる部屋 = RING[(RING_START + ringOffset) % 8]
-export const RING = ['earth', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'];
+// 地 → 水 → 火 → 金 → 土 → 木 → 天 → 海（next.md 4。前は 地 → 水 → 金 → 火 → 木 → 土 → 天 → 海）。
+// 逃走パートの順（ESCAPE_ORDER。太陽から近い順）は別で、変えない
+export const RING = ['earth', 'mercury', 'mars', 'venus', 'saturn', 'jupiter', 'uranus', 'neptune'];
 // 「最初の部屋に入る」（ringOffset = 0、扉は閉じたまま）で出発し、1回「回す」（ringOffset = 1）と
-// RING[(7 + 1) % 8] = RING[0] = 地球（1-1）につながる。以後 水星 → 金星 → … → 天王星、8回目で海王星。
+// RING[(7 + 1) % 8] = RING[0] = 地球（1-1）につながる。以後 水星 → 火星 → … → 天王星、8回目で海王星。
 export const RING_START = 7;
 
 export function roomAt(offset) {
