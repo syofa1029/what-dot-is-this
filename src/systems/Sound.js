@@ -490,6 +490,12 @@ const SFX = {
   hotWind: () => noise({ dur: 1.6, vol: 0.22, filter: 'bandpass', f0: 260, f1: 900, q: 1.1, swell: true }),
 
   // ---- 深海の部屋（Atmosphere。quality2.md） ----
+  // 大きな影が横切るときの、遠くの低いうなり声（1回。何の声かは分からないまま）
+  leviathan: () => {
+    tone({ type: 'triangle', f0: 44, f1: 31, dur: 3.2, vol: 0.13, attack: 0.9, vib: { rate: 3.5, depth: 3 } });
+    tone({ type: 'sine', f0: 88, f1: 64, dur: 2.6, vol: 0.04, attack: 1.0, at: 0.3, vib: { rate: 4.5, depth: 5 } });
+    noise({ dur: 3.0, vol: 0.06, filter: 'lowpass', f0: 180, f1: 90, swell: true });
+  },
   // 空気だまりで息を吸う「ぷはっ」
   puha: () => {
     noise({ dur: 0.09, vol: 0.12, filter: 'bandpass', f0: 1400, f1: 700, q: 1.2 });

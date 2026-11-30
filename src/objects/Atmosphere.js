@@ -3,6 +3,7 @@ import { TILE } from '../config/planets.js';
 import { PAD } from '../systems/CircleMap.js';
 import { ROOM_TEMPERATURE, ATMOSPHERE } from '../config/atmosphere.js';
 import { Sound } from '../systems/Sound.js';
+import { GameState } from '../systems/GameState.js';
 
 // 部屋の空気（見た目の土台。quality1.md、DESIGN.md「部屋の空気」）。今は深海の部屋だけで有効。ほかの部屋でも使える形にしてある。
 //   1. 部屋の温度の色：画面全体に、部屋の色をうっすら重ねる（config/atmosphere.js の ROOM_TEMPERATURE）
@@ -24,6 +25,10 @@ import { Sound } from '../systems/Sound.js';
 // quality2.md 2（自分に反応させる。どれも当たり判定なし）：
 //   口から泡（2〜3秒おき。泳いでいると多め）・小魚の群れ（近づくと散って逃げ、離れるとゆっくり集まり直す）・
 //   海藻がしなる（通った向きへ）・着地の砂煙・渦が漂う粒を吸いこむ・クラゲが近いと明るくなる
+// quality2.md 3（1回だけの出来事）：
+//   3-1 はじめて扉を出たとき、深い所を見せる（PlanetStageScene.revealDepth。ここでは数だけ）
+//   3-2 渦の庭のまんなかで、奥の層（0.2倍）を大きな影が横切る（約10秒。頭は見せない。1つのセーブで1回だけ）
+//   3-3 玉座の間の門をくぐると、光の柱が2秒かけて少し強くなる（ThroneHall）
 // 暗さより上にあるもの（いつもはっきり見える）：岩のふちの線・ひびの光る線（0.5）・レバー（1）・水の中の物（10〜）・玉・空気だまり・
 // 渦・攻撃・息のゲージ。暗さの下：背景・シルエット・地形のタイル（ふちの線は上）
 const DARK_DEPTH = 0.25;
@@ -199,6 +204,12 @@ export class Atmosphere {
     this.fxG = scene.add.graphics().setDepth(10.59); // 口の泡・砂煙・渦に吸いこまれる粒・小魚（水の上）
     this.objects.push(this.glowG, this.weedG, this.fxG);
     this.buildLife();
+    // 3-2. 大きな影（奥の層を動く）。暗さの下に置くと、暗い背景にまぎれて見えなかったので、暗さの上に描き、
+    // 岩のマスには描かない（岩の後ろにいるように見える）
+    this.shadowG = scene.add.graphics().setScrollFactor(0).setDepth(0.26);
+    this.objects.push(this.shadowG);
+    this.shadow = null;
+    this.shadowX = this.cfg.shadow ? this.mapX + (PAD + this.cfg.shadow.atCol) * TILE : Infinity;
 
     // 3. 暗さ
     this.dark = scene.add.renderTexture(0, 0, 960, 540).setOrigin(0).setScrollFactor(0).setDepth(DARK_DEPTH);
@@ -496,6 +507,7 @@ export class Atmosphere {
       rt.erase(lightKey(this.scene, rr, lv), sx - rr, sy - rr);
     }
 
+    this.updateShadow(time, player);
     this.updateLife(time, dt, player, view);
     this.drawGlowers(time);
     this.drawRims(time, view);
@@ -761,6 +773,83 @@ export class Atmosphere {
         g.fillStyle(k >= n - 2 ? tipColor : stem, alpha).fillRect(x + i * 5 + sway, o.y - (k + 1) * 6, 2, 6);
       }
     }
+  }
+
+  // ---------- 3-2. 大きな影が横切る（1つのセーブで1回だけ） ----------
+  // 渦の庭のまんなか（cfg.shadow.atCol）を越えたとき。奥の層（カメラの0.2倍）を、とても大きな影が右から左へ、約10秒でゆっくり横切る。
+  // 見えるのは長い胴と、ひれの一部だけ。頭はいつも画面の下の外（深い暗がり）にあって、胴の背中だけが波打って見え隠れする。
+  // そのあいだ：環境音がすっと消え（Sound の ambient）、低いうなり声が1回、光の筋が少し暗くなり、小魚の群れがいっせいに逃げる。
+  // 操作はできるまま。当たり判定なし、攻撃もしない
+  updateShadow(time, player) {
+    const C = this.cfg.shadow;
+    if (!C) return;
+    if (!this.shadow && !this.features.finale && !GameState.data.neptuneShadowSeen && player.x > this.shadowX && !this.scene.busy) this.startShadow(time);
+    const S = this.shadow;
+    const g = this.shadowG;
+    g.clear();
+    if (!S) return;
+    const u = (time - S.t0) / C.duration;
+    if (u >= 1) {
+      this.shadow = null;
+      this.scene.tweens.add({ targets: this, shaftDim: 1, duration: 1500 });
+      this.onShadowEnd?.();
+      return;
+    }
+    if (!S.growled && u > 0.2) {
+      S.growled = true;
+      Sound.play('leviathan');
+    }
+    const cam = this.scene.cameras.main;
+    const z = cam.zoom;
+    const shiftX = -(cam.scrollX - S.sx0) * 0.2 * z;
+    const shiftY = -(cam.scrollY - S.sy0) * z;
+    const N = 64; // 胴のふし
+    const SEG = 24;
+    const headX = 1160 - u * (1160 + N * SEG + 120); // 頭は右の外から入り、左の外へ
+    const t = time / 1000;
+    const B = 4; // 4pxの格子
+    const snap = (v) => Math.round(v / B) * B;
+    const view = cam.worldView;
+    // 4pxのマスで塗る。岩のマスは飛ばす。背中（いちばん上のマス）は、上からの光で少し明るい（岩のふちの線と同じ考え）
+    const cell = (x0, y0, w, h, rim) => {
+      for (let cx = snap(x0); cx < x0 + w; cx += B) {
+        if (cx < -B || cx > 960) continue;
+        let top = true;
+        for (let cy = snap(y0); cy < y0 + h; cy += B) {
+          if (cy < -B || cy > 540) continue;
+          if (this.solidAt(view.x + (cx + 2) / z, view.y + (cy + 2) / z)) {
+            top = true;
+            continue;
+          }
+          if (top && rim) g.fillStyle(0x2a5070, 0.55).fillRect(cx, cy, B, B);
+          else g.fillStyle(0x00040a, 0.62).fillRect(cx, cy, B, B);
+          top = false;
+        }
+      }
+    };
+    for (let i = 0; i < N; i++) {
+      const x = headX + i * SEG + shiftX;
+      if (x < -60 || x > 1020) continue;
+      // 頭のほうほど深く（画面の下の外）。背中が波打って、いちばん高いところだけ見える
+      const dip = Math.max(0, 16 - i) * 18;
+      const y = 470 + Math.sin(i * 0.12 - t * 0.8) * 100 + dip + shiftY;
+      const w = 18 + 36 * Math.pow(1 - i / N, 0.7); // 尾へ向かって細く
+      // 背中のとげ（ふし3つおき）
+      const spike = i % 3 === 0 ? 8 : 0;
+      cell(x - SEG / 2, y - w / 2 - spike, SEG, w + spike, true);
+      // ひれ：胴の途中に2枚（背びれ）と、下へ1枚（胸びれ）。どれも先が段々に細く
+      if (i === 20 || i === 34) for (let k = 0; k < 6; k++) cell(x - 30 + k * 8, y - w / 2 - 16 - k * 10, 44 - k * 7, 12, k === 5);
+      if (i === 16) for (let k = 0; k < 5; k++) cell(x - 10 - k * 10, y + w / 2 + k * 9, 38 - k * 6, 10, false);
+    }
+  }
+
+  startShadow(time) {
+    const cam = this.scene.cameras.main;
+    GameState.set({ neptuneShadowSeen: true });
+    this.shadow = { t0: time, sx0: cam.scrollX, sy0: cam.scrollY, growled: false };
+    this.scatterFish();
+    this.scene.tweens.add({ targets: this, shaftDim: 0.55, duration: 1500 });
+    this.onShadowStart?.();
   }
 
   // ---------- 1-2. 上から差す光の筋 ----------

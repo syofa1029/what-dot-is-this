@@ -47,6 +47,7 @@ const defaults = () => ({
   neptuneOpen: [],
   finaleOpen: [],
   finaleGouged: [],
+  neptuneShadowSeen: false, // 深海の部屋の渦の庭で、大きな影が横切るのを見たか（1つのセーブで1回だけ。quality2.md 3-2）
   seenFinale: false, // 海竜の登場から決着までを最後まで見たか（見たら Enter 長押しで飛ばせる）
   cleared: false, // エンディングまで見たか（タイトルの黒い点が小さな太陽になる）
   // チャレンジのベスト（クリアタイム ms と、そのときの被弾数）

@@ -90,6 +90,7 @@ export class ThroneHall {
     this.bubbles = [];
     this.nextBubble = scene.time.now + 1500;
     this.inside = false;
+    this.pillarBoost = 0; // 門をくぐったとき、光の柱を少し強く（quality2.md 3-3。0〜1）
     this.hum = null;
   }
 
@@ -492,6 +493,9 @@ export class ThroneHall {
         this.inside = inside;
         this.scene.tweens.killTweensOf(cam);
         this.scene.tweens.add({ targets: cam, zoom: inside ? ZOOM_IN_HALL : 1, duration: 1500, ease: 'Sine.easeInOut' });
+        // 門をくぐったら、光の柱が2秒かけて少し強くなる（出たら戻る）
+        this.scene.tweens.killTweensOf(this);
+        this.scene.tweens.add({ targets: this, pillarBoost: inside ? 1 : 0, duration: inside ? 2000 : 1200, ease: 'Sine.easeInOut' });
         if (inside) {
           this.hum = Sound.start('throneHum');
           this.hum.setLevel(1);
@@ -519,8 +523,9 @@ export class ThroneHall {
     if (!visible) return;
     const t = time / 1000;
     // 光の柱が揺らぐ
-    for (const c of this.lightCols) c.g.setAlpha(0.8 + 0.2 * Math.sin(t * 0.7 + c.ph)).setScale(1 + 0.03 * Math.sin(t * 0.5 + c.ph), 1);
-    this.halo.setAlpha(0.85 + 0.15 * Math.sin(t * 0.9));
+    const B = this.pillarBoost;
+    for (const c of this.lightCols) c.g.setAlpha(0.8 + 0.2 * Math.sin(t * 0.7 + c.ph) * (1 - B) + 0.2 * B).setScale((1 + 0.03 * Math.sin(t * 0.5 + c.ph)) * (1 + 0.14 * B), 1);
+    this.halo.setAlpha(0.85 + 0.15 * Math.sin(t * 0.9) * (1 - B) + 0.15 * B);
     // 塵
     const dg = this.dustG;
     dg.clear();

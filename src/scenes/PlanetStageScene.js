@@ -1123,6 +1123,30 @@ export class PlanetStageScene extends Phaser.Scene {
   }
 
   // 部屋の名前：ゆっくり浮かび上がって、しばらくして上へ薄れて消える
+  // はじめて部屋に入ったとき：操作を止めて、カメラがゆっくり下へ動き、深い所を見せてから戻る（全体で約3秒）。
+  // 部屋の名前はそのあいだに出る（showBanner）。2回目からはしない（入った部屋の記録 visited で決める）
+  revealDepth(dy) {
+    const cam = this.cameras.main;
+    const p = this.player;
+    this.busy = true;
+    p.lock();
+    p.setVelocity(0, 0);
+    cam.stopFollow();
+    const y0 = cam.scrollY;
+    const done = () => {
+      cam.startFollow(p, true, 0.15, 0.15);
+      this.busy = false;
+      p.unlock();
+    };
+    this.tweens.chain({
+      targets: cam,
+      tweens: [
+        { scrollY: y0 + dy, duration: 1200, ease: 'Sine.easeInOut' },
+        { scrollY: y0, duration: 1100, delay: 600, ease: 'Sine.easeInOut', onComplete: done },
+      ],
+    });
+  }
+
   showBanner(text) {
     const b = this.banner;
     b.setText(text);
@@ -1249,8 +1273,11 @@ export class PlanetStageScene extends Phaser.Scene {
     if (room && !room.entered && p.x > room.enterX) {
       // 惑星の部屋に入った
       room.entered = true;
+      const first = !(GameState.data.visited ?? []).includes(room.planet.id);
       GameState.set({ lastRoom: room.planet.id, visited: [...new Set([...(GameState.data.visited ?? []), room.planet.id])] });
       this.showBanner(displayRoomName(room.planet.id, GameState.data.phase));
+      // 深海の部屋：はじめて入ったときだけ、深い所を見せる（quality2.md 3-1）
+      if (first && room.mode === 'explore' && room.atmo?.cfg.reveal) this.revealDepth(room.atmo.cfg.reveal);
     }
 
     // 玉に触れたら取る。膜に覆われているあいだは取れない（一度離れるまで、知らせは1回だけ）
