@@ -5,6 +5,7 @@ import { GameState } from '../systems/GameState.js';
 import { Moon } from './Moon.js';
 import { Shadow } from './Shadow.js';
 import { SnowMountain, drawLyingTelescope } from './SnowMountain.js';
+import { DeepIce } from './DeepIce.js';
 import { SaturnPuzzle } from './SaturnPuzzle.js';
 import { CrackedWalls } from './CrackedWalls.js';
 import { ThroneHall } from './ThroneHall.js';
@@ -138,6 +139,11 @@ export class RoomFeatures {
     // 傾いた部屋（天王星）の雪山：吹雪・凍る・氷塊・薄氷・雪庇・雪崩の場面（逃走パートは、つららの橋と熱風）
     if (stage?.snow) {
       this.snow = new SnowMountain(scene, { cfg: stage.snow, cm, toWorld: this.toWorld, layer, player, objects: this.objects, colliders: this.colliders, mode });
+      // 下半分の深い氷の底（uranus2.md。逃走パートでは通らない）
+      if (stage.deep && mode !== 'escape') {
+        this.deep = new DeepIce(scene, { cfg: stage.deep, toWorld: this.toWorld, layer, player, snow: this.snow, objects: this.objects, colliders: this.colliders });
+        this.snow.onCrevasse = () => this.deep.onCrevasse();
+      }
     }
 
     // 上の空洞に見える巨大な輪（土星）
@@ -761,6 +767,7 @@ export class RoomFeatures {
     }
     if (this.redSpot) this.updateRedSpot(player);
     this.snow?.update(time, delta, player, this.isPaused());
+    this.deep?.update(time, delta, player, this.isPaused());
     this.puzzle?.update(time, delta, player, this.isPaused());
     this.walls?.update(time, delta, player, this.isPaused());
     this.hall?.update(time, delta, player);
@@ -842,6 +849,7 @@ export class RoomFeatures {
       this.player0?.setAngle?.(0);
     }
     this.snow?.reset();
+    this.deep?.reset();
     this.puzzle?.reset();
     if (this.tail) {
       // 木星：落ちている雷を消し、やり直した直後の2秒は雷を落とさない
@@ -1015,6 +1023,7 @@ export class RoomFeatures {
     }
     this.moons.forEach((m) => m.destroy());
     this.snow?.destroy();
+    this.deep?.destroy();
     this.puzzle?.destroy();
     this.hall?.destroy();
     this.enemies.forEach((e) => e.destroy());

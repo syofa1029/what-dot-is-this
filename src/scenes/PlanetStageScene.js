@@ -1181,7 +1181,9 @@ export class PlanetStageScene extends Phaser.Scene {
     room?.atmo?.update(time, delta, p);
     // BGM：エレベーターの中で扉が閉まっているときは機械の音、それ以外はその部屋の曲
     this.registry.set('hudBig', this.elevator.isInside(p)); // エレベーターの中では、被弾数（タイムとハート）を大きく出す
-    if (room) Music.play(this.elevator.isInside(p) && !this.elevator.isOpen ? 'elevator' : room.mode === 'escape' ? 'escapeRoom' : room.planet.id);
+    // 深い氷の底（天王星の下の層）では音楽を消して、環境音だけ
+    if (room?.features.deep?.silent) Music.stop(1.5);
+    else if (room) Music.play(this.elevator.isInside(p) && !this.elevator.isOpen ? 'elevator' : room.mode === 'escape' ? 'escapeRoom' : room.planet.id);
     else if (escapePhase()) Music.play('elevator');
 
     // 逃走パートの部屋：溶岩が湧き上がる（触れたらミス）。棚の奥の穴に入ると回し車へ。戻ってきてエレベーターに入ると扉が閉まる
