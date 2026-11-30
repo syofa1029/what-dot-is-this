@@ -27,6 +27,9 @@ const BANNER_Y = 60; // 部屋の名前の表示の高さ（画面に固定）
 
 const SHAKE_MS = 2000;
 
+// 部屋のやり直しで、この部屋につないだときに戻すもの（被弾数・タイム・読んだメモ・入った部屋の記録は戻さない）
+const RETRY_KEYS = ['orbs', 'items', 'requests', 'obs', 'neptuneOpen'];
+
 const LAVA = 0xff6a10;
 const LAVA_HI = 0xffc040;
 const LAVA_RISE = 12; // 逃走パートの部屋の溶岩が湧き上がる速さ（px/秒）
@@ -87,6 +90,9 @@ export class PlanetStageScene extends Phaser.Scene {
     this.wantJournal = false;
     this.input.keyboard.addCapture('TAB');
     for (const k of ['keydown-C', 'keydown-TAB']) this.input.keyboard.on(k, () => (this.wantJournal = true));
+    // 一時停止のメニュー（Esc）。押されたことだけ覚えて、update で開く
+    this.wantMenu = false;
+    this.input.keyboard.on('keydown-ESC', () => (this.wantMenu = true));
     this.banner = this.add
       .text(480, BANNER_Y, '', { fontFamily: FONT, fontSize: '28px', color: '#ffffff', stroke: '#000000', strokeThickness: 4 })
       .setOrigin(0.5)
@@ -253,7 +259,38 @@ export class PlanetStageScene extends Phaser.Scene {
       this.room.observer = new Observer(this, { id: planetId, mode, toWorld: features.toWorld, features, shelf: this.room.shelf });
     }
     if (orb && mode === 'explore' && !isRequestDone(planetId) && !st.noMembrane) this.room.membrane = this.makeMembrane(orb.x, orb.y);
+    // 部屋のやり直し用：この部屋につないだときの状態（玉・アイテム・観測者の頼みと進み具合・砕いた岩）を覚えておく
+    if (mode === 'explore') this.roomSnapshot = JSON.parse(JSON.stringify(Object.fromEntries(RETRY_KEYS.map((k) => [k, GameState.data[k]]))));
     this.updateBounds();
+  }
+
+  // ---------- 一時停止のメニュー（Esc） ----------
+  // 玉集めの部屋（探索）のときだけ。「この部屋をやり直す」は、部屋に入ったあとだけ選べる
+  async pauseMenu() {
+    const room = this.room;
+    this.busy = true;
+    this.player.lock();
+    this.physics.world.pause();
+    this.hint.setVisible(false);
+    const canRetry = !!room?.entered && room.mode === 'explore';
+    const choice = await this.dialog.choose('一時停止', [{ label: 'つづける' }, { label: 'この部屋をやり直す', disabled: !canRetry }]);
+    if (choice === 1 && canRetry) {
+      const sure = await this.dialog.choose('この部屋に入ったときに戻して、やり直す？（取った玉やアイテムも戻る）', [{ label: 'やり直す' }, { label: 'やめる' }]);
+      if (sure === 0) return this.retryRoom();
+    }
+    this.physics.world.resume();
+    this.busy = false;
+    this.player.unlock();
+  }
+
+  // 部屋をやり直す：この部屋につないだときの状態に戻して、エレベーターの中（扉の前）から始める。
+  // 部屋の中の仕掛けは、場面ごと作り直すので全部戻る。被弾数・タイム・読んだメモは戻さない
+  retryRoom() {
+    if (this.roomSnapshot) GameState.set(JSON.parse(JSON.stringify(this.roomSnapshot)));
+    Sound.play('select');
+    const cam = this.cameras.main;
+    cam.fadeOut(400, 0, 0, 0);
+    cam.once('camerafadeoutcomplete', () => this.scene.restart({ entry: 'resume' }));
   }
 
   // 画面に貼りついた物（scrollFactor 0）を、カメラの倍率の逆に縮めて描く（描き終わったら元に戻す）。
@@ -1095,6 +1132,12 @@ export class PlanetStageScene extends Phaser.Scene {
     const p = this.player;
     const wantJournal = this.wantJournal;
     this.wantJournal = false;
+    const wantMenu = this.wantMenu;
+    this.wantMenu = false;
+    if (wantMenu && !this.busy && !this.dialog.open && GameState.data.phase === 'explore' && this.room?.mode === 'explore') {
+      this.pauseMenu();
+      return;
+    }
     if (wantJournal && !this.busy && !this.dialog.open) {
       openJournal(this, this.room?.entered ? this.room.planet.id : null);
       return;
