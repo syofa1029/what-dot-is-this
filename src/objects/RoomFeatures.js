@@ -412,7 +412,8 @@ export class RoomFeatures {
     const innerR = (cm.R - 1.5) * TILE;
     this.swim = { cx: rcx, cy: rcy, r: innerR };
     // 水（部屋の内側の円）。プレイヤーより手前に半透明で
-    this.objects.push(scene.add.circle(rcx, rcy, innerR, 0x0a3070, 0.42).setDepth(10.5));
+    this.waterOverlay = scene.add.circle(rcx, rcy, innerR, 0x0a3070, 0.42).setDepth(10.5);
+    this.objects.push(this.waterOverlay);
 
     // 空気だまり（泡のドーム）
     this.airPockets = stage.airPockets.map((a) => {

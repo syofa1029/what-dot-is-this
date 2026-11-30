@@ -13,6 +13,7 @@ import { STAGES } from '../src/stages/index.js';
 import { OBSERVERS } from '../src/config/story.js';
 import { CLUES, CLUE_KIND } from '../src/config/clues.js';
 import { autoSocket, riddleReady } from '../src/systems/Progress.js';
+import { ATMOSPHERE, PARTICLE_CAP, particleCount } from '../src/config/atmosphere.js';
 
 const BODY_W = 12;
 const BODY_H = 26;
@@ -767,6 +768,14 @@ if (noKind.length || noClue.length) {
   } else {
     console.log('OK  ボス戦への入り口：玉が8個そろえば、回転数（0〜16回）・出発した部屋・持ち方に関係なく、石碑で答えられる');
   }
+}
+// 部屋の空気（quality2.md）：粒・魚・泡は合わせて PARTICLE_CAP まで（重くしない）
+for (const [id, cfg] of Object.entries(ATMOSPHERE)) {
+  const n = particleCount(cfg);
+  if (n > PARTICLE_CAP) {
+    failed = true;
+    console.log(`NG  ${id} の部屋の空気：粒・魚・泡が ${n}（${PARTICLE_CAP} まで）`);
+  } else console.log(`OK  ${id} の部屋の空気：粒・魚・泡は合わせて ${n}（${PARTICLE_CAP} まで）`);
 }
 if (failed) {
   console.error('\nマップの確認に失敗しました。');

@@ -1,4 +1,4 @@
-// 部屋の空気（見た目の土台。quality1.md）。src/objects/Atmosphere.js が読む。
+// 部屋の空気（見た目の土台。quality1.md・quality2.md）。src/objects/Atmosphere.js が読む。
 //
 // 部屋の温度の色：画面全体に、部屋の色をうっすら重ねる。熱い部屋はオレンジ、ふつうは白っぽく、冷たい部屋は青（外の星ほど濃く）。
 // 今回有効にするのは深海の部屋だけ（enabled: true）。ほかの部屋は表だけ決めておいて、よければあとで広げる。
@@ -19,19 +19,37 @@ export const ROOM_TEMPERATURE = {
 };
 
 // 部屋ごとの粒・光・暗さ・背景のシルエット（今は深海の部屋だけ）
-//   dark：暗さ（画面を塗る黒の濃さ）。darkHall：玉座の間の中の暗さ（玉座の間の光の柱は今のまま見せたいので、薄くする）
+//   depth：深さのグラデーション（quality2 1-1）。top〜bottom 行のあいだを、colors の段（上＝明るい紺 → 下＝黒に近い）で塗る。
+//          darks は同じ段ごとの暗さ（画面を塗る黒の濃さ。深いほど濃い）。top より上は最初の段、bottom より下は最後の段
+//   darkHall：玉座の間の中の暗さ（玉座の間の光の柱は今のまま見せたいので、薄くする）
 //   lights：光源の数の上限（画面に出すもの）。glowers：壁ぎわに置く発光するクラゲ・海藻の数
-//   particles：画面に出す粒の数の上限（奥・手前）。合わせて80まで
+//   shafts：上から差す光の筋（quality2 1-2）。本数は min〜max（玉座の間に近いほど増える）。strength：暗さを抜く強さ
+//   particles：画面に出す粒の数の上限（奥・手前）
 export const ATMOSPHERE = {
   neptune: {
-    dark: 0.8,
+    depth: {
+      top: 84,
+      bottom: 160,
+      colors: [0x1c4482, 0x173a72, 0x123062, 0x0e2652, 0x0a1d42, 0x071532, 0x040d22, 0x020714],
+      darks: [0.46, 0.55, 0.64, 0.72, 0.78, 0.83, 0.87, 0.9],
+    },
     darkHall: 0.22,
     lights: 12,
     glowers: { jelly: 6, weed: 8 },
-    particles: { snowFar: 46, snowNear: 12, bubbleFar: 10, bubbleNear: 5 },
+    shafts: { min: 3, max: 6, strength: [0.3, 0.5] },
+    vignette: true,
+    particles: { snowFar: 40, snowNear: 10, bubbleFar: 8, bubbleNear: 4 },
     silhouettes: true,
   },
 };
+
+// 粒・魚・泡の数の上限（合わせて。quality2.md「120まで」）。npm run check で確かめる
+export const PARTICLE_CAP = 120;
+export function particleCount(cfg) {
+  const p = cfg.particles ?? {};
+  const fish = (cfg.fish?.schools?.length ?? 0) * (cfg.fish?.perSchool ?? 0);
+  return (p.snowFar ?? 0) + (p.snowNear ?? 0) + (p.bubbleFar ?? 0) + (p.bubbleNear ?? 0) + fish + (cfg.mouthBubbles ?? 0) + (cfg.sand ?? 0) + (cfg.suck ?? 0);
+}
 
 // フィナーレ（ボスに追われる場面）だけ、少し寄る（目安1.15倍）
 export const FINALE_ZOOM = 1.15;

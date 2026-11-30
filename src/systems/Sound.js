@@ -6,6 +6,7 @@
 //   Sound.stopAll(秒)     鳴り続けている音をすべて止める
 //   Sound.toggle()        M キー：音のオン／オフ（セーブに保存。BGM も一緒に消える）
 //   Sound.musicBus        BGM（Music.js）の出力先。効果音より小さい
+//   Sound.setMuffle(hz)   効果音をこもらせる（高い音を削る。hz より上を削る。null で元に戻す）。深海の部屋（Atmosphere）が使う
 //
 // 全体の音量は控えめ（VOLUME）。音が出せない環境では、何もしないで黙って続ける。
 import { GameState } from './GameState.js';
@@ -17,6 +18,8 @@ let master = null;
 let sfxBus = null;
 let musicBus = null;
 let noiseBuf = null;
+let muffle = null; // 効果音のこもり（lowpass）。sfxBus → muffle → master
+let muffleHz = null;
 const loops = new Set();
 
 function now() {
@@ -486,6 +489,13 @@ const SFX = {
   // 逃走パートの熱風の予兆（ゴーッ）
   hotWind: () => noise({ dur: 1.6, vol: 0.22, filter: 'bandpass', f0: 260, f1: 900, q: 1.1, swell: true }),
 
+  // ---- 深海の部屋（Atmosphere。quality2.md） ----
+  // 空気だまりで息を吸う「ぷはっ」
+  puha: () => {
+    noise({ dur: 0.09, vol: 0.12, filter: 'bandpass', f0: 1400, f1: 700, q: 1.2 });
+    noise({ dur: 0.45, vol: 0.06, filter: 'lowpass', f0: 600, f1: 1400, at: 0.08, swell: true });
+  },
+
   // 床に転がり落ちる「ドサッ」
   thud: () => {
     tone({ type: 'triangle', f0: 120, f1: 50, dur: 0.25, vol: 0.2 });
@@ -705,7 +715,12 @@ export const Sound = {
       master.connect(ctx.destination);
       sfxBus = ctx.createGain();
       sfxBus.gain.value = VOLUME.sfx;
-      sfxBus.connect(master);
+      muffle = ctx.createBiquadFilter();
+      muffle.type = 'lowpass';
+      muffle.Q.value = 0.5;
+      muffle.frequency.value = muffleHz ?? 22000;
+      sfxBus.connect(muffle);
+      muffle.connect(master);
       musicBus = ctx.createGain();
       musicBus.gain.value = VOLUME.music;
       musicBus.connect(master);
@@ -754,6 +769,12 @@ export const Sound = {
     } catch {
       return dummy;
     }
+  },
+
+  // 効果音をこもらせる（水の中）。hz より高い音を削る。null で元に戻す
+  setMuffle(hz) {
+    muffleHz = hz ?? null;
+    if (muffle) muffle.frequency.setTargetAtTime(Math.min(22000, muffleHz ?? 22000), now(), 0.12);
   },
 
   // 効果音の名前の一覧（確かめる用）
