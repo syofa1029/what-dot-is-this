@@ -208,7 +208,8 @@ export class CrackedWalls {
       if (g.open || !g.cells.length) continue;
       const d = Math.hypot(px - g.cx, py - g.cy);
       const near = Phaser.Math.Clamp(1 - (d - 40) / 140, 0, 1);
-      g.glow.setAlpha(near * (0.35 + 0.2 * Math.sin(time / 400)));
+      // minGlow：部屋が暗いとき（Atmosphere）は、遠くてもひびの光る線をうっすら出す（暗くしても見える）
+      g.glow.setAlpha(Math.max(this.minGlow ?? 0, near * (0.35 + 0.2 * Math.sin(time / 400))));
       g.leak?.setAlpha((0.4 + 0.5 * near) * (0.85 + 0.15 * Math.sin(time / 300)));
     }
     if (!this.finale || paused) return;

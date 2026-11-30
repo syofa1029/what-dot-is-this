@@ -22,6 +22,8 @@ import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
 import { openJournal } from './JournalScene.js';
 import { drawOrbitDiagram } from '../objects/OrbitDiagram.js';
 import { NOTE_TEXT_COLOR } from '../config/clues.js';
+import { Atmosphere } from '../objects/Atmosphere.js';
+import { FINALE_ZOOM } from '../config/atmosphere.js';
 
 const BANNER_Y = 60; // 部屋の名前の表示の高さ（画面に固定）
 
@@ -155,6 +157,7 @@ export class PlanetStageScene extends Phaser.Scene {
       this.tweens.killTweensOf(this.room.membrane);
       this.room.membrane.destroy();
     }
+    this.room.atmo?.destroy();
     this.room.features.destroy(this.player);
     this.room.stub?.forEach((o) => o.destroy());
     this.room.escapeObjs?.forEach((o) => {
@@ -249,6 +252,11 @@ export class PlanetStageScene extends Phaser.Scene {
       for (const z of [floor, wall]) this.physics.add.existing(z, true);
       const stubCollider = this.physics.add.collider(this.player, [floor, wall]);
       this.room.stub = [stubCollider, floor, wall];
+    }
+    // 部屋の空気（温度の色・漂う粒・暗さと光源・背景のシルエット。quality1.md。今は深海の部屋だけ）
+    if (mode !== 'escape' && Atmosphere.enabledFor(planetId)) {
+      const ent = STAGES[planetId]?.throneHall?.entrance;
+      this.room.atmo = new Atmosphere(this, { planet, cm, mapX, mapY, features, orbAt: () => this.room?.orb ?? null, throneEntranceCol: ent ? ent.col + 2 : null });
     }
     if (mode === 'escape') this.setupEscapeRoom(opts.done);
     if (mode === 'finale') this.setupFinaleRoom();
@@ -390,6 +398,24 @@ export class PlanetStageScene extends Phaser.Scene {
     const reverse = planet.id === 'venus' || planet.id === 'uranus';
     this.tweens.add({ targets: ring, angle: reverse ? 360 : -360, duration: 60000, repeat: -1 });
     objs.push(ring);
+  }
+
+  // フィナーレの画角：プレイヤーは真ん中寄り。後ろ（左）のボスのふちが画面から出そうなら、カメラを少し左へ寄せる。
+  // ただし前（右）の障害物が見えるように、プレイヤーは画面の右から 300px より右へは行かせない（寄せるのは最大 117px）。
+  // 紋章をはめたあと（目を覚ます場面など、操作できないとき）は寄せない
+  frameFinale(chase) {
+    const cam = this.cameras.main;
+    const p = this.player;
+    const viewW = cam.width / cam.zoom;
+    let off = 0;
+    if (!this.busy && Number.isFinite(chase.front)) {
+      const want = chase.front + viewW / 2 - 40; // ボスのふちが画面の左から 40px に来る真ん中
+      const maxOff = Math.max(0, viewW / 2 - 300); // 右に 300px は残す
+      off = Phaser.Math.Clamp(p.x - want, 0, maxOff);
+      if (want > p.x) off = 0;
+    }
+    const cur = cam.followOffset.x;
+    cam.setFollowOffset(cur + (off - cur) * 0.06, 0);
   }
 
   // ---------- 海王星のフィナーレ ----------
@@ -1145,6 +1171,7 @@ export class PlanetStageScene extends Phaser.Scene {
     p.update(time);
     const room = this.room;
     room?.features.update(time, delta, p);
+    room?.atmo?.update(time, delta, p);
     // BGM：エレベーターの中で扉が閉まっているときは機械の音、それ以外はその部屋の曲
     this.registry.set('hudBig', this.elevator.isInside(p)); // エレベーターの中では、被弾数（タイムとハート）を大きく出す
     if (room) Music.play(this.elevator.isInside(p) && !this.elevator.isOpen ? 'elevator' : room.mode === 'escape' ? 'escapeRoom' : room.planet.id);
@@ -1178,8 +1205,12 @@ export class PlanetStageScene extends Phaser.Scene {
       if (room.entered && !c.started) {
         c.started = true;
         c.start(p.x, time);
+        // フィナーレだけ、少し寄る（FINALE_ZOOM。始まるときにゆっくり。途中で変えない）
+        this.tweens.add({ targets: this.cameras.main, zoom: FINALE_ZOOM, duration: 1800, ease: 'Sine.easeInOut' });
+        room.finaleFrame = true;
         subtitle(this, '逃げ場などない', { voice: 'boss', hold: 1400 });
       }
+      if (room.finaleFrame) this.frameFinale(c);
       const hit = c.update(time, delta, p, this.busy);
       if (hit && !this.busy && !this.registry.get('bossInvincible')) {
         // 攻撃は左（後ろ）から来るので、右へ弾かれる。ボスの体に触れたときは、少し強く
