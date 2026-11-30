@@ -26,7 +26,7 @@ import { GameState } from '../systems/GameState.js';
 //   口から泡（2〜3秒おき。泳いでいると多め）・小魚の群れ（近づくと散って逃げ、離れるとゆっくり集まり直す）・
 //   海藻がしなる（通った向きへ）・着地の砂煙・渦が漂う粒を吸いこむ・クラゲが近いと明るくなる
 // quality2.md 3（1回だけの出来事）：
-//   3-1 はじめて扉を出たとき、深い所を見せる（PlanetStageScene.revealDepth。ここでは数だけ）
+//   3-1 （はじめて入ったとき深い所を見せる演出は、円のふちの壁と暗い水しか映らなかったので、neptune-fix.md でやめた）
 //   3-2 渦の庭のまんなかで、奥の層（0.2倍）を大きな影が横切る（約10秒。頭は見せない。1つのセーブで1回だけ）
 //   3-3 玉座の間の門をくぐると、光の柱が2秒かけて少し強くなる（ThroneHall）
 // quality2.md 4（音。どれも Sound.js の作った音で、ほかの効果音より小さめ）：
@@ -171,6 +171,7 @@ export class Atmosphere {
 
     // 1-2. 上から差す光の筋（背景に淡い色。暗さを抜く形は update で RenderTexture へ）
     this.shaftG = scene.add.graphics().setScrollFactor(0).setDepth(-4.45);
+    this.shaftG.setMask(this.roomMask); // 部屋の円の中だけ（円の外の黒い所に、灰色の帯が出ないように。neptune-fix.md 2）
     this.shaftErase = scene.make.graphics({}, false);
     this.objects.push(this.shaftG);
     this.shaftDim = 1; // 大きな影が横切るあいだ、少し暗く（quality2 3-2）
@@ -498,7 +499,12 @@ export class Atmosphere {
       const x1 = Math.min(960, Math.round(((this.rcx + hw - view.x) * z) / DOT) * DOT);
       if (x1 <= x0) continue;
       const a = Phaser.Math.Linear(darks[this.bandOf(wy)], this.cfg.darkHall, inHall);
-      cg.fillStyle(0x000208, a).fillRect(x0, sy, x1 - x0, STRIP);
+      // 円のふちの壁（枠のタイル）も、ほかの岩と同じく暗くする：円の帯の外へ、岩のマスが続くあいだ伸ばす（扉の通路の中は空なので止まる。
+      // エレベーターは暗くしない）。neptune-fix.md 2
+      const [wl, wr] = this.extendOverWall(wy, this.rcx - hw, this.rcx + hw);
+      const ex0 = Math.max(0, Math.round(((wl - view.x) * z) / DOT) * DOT);
+      const ex1 = Math.min(960, Math.round(((wr - view.x) * z) / DOT) * DOT);
+      cg.fillStyle(0x000208, a).fillRect(ex0, sy, ex1 - ex0, STRIP);
     }
     rt.draw(cg);
     // 1-2. 光の筋：暗さを抜く（背景に淡い色も足す）
@@ -855,6 +861,29 @@ export class Atmosphere {
     this.scatterFish();
     this.scene.tweens.add({ targets: this, shaftDim: 0.55, duration: 1500 });
     this.onShadowStart?.();
+  }
+
+  // 円の帯（xl〜xr、world）の外側へ、岩のマスが続くあいだ伸ばす。枠の外の暗黒（PAD）の先は空なので止まる
+  extendOverWall(wy, xl, xr) {
+    const d = this.layer?.layer.data;
+    if (!d) return [xl, xr];
+    const r = Math.floor((wy - this.mapY) / TILE);
+    if (r < 0 || r >= d.length) return [xl, xr];
+    const row = d[r];
+    const solid = (c) => c >= 0 && c < row.length && (row[c]?.index ?? -1) >= 0;
+    let c = Math.floor((xl - this.mapX) / TILE);
+    let n = 0;
+    while (solid(c) && n++ < 8) {
+      xl = this.mapX + c * TILE;
+      c--;
+    }
+    c = Math.floor((xr - this.mapX) / TILE);
+    n = 0;
+    while (solid(c) && n++ < 8) {
+      xr = this.mapX + (c + 1) * TILE;
+      c++;
+    }
+    return [xl, xr];
   }
 
   // ---------- 1-2. 上から差す光の筋 ----------
