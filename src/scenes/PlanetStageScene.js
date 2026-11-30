@@ -1131,9 +1131,11 @@ export class PlanetStageScene extends Phaser.Scene {
     this.busy = true;
     p.lock();
     p.setVelocity(0, 0);
+    p.body.setAllowGravity(false); // 止めているあいだは、その場に浮かせる（水の中で止めると、泳ぎの処理が止まって沈んでいくため）
     cam.stopFollow();
     const y0 = cam.scrollY;
     const done = () => {
+      p.body.setAllowGravity(true); // 水の中なら、次のフレームで Player が泳ぎに戻す
       cam.startFollow(p, true, 0.15, 0.15);
       this.busy = false;
       p.unlock();
