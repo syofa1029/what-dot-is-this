@@ -17,7 +17,7 @@
 //   - 低い梁（lintel）：谷の東の端の上。下面は高い水面の16px上 → 浮いた鉄球（上の端は水面の12px上）はくぐれる、
 //     浮いたプレイヤー（頭は水面の22px上）はくぐれない。水位が高いあいだ、梁の下の鉄球は流れで棚のほうへ運ばれる
 //   - 縄ばしご：はじめて梁か棚の上に立つと、梁の西の面に下ろす（段は上からだけ乗れる）
-//   - 板（plate）：棚のくぼみの床。鉄球が乗っているあいだだけ、門（gate）が開く
+//   - 板（plate）：棚のくぼみの床。鉄球かプレイヤーが乗っているあいだだけ、門（gate）が開く（人は降りたらすぐ閉まり、門まで間に合わない）
 //   - 格子（grate）：くぼみの床。鉄球だけが下の管に落ち、谷の管の口（pipeMouth）から出てくる。
 //     水位が高いと管の口が沈んでいて、格子の上で止まる（水位が下がると、そのまま管へ落ちる）
 //   - 留め金（latch）：深い池の底。鉄球を沈めるとカチッとはまり、latch.ms 後に外れて打ち上げられる。
@@ -236,10 +236,14 @@ export class SaturnPuzzle {
     }
   }
 
-  // 板の上に鉄球が乗っているか
+  // 板の上に鉄球かプレイヤーが乗っているか（土星の鉄球は水より軽く、人は水より重い。鉄球で開くなら人でも開く）。
+  // プレイヤーは板の上に立っているあいだだけ（跳んだら、降りたのと同じ）。降りると門はすぐ固くなり、0.4秒で下りきる。
+  // 板の東の端から門まで 170px（足の速さ 180px/秒で約0.94秒）あるので、走っても間に合わない
   plateLoaded() {
     const Pl = this.plate;
     if (!Pl) return false;
+    const pb = this.player?.body;
+    if (pb && pb.blocked.down && Math.abs(pb.bottom - Pl.y) < 3 && this.player.x > Pl.x0 && this.player.x < Pl.x1) return true;
     return this.balls.some((b) => b.mode === 'free' && b.settled && !b.floating && Math.abs(b.groundTop - Pl.y) < 2 && b.sprite.x > Pl.x0 && b.sprite.x < Pl.x1);
   }
 
@@ -287,7 +291,7 @@ export class SaturnPuzzle {
     }
   }
 
-  // ---------- 門（板に鉄球が乗っているあいだだけ開く） ----------
+  // ---------- 門（板に鉄球かプレイヤーが乗っているあいだだけ開く） ----------
   makeGate(G, xAt, yAt) {
     const scene = this.scene;
     const x0 = xAt(G.col);
