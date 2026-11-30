@@ -29,6 +29,9 @@ import { GameState } from '../systems/GameState.js';
 //   3-1 はじめて扉を出たとき、深い所を見せる（PlanetStageScene.revealDepth。ここでは数だけ）
 //   3-2 渦の庭のまんなかで、奥の層（0.2倍）を大きな影が横切る（約10秒。頭は見せない。1つのセーブで1回だけ）
 //   3-3 玉座の間の門をくぐると、光の柱が2秒かけて少し強くなる（ThroneHall）
+// quality2.md 4（音。どれも Sound.js の作った音で、ほかの効果音より小さめ）：
+//   環境音（海の底の低い音。大きな影のあいだは消え、玉座の間では静かに）・部屋の効果音のこもり（高い音を削る）・
+//   20〜40秒おきの遠くの鳴き声・渦に近いほど大きくなる「ごーっ」
 // 暗さより上にあるもの（いつもはっきり見える）：岩のふちの線・ひびの光る線（0.5）・レバー（1）・水の中の物（10〜）・玉・空気だまり・
 // 渦・攻撃・息のゲージ。暗さの下：背景・シルエット・地形のタイル（ふちの線は上）
 const DARK_DEPTH = 0.25;
@@ -194,6 +197,7 @@ export class Atmosphere {
     this.lastBreath = features.breath ?? null;
     this.wasLow = false;
     this.muffle = null;
+    this.startAudio();
     // 水の色（部屋の円の上に重ねる半透明の青）を少し薄くする。上に重なる青が、明暗の差を消していたので
     features.waterOverlay?.setAlpha(0.62);
 
@@ -508,6 +512,7 @@ export class Atmosphere {
     }
 
     this.updateShadow(time, player);
+    this.updateAudio(time, player);
     this.updateLife(time, dt, player, view);
     this.drawGlowers(time);
     this.drawRims(time, view);
@@ -976,7 +981,53 @@ export class Atmosphere {
     }
   }
 
+  // ---------- 4. 音 ----------
+  startAudio() {
+    const S = this.cfg.sound;
+    if (!S || this.features.finale) return; // フィナーレ（追われる場面）は、今の音のまま
+    this.ambient = Sound.start('deepAmbient');
+    this.ambient.setLevel(1);
+    this.ambLevel = 1;
+    this.roar = Sound.start('vortexRoar');
+    this.roarLevel = 0;
+    this.baseMuffle = S.muffle;
+    this.muffle = S.muffle;
+    Sound.setMuffle(S.muffle);
+    this.nextWhale = this.scene.time.now + 8000 + Math.random() * 8000;
+  }
+
+  updateAudio(time, player) {
+    if (!this.ambient) return;
+    // 環境音：大きな影が横切るあいだは、すっと消える。玉座の間の中では静かに
+    const hall = !!this.features.hall?.inside;
+    const amb = this.shadow ? 0 : hall ? 0.25 : 1;
+    if (amb !== this.ambLevel) {
+      this.ambLevel = amb;
+      this.ambient.setLevel(amb);
+    }
+    // 遠くの鳴き声（20〜40秒おき）
+    if (time >= this.nextWhale) {
+      const [a, b] = this.cfg.sound.whale;
+      this.nextWhale = time + a + Math.random() * (b - a);
+      if (!this.shadow && !hall) Sound.play('whale');
+    }
+    // 渦の「ごーっ」：いちばん近い渦ほど大きく（大きい渦ほど大きい）
+    let k = 0;
+    for (const v of this.features.vortices ?? []) {
+      const d = Math.hypot(player.x - v.x, player.y - 14 - v.y);
+      const size = v.size === 'large' ? 1 : v.size === 'medium' ? 0.75 : 0.5;
+      k = Math.max(k, size * Phaser.Math.Clamp(1 - (d - v.core) / (v.R * 1.6), 0, 1) ** 1.5);
+    }
+    k = Math.round(k * 50) / 50;
+    if (k !== this.roarLevel) {
+      this.roarLevel = k;
+      this.roar.setLevel(k);
+    }
+  }
+
   destroy() {
+    this.ambient?.stop(0.8);
+    this.roar?.stop(0.5);
     Sound.setMuffle(null);
     for (const o of this.objects) o.destroy();
     this.shaftErase?.destroy();

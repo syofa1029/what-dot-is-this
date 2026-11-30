@@ -496,6 +496,11 @@ const SFX = {
     tone({ type: 'sine', f0: 88, f1: 64, dur: 2.6, vol: 0.04, attack: 1.0, at: 0.3, vib: { rate: 4.5, depth: 5 } });
     noise({ dur: 3.0, vol: 0.06, filter: 'lowpass', f0: 180, f1: 90, swell: true });
   },
+  // 遠くの鳴き声（くじらのような、長く低い声。小さく）
+  whale: () => {
+    tone({ type: 'sine', f0: 210, f1: 138, dur: 2.4, vol: 0.03, attack: 0.6, vib: { rate: 2.2, depth: 6 }, slide: 'linear' });
+    tone({ type: 'sine', f0: 138, f1: 176, dur: 1.7, vol: 0.022, attack: 0.4, at: 2.0, vib: { rate: 2, depth: 4 }, slide: 'linear' });
+  },
   // 空気だまりで息を吸う「ぷはっ」
   puha: () => {
     noise({ dur: 0.09, vol: 0.12, filter: 'bandpass', f0: 1400, f1: 700, q: 1.2 });
@@ -643,6 +648,67 @@ const LOOPS = {
     o2.start();
     lfo.start();
     return { gain: g, nodes: [o1, o2, lfo], max: 0.12 };
+  },
+  // 深海の部屋の環境音：海の底の、低く続く「ぼーっ」という音（小さく。ゆっくりふくらんだり、しぼんだり）。setLevel(0〜1)
+  deepAmbient: () => {
+    const o1 = ctx.createOscillator();
+    o1.type = 'sine';
+    o1.frequency.value = 41;
+    const o2 = ctx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.value = 61.7;
+    const o2g = ctx.createGain();
+    o2g.gain.value = 0.45;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 160;
+    const ng = ctx.createGain();
+    ng.gain.value = 0.6;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.07;
+    const lg = ctx.createGain();
+    lg.gain.value = 0.25;
+    const sw = ctx.createGain();
+    sw.gain.value = 0.75;
+    lfo.connect(lg).connect(sw.gain);
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    o1.connect(sw);
+    o2.connect(o2g).connect(sw);
+    src.connect(f).connect(ng).connect(sw);
+    sw.connect(g).connect(sfxBus);
+    for (const n of [o1, o2, src, lfo]) n.start();
+    return { gain: g, nodes: [o1, o2, src, lfo], max: 0.07 };
+  },
+  // 深海の部屋の渦の「ごーっ」（低いうなり。渦に近いほど大きく。setLevel(0〜1)）
+  vortexRoar: () => {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 220;
+    f.Q.value = 0.8;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.45;
+    const lg = ctx.createGain();
+    lg.gain.value = 70;
+    lfo.connect(lg).connect(f.frequency);
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.value = 36;
+    const og = ctx.createGain();
+    og.gain.value = 0.35;
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    src.connect(f).connect(g);
+    o.connect(og).connect(g);
+    g.connect(sfxBus);
+    for (const n of [src, lfo, o]) n.start();
+    return { gain: g, nodes: [src, lfo, o], max: 0.12 };
   },
   // 天王星の吹雪の風（鳴り続ける）。音量は setLevel(0〜1)：静かなときは0、予兆でだんだん大きく、吹雪でいちばん大きい
   blizzard: () => {

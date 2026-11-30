@@ -50,6 +50,8 @@ export const ATMOSPHERE = {
     // shadow：大きな影が横切る。atCol：渦の庭のまんなかあたり（この列を越えたとき。1つのセーブで1回だけ）、duration：横切る時間（ミリ秒）
     reveal: 430,
     shadow: { atCol: 70, duration: 10000 },
+    // quality2 4（音）。muffle：部屋の効果音をこもらせる（この Hz より高い音を削る）。whale：遠くの鳴き声の間（ミリ秒）
+    sound: { muffle: 1800, whale: [20000, 40000] },
     silhouettes: true,
   },
 };
