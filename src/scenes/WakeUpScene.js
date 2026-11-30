@@ -386,6 +386,51 @@ export class WakeUpScene extends Phaser.Scene {
     }
   }
 
+  // 考えごとの吹き出し（雲の形と、頭へつながる小さな丸3つ）。中に海竜の小さな絵（玉座の竜と同じ三叉の冠、水しぶきと一緒に）。
+  // headX, headY：子どもの頭のてっぺんのあたり。絵は1つの graphics（フェードできるように）で返す
+  thoughtBubble(headX, headY) {
+    const g = this.add.graphics().setDepth(20);
+    const cx = headX + 92;
+    const cy = headY - 92;
+    // 雲：丸を重ねて、黒い枠（大きめの黒い丸を先に描いて、白い丸を重ねる）
+    const puffs = [
+      [-46, 6, 26], [-22, -18, 28], [12, -24, 30], [42, -8, 26], [50, 18, 22], [22, 30, 26], [-14, 30, 26], [-44, 26, 20], [0, 4, 34],
+    ];
+    for (const [dx, dy, r] of puffs) g.fillStyle(0x000000).fillCircle(cx + dx, cy + dy, r + 2);
+    for (const [dx, dy, r] of puffs) g.fillStyle(0xffffff).fillCircle(cx + dx, cy + dy, r);
+    // 頭へつながる小さな丸（雲のほうが大きい）
+    for (const [x, y, r] of [[headX + 30, headY - 14, 4], [headX + 42, headY - 32, 6], [headX + 56, headY - 52, 8]]) {
+      g.fillStyle(0x000000).fillCircle(x, y, r + 2);
+      g.fillStyle(0xffffff).fillCircle(x, y, r);
+    }
+    // 中の絵：海竜（右を向いて、水から首を出している）
+    const wy = cy + 28; // 水面
+    g.fillStyle(0x7ab8e8).fillRect(cx - 50, wy, 100, 4);
+    g.fillStyle(0x4a88c8).fillRect(cx - 44, wy + 4, 88, 4);
+    // 首（S字。太い線を重ねて）
+    g.lineStyle(9, 0x2a5a8a);
+    g.beginPath().moveTo(cx - 20, wy + 2).lineTo(cx - 26, wy - 12).lineTo(cx - 16, wy - 26).lineTo(cx - 4, wy - 32).strokePath();
+    g.lineStyle(3, 0x5a9ac8);
+    g.beginPath().moveTo(cx - 17, wy).lineTo(cx - 22, wy - 12).lineTo(cx - 13, wy - 24).strokePath();
+    // 頭
+    g.fillStyle(0x2a5a8a).fillEllipse(cx + 6, cy - 6, 30, 16);
+    g.fillStyle(0x2a5a8a).fillTriangle(cx + 14, cy - 10, cx + 30, cy - 4, cx + 14, cy + 2); // 鼻先
+    g.fillStyle(0xfff0a0).fillRect(cx + 8, cy - 10, 4, 3); // 目
+    // 三叉の冠（金色）：真ん中が長く、両側は外へ反る
+    g.lineStyle(3, 0xd8b850);
+    g.lineBetween(cx + 4, cy - 13, cx + 4, cy - 34);
+    g.beginPath().moveTo(cx - 2, cy - 12).lineTo(cx - 10, cy - 22).lineTo(cx - 12, cy - 30).strokePath();
+    g.beginPath().moveTo(cx + 10, cy - 13).lineTo(cx + 16, cy - 22).lineTo(cx + 18, cy - 29).strokePath();
+    g.fillStyle(0xf0d870);
+    g.fillTriangle(cx + 1, cy - 33, cx + 7, cy - 33, cx + 4, cy - 41);
+    g.fillTriangle(cx - 15, cy - 29, cx - 9, cy - 31, cx - 14, cy - 37);
+    g.fillTriangle(cx + 15, cy - 29, cx + 21, cy - 28, cx + 20, cy - 36);
+    // 水しぶき（首の根もとから左右へ）
+    g.fillStyle(0x9ad0f4);
+    for (const [dx, dy, r] of [[-36, -6, 3], [-30, -14, 2.5], [-40, -16, 2], [-6, -4, 3], [2, -12, 2.5], [-2, -18, 2], [30, 14, 2.5], [38, 6, 2]]) g.fillCircle(cx + dx, wy + dy, r);
+    return g;
+  }
+
   // ---------- 天井（第1部。寝たまま見上げた所） ----------
   drawCeiling() {
     const g = this.add.graphics().setDepth(0);
@@ -752,10 +797,16 @@ export class WakeUpScene extends Phaser.Scene {
     await this.wait(1000);
   }
 
-  // ===== 第5部：母（約10秒） =====
-  // 15. 廊下から足音。子どもがあわてて布団をかぶせて染みを隠す
+  // ===== 第5部：母（約12秒） =====
+  // 15. 部屋に戻る。子どもの頭の上に考えごとの吹き出し（海竜の小さな絵）。2秒ほど見せて、
+  //     廊下の足音が聞こえたところで、ふっと消す。子どもがあわてて布団をかぶせて染みを隠す
   async c15() {
     this.cutTo(220, 0);
+    const th = this.thoughtBubble(this.kid.x, BED_TOP - 104);
+    th.setAlpha(0);
+    await this.tween({ targets: th, alpha: 1, duration: 350 });
+    await this.wait(1900);
+    this.tweens.add({ targets: th, alpha: 0, duration: 300, delay: 80, onComplete: () => th.destroy() });
     for (let i = 0; i < 5; i++) this.time.delayedCall(i * 380, () => this.snd('slipper', { vol: 0.35 + i * 0.16 }));
     Object.assign(this.kidState, { look: 'front', eyes: 'wide', lean: 0, flap: 0 });
     this.drawKid();

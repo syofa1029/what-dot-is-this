@@ -10,24 +10,24 @@ import { RING } from '../config/planets.js';
 
 // エンドロール（DESIGN.md「エンドロール」）。黒い画面に白い文字が、下から上へゆっくり流れる。
 // 背景を水星から海王星までの玉が順番に横切っていき、最後に太陽が白く輝いて終わる。そのあと目覚め（WakeUpScene）へ。
-// クレジットの名前は仮（「（名前）」は後で差し替える）。
+// クレジットの名前は全部 syofa（テストプレイだけ「キムチ」）。
 const CREDITS = [
   ['title', GAME_TITLE],
   ['gap'],
   ['head', '企画・制作'],
-  ['name', '（名前）'],
+  ['name', 'syofa'],
   ['gap'],
   ['head', 'プログラム'],
-  ['name', '（名前）'],
+  ['name', 'syofa'],
   ['gap'],
   ['head', '絵'],
-  ['name', '（名前）'],
+  ['name', 'syofa'],
   ['gap'],
   ['head', '音楽・効果音'],
-  ['name', '（名前）'],
+  ['name', 'syofa'],
   ['gap'],
   ['head', 'テストプレイ'],
-  ['name', '（名前）'],
+  ['name', 'キムチ'],
   ['gap'],
   ['head', 'Special Thanks'],
   ['name', 'ここまで遊んでくれた、あなた'],
