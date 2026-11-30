@@ -109,6 +109,8 @@ export class SnowMountain {
     this.gx = (c) => toWorld(c - PAD, 0)[0];
     this.gy = (r) => toWorld(0, r - PAD)[1];
     this.stormTop = toWorld(0, cfg.plateauRow + 1)[1]; // 足がこれより下なら、吹雪の届く山道
+    this.deepTop = cfg.deepRow ? toWorld(0, cfg.deepRow)[1] : Infinity; // 足がこれより下は深い層（吹雪は届かない。DeepIce の吹き上げ）
+    this.onCrevasse = null; // クレバスに落ちたとき（DeepIce：玉が落ちたあとは、深い層へ飛び込む。true なら岸へ戻さない）
     this.zoneK = 0;
     this.exposure = 0;
     this.frozen = false;
@@ -133,6 +135,7 @@ export class SnowMountain {
     const lk = cfg.lake;
     this.voids = [{ ...this.crevasse, kind: 'crevasse' }];
     if (!this.escape) this.voids.push({ x0: this.gx(PAD + lk.col0), x1: this.gx(PAD + lk.col1 + 1), y: this.gy(PAD + lk.row), y1: this.gy(PAD + lk.rowEnd + 1), back: lk.back, kind: 'lake' });
+    if (!this.escape) for (const v of cfg.deepVoids ?? []) this.voids.push({ x0: this.gx(PAD + v.col0), x1: this.gx(PAD + v.col1 + 1), y: this.gy(PAD + v.row), y1: this.gy(PAD + v.rowEnd + 1), back: v.back, kind: 'lake' });
     this.lastGroundX = player.x;
 
     if (this.escape) {
@@ -359,7 +362,7 @@ export class SnowMountain {
       return;
     }
     const w = this.weatherAt(time);
-    const inZone = p.body.bottom > this.stormTop;
+    const inZone = p.body.bottom > this.stormTop && p.body.bottom <= this.deepTop;
     const target = this.forced || inZone ? 1 : 0;
     this.zoneK += (target - this.zoneK) * Math.min(1, delta / 350);
     this.drawWeather(delta, w.phase, w.k);
@@ -844,6 +847,7 @@ export class SnowMountain {
   }
 
   fellIn(v, p) {
+    if (v.kind === 'crevasse' && this.onCrevasse?.()) return;
     let to;
     if (v.kind === 'crevasse') to = this.lastGroundX < (v.x0 + v.x1) / 2 ? v.left : v.right;
     else to = v.back;

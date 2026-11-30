@@ -507,6 +507,30 @@ const SFX = {
     noise({ dur: 0.45, vol: 0.06, filter: 'lowpass', f0: 600, f1: 1400, at: 0.08, swell: true });
   },
 
+  // ---- 天王星の深い氷の底（DeepIce。uranus2.md） ----
+  // 吹き上げの予兆：下から低い音がのぼってくる
+  updraftWarn: () => {
+    tone({ type: 'triangle', f0: 48, f1: 110, dur: 2.6, vol: 0.07, attack: 0.8, slide: 'linear' });
+    noise({ dur: 2.6, vol: 0.05, filter: 'bandpass', f0: 200, f1: 900, q: 1.2, swell: true });
+    tone({ type: 'triangle', f0: 230, f1: 170, dur: 0.4, vol: 0.03, at: 1.2, vib: { rate: 20, depth: 12 } });
+  },
+  // 結晶が落ちる前の、天井のきらめき（澄んだ小さな音）
+  crystalWarn: () => [2600, 3300].forEach((f, i) => tone({ type: 'sine', f0: f, dur: 0.25, vol: 0.025, at: i * 0.08 })),
+  // 結晶が床に刺さる
+  crystalLand: () => {
+    tone({ type: 'sine', f0: 1900, f1: 1500, dur: 0.35, vol: 0.05 });
+    noise({ dur: 0.08, vol: 0.08, filter: 'bandpass', f0: 2400, q: 2 });
+  },
+  // 刺さった結晶が砕ける
+  crystalShatter: () => [0, 0.04, 0.09].forEach((at, i) => tone({ type: 'sine', f0: 2200 + i * 500, f1: 1400, dur: 0.18, vol: 0.03, at })),
+  // 遠くで氷がきしむ（下の層の環境音。小さく）
+  deepCreak: () => tone({ type: 'triangle', f0: 140 + Math.random() * 60, f1: 95, dur: 0.9, vol: 0.03, attack: 0.2, vib: { rate: 14 + Math.random() * 10, depth: 8 } }),
+  // 凍りの前線がせり上がりはじめる（低いきしみ）
+  iceGroan: () => {
+    tone({ type: 'triangle', f0: 90, f1: 55, dur: 1.6, vol: 0.1, attack: 0.2, vib: { rate: 9, depth: 10 } });
+    noise({ dur: 1.2, vol: 0.06, filter: 'bandpass', f0: 1800, f1: 600, q: 2 });
+  },
+
   // 床に転がり落ちる「ドサッ」
   thud: () => {
     tone({ type: 'triangle', f0: 120, f1: 50, dur: 0.25, vol: 0.2 });
@@ -709,6 +733,54 @@ const LOOPS = {
     g.connect(sfxBus);
     for (const n of [src, lfo, o]) n.start();
     return { gain: g, nodes: [src, lfo, o], max: 0.12 };
+  },
+  // 天王星の深い層の吹き上げ（下から上へ吹く風。setLevel(0〜1)）。吹雪より低く、音が上がっていく
+  updraft: () => {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 420;
+    f.Q.value = 0.8;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.5;
+    const lg = ctx.createGain();
+    lg.gain.value = 160;
+    lfo.connect(lg).connect(f.frequency);
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    src.connect(f).connect(g).connect(sfxBus);
+    src.start();
+    lfo.start();
+    return { gain: g, nodes: [src, lfo], max: 0.16 };
+  },
+  // 区間7の凍りの前線（氷のきしみが鳴り続ける）
+  frostFront: () => {
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.value = 62;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 11;
+    const lg = ctx.createGain();
+    lg.gain.value = 9;
+    lfo.connect(lg).connect(o.frequency);
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 1600;
+    f.Q.value = 3;
+    const ng = ctx.createGain();
+    ng.gain.value = 0.25;
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    o.connect(g);
+    src.connect(f).connect(ng).connect(g);
+    g.connect(sfxBus);
+    for (const n of [o, lfo, src]) n.start();
+    return { gain: g, nodes: [o, lfo, src], max: 0.08 };
   },
   // 天王星の吹雪の風（鳴り続ける）。音量は setLevel(0〜1)：静かなときは0、予兆でだんだん大きく、吹雪でいちばん大きい
   blizzard: () => {

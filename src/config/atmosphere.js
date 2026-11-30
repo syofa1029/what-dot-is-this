@@ -13,7 +13,7 @@ export const ROOM_TEMPERATURE = {
   mars: { temp: 'normal', color: 0xfff0e4, alpha: 0.05 },
   jupiter: { temp: 'cold', color: 0x7aa8e0, alpha: 0.06 },
   saturn: { temp: 'cold', color: 0x6a9ad8, alpha: 0.08 },
-  uranus: { temp: 'cold', color: 0x3a8ab8, alpha: 0.11 },
+  uranus: { temp: 'cold', color: 0x1a4a8a, alpha: 0.14, enabled: true }, // 深い層だけ（ATMOSPHERE.uranus.region）。深い青
   // いちばん外なので、いちばん濃い青緑〜紺
   neptune: { temp: 'cold', color: 0x03384e, alpha: 0.2, enabled: true },
 };
@@ -53,6 +53,25 @@ export const ATMOSPHERE = {
     sound: { muffle: 1800, whale: [20000, 40000] },
     silhouettes: true,
   },
+};
+
+// 天王星（傾いた部屋）：下半分の「深い氷の底」だけ（uranus2.md 4-3）。上の雪山は白くてまぶしいまま。
+// 暗さ・光の輪・漂う粒（雪が下から上へ舞う）・温度の色（深い青）・岩のふちの線・すみのビネット。光るもの：プレイヤー・結晶・トゲ・底の暖かい光・玉（DeepIce.lights）
+ATMOSPHERE.uranus = {
+  region: { rowFrom: 89 }, // これより下（深い層）だけ
+  depth: {
+    top: 97,
+    bottom: 175,
+    colors: [0x163a6a, 0x12325e, 0x0e2a52, 0x0b2246, 0x081a3a, 0x06142e, 0x040e22, 0x020814],
+    darks: [0.62, 0.66, 0.7, 0.74, 0.78, 0.82, 0.85, 0.88],
+  },
+  darkHall: 0,
+  lights: 12,
+  glowers: { jelly: 0, weed: 0 },
+  vignette: true,
+  rise: true,
+  particles: { snowFar: 34, snowNear: 8, bubbleFar: 0, bubbleNear: 0 },
+  silhouettes: false,
 };
 
 // 粒・魚・泡の数の上限（合わせて。quality2.md「120まで」）。npm run check で確かめる

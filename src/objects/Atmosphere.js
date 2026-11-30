@@ -154,8 +154,12 @@ export class Atmosphere {
     this.hallX = throneEntranceCol !== null ? mapX + (throneEntranceCol + PAD) * TILE : Infinity;
 
     // 1. 部屋の温度の色（息のゲージ・字幕（900〜）より下）
+    // region：部屋の一部だけに使う（天王星：深い層だけ。rowFrom より下）。その外では、暗さ・粒・ふちの線・色・ビネットを出さない
+    this.regionY = this.cfg.region ? mapY + (PAD + this.cfg.region.rowFrom) * TILE : -Infinity;
+    this.regionK = this.cfg.region ? 0 : 1; // 今、その中にいる度合い（0〜1。ゆっくり変わる）
     const T = ROOM_TEMPERATURE[planet.id];
-    this.tint = scene.add.rectangle(0, 0, 960, 540, T.color, T.alpha).setOrigin(0).setScrollFactor(0).setDepth(890);
+    this.tintA = T.alpha;
+    this.tint = scene.add.rectangle(0, 0, 960, 540, T.color, T.alpha * this.regionK).setOrigin(0).setScrollFactor(0).setDepth(890);
     this.objects.push(this.tint);
 
     // 1-1. 深さの段（world の y で。上の行 top 〜 下の行 bottom を段の数で分ける）
@@ -233,7 +237,8 @@ export class Atmosphere {
         layer,
         x: Math.random() * 960,
         y: Math.random() * 540,
-        v: kind === 'snow' ? (layer === 'far' ? 5 + Math.random() * 6 : 12 + Math.random() * 10) : layer === 'far' ? -(14 + Math.random() * 10) : -(26 + Math.random() * 14),
+        // rise：雪が下から上へ舞う（天王星の深い層）
+        v: (kind === 'snow' ? (layer === 'far' ? 5 + Math.random() * 6 : 12 + Math.random() * 10) : layer === 'far' ? -(14 + Math.random() * 10) : -(26 + Math.random() * 14)) * (this.cfg.rise && kind === 'snow' ? -1.6 : 1),
         ph: Math.random() * 6.28,
         size: kind === 'snow' ? (layer === 'far' ? 1 : 2) : layer === 'far' ? 2 : 3,
       }));
@@ -260,7 +265,7 @@ export class Atmosphere {
     const n = D.colors.length;
     const h = (this.depthBot - this.depthTop) / n;
     for (let i = 0; i < n; i++) {
-      const y0 = i === 0 ? rcy - R : Math.round(this.depthTop + i * h);
+      const y0 = i === 0 ? Math.max(rcy - R, this.regionY) : Math.round(this.depthTop + i * h);
       const y1 = i === n - 1 ? rcy + R : Math.round(this.depthTop + (i + 1) * h);
       g.fillStyle(D.colors[i], 1).fillRect(rcx - R, y0, R * 2, y1 - y0);
     }
@@ -465,6 +470,8 @@ export class Atmosphere {
       const y = l.by ?? l.y;
       if (on(x, y, 60)) list.push({ x, y, r: 52, s: 0.45 });
     }
+    // ほかの仕掛けが持っている光（天王星の深い層：結晶・トゲ・底の暖かい光・凍りの前線）
+    for (const L of this.features.deep?.lights(view) ?? []) list.push(L);
     list.sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
     // プレイヤーのまわり（ほんのり）はいつも
     const lights = [{ x: player.x, y: player.y - 13, r: 112, s: 0.72 }, ...list].slice(0, this.cfg.lights);
@@ -479,6 +486,15 @@ export class Atmosphere {
     const z = cam.zoom;
     const dt = Math.min(delta, 50) / 1000;
 
+    // region（天王星の深い層だけ）：中にいる度合い。飛び込んだ瞬間から暗く（速く）、出たらすっと戻る
+    if (this.cfg.region) {
+      const want = player.body.bottom > this.regionY ? 1 : 0;
+      this.regionK += (want - this.regionK) * Math.min(1, dt * 4);
+      this.tint.setAlpha(this.tintA * this.regionK);
+      this.vig?.setAlpha(this.regionK);
+      this.farG.setAlpha(this.regionK);
+      this.nearG.setAlpha(this.regionK);
+    }
     // 暗さ：深いほど濃い（段）。玉座の間の中は薄く（光の柱を今のまま見せる）
     const inHall = Phaser.Math.Clamp((view.centerX - this.hallX) / 240 + 0.5, 0, 1);
     this.inHall = inHall;
@@ -492,6 +508,8 @@ export class Atmosphere {
     const STRIP = 4;
     for (let sy = 0; sy < 540; sy += STRIP) {
       const wy = view.y + (sy + STRIP / 2) / z;
+      // region の中にいるときは、画面ぜんぶを暗くする（深い層から見上げた、天井の上の明るい雪が浮かないように）
+      if (wy < this.regionY && this.regionK < 0.5) continue;
       const dy = wy - this.rcy;
       if (Math.abs(dy) >= Rd) continue;
       const hw = Math.sqrt(Rd * Rd - dy * dy);
@@ -566,7 +584,7 @@ export class Atmosphere {
         wx = view.x + p.x / z;
         wy = view.y + p.y / z;
       }
-      if (Math.hypot(wx - this.rcx, wy - this.rcy) > this.R - TILE * 1.5) continue;
+      if (Math.hypot(wx - this.rcx, wy - this.rcy) > this.R - TILE * 1.5 || wy < this.regionY) continue;
       const c = Math.floor((wx - this.mapX) / TILE);
       const r = Math.floor((wy - this.mapY) / TILE);
       if (r >= 0 && r < rows && c >= 0 && c < cols && data[r][c] >= 0) continue;
@@ -954,7 +972,7 @@ export class Atmosphere {
     const solid = (c, rr) => rr >= 0 && rr < rows && c >= 0 && c < cols && (data[rr][c]?.index ?? -1) >= 0;
     const Rin = this.R - TILE * 1.2;
     const water = (c, rr) => !solid(c, rr) && Math.hypot(this.mapX + (c + 0.5) * TILE - this.rcx, this.mapY + (rr + 0.5) * TILE - this.rcy) < Rin;
-    for (let rr = r0; rr <= r1; rr++)
+    for (let rr = Math.max(r0, Math.ceil((this.regionY - this.mapY) / TILE)); rr <= r1; rr++)
       for (let c = c0; c <= c1; c++) {
         if (!solid(c, rr)) continue;
         const x = this.mapX + c * TILE;
@@ -972,7 +990,7 @@ export class Atmosphere {
   updateBreathFx(time, dt) {
     const f = this.features;
     if (!f.swim || !f.breathMax) {
-      if (this.vig) this.vig.setTexture(vignetteKey(this.scene, 0));
+      if (this.vig) this.vig.setTexture(vignetteKey(this.scene, 0)).setAlpha(this.regionK);
       return;
     }
     const ratio = f.breath / f.breathMax;
