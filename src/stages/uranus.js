@@ -116,6 +116,73 @@ rect(56, 69, 33, 33, 'ice'); // 右への横ばい（細い氷の棚。追い風
 rect(62, 67, 28, 28, 'snow'); // 足場5
 rect(66, 69, 23, 23, 'snow'); // 足場6。ここから崖の左の段（row 18）へ跳び、崖の上へ
 
+// ---------- 深い氷の底（uranus2.md。星の下半分。DESIGN.md「天王星」の「深い氷の底」） ----------
+// 崖の上で玉が裂け目（クレバス）へ落ちたあと、クレバスへ自分で飛び込むと、ここ（区間5の上）へ落ちてくる（DeepIce。リンク 'dive'）。
+// 雪山（上半分）とは、厚い氷の天井（row 89〜96）でへだてた、閉じた洞。区間7の上の端の氷の壁を割ると、崖の上へ出る（リンク 'exit'。一方通行）。
+// 下では、吹雪のかわりに「吹き上げ」（下から上へ。周期は吹雪と同じ）。風よけは頭の上をおおう物（頭の上6行以内の岩・張り出し・刺さった結晶）
+//
+//   ［区間7：縦穴を登る］ ┃ ［S 段］  ［区間5-3：縦穴］ ［E］ ［5-2：薄氷の穴］ ［5-1：段々の氷の棚］ ← 落ちてきた所（L0）
+//    X 出口（氷の壁）     ┃                                 結晶P2 結晶P1
+//    …                    ┃ ↓（すべり台）                                                  （右の壁）
+//    床 ━━━━━━━━━━ ［区間6：いちばん底。玉］
+export const DEEP = {
+  ceiling: 89, // 厚い氷の天井（雪山の底の下）。ここから下が深い層
+  top: 97, // 洞の天井の下の面（row 97 から下が空間）
+  L0: 108, // 落ちてきた所の棚（列168〜190）
+  L1: 113,
+  L2: 118,
+  L3: 123, // 区間5-1のいちばん下（列118〜139）
+  THIN: 130, // 区間5-2の薄氷（列96〜117）。下の2行は冷たい水
+  CRYSTAL_TOP: 126, // 区間5-2の結晶が刺さったときの、上のはし（薄氷に刺さって、上に4行出る）
+  E: 121, // 結晶を渡った先の段（列72〜95）と、区間5-3の縦穴の床（列72〜81）
+  OVERHANG: 101, // 区間5-3の張り出し（列72〜74）。凍った体はこの下（足 row 103.75）で止まる
+  S: 106, // 張り出しの横の段（列56〜71）。張り出しの下で止まった足より 36px 下（落ちながら左へ動けば乗れる）
+  FLOOR: 175, // 区間6・7の床（いちばん底）
+};
+{
+  const D = DEEP;
+  // 天井と、洞を閉じる外の岩（左・右・下）
+  rect(0, 255, D.ceiling, D.top - 1, 'stone');
+  rect(0, 17, D.top, 200, 'stone'); // 左（区間7の縦穴の左の壁）
+  rect(191, 255, D.top, 200, 'stone'); // 右
+  rect(0, 255, D.FLOOR, 255, 'stone'); // 底
+  // 区間5-1：段々の氷の棚（下へ。5行ずつ。戻るときは跳べば上がれる）
+  rect(168, 190, D.L0, 140, 'ice');
+  rect(154, 167, D.L1, 140, 'ice');
+  rect(140, 153, D.L2, 140, 'ice');
+  rect(118, 139, D.L3, 140, 'snow'); // 薄氷の穴の手前（滑って穴へ落ちないように、雪）
+  // 風よけの張り出し（頭の上をおおう。下を歩いてくぐれる高さ）
+  rect(179, 185, D.L0 - 5, D.L0 - 5, 'ice');
+  rect(158, 163, D.L1 - 4, D.L1 - 4, 'ice');
+  rect(124, 129, D.L3 - 5, D.L3 - 5, 'ice');
+  // 区間5-2：薄氷の穴（列96〜117）。薄氷は歩くと割れ、下の冷たい水に落ちると、この場面の入口（L3の左はし）へ戻される
+  rect(96, 117, D.THIN, D.THIN, 'thinice');
+  rect(96, 117, D.THIN + 3, 140, 'stone');
+  // 結晶を渡った先の段 E と、区間5-3の縦穴の床（ひとつながり）。E の上に風よけ
+  rect(72, 95, D.E, 140, 'stone');
+  rect(86, 91, D.E - 5, D.E - 5, 'ice');
+  // 区間5-3：張り出し（左の段 S にくっついた、横向きの氷の棚）と、張り出しの横の段 S（縦穴の左の壁を兼ねる）
+  rect(72, 74, D.OVERHANG, D.OVERHANG, 'ice');
+  rect(56, 71, D.S, 160, 'stone');
+  // 区間5の下と、区間6の右を埋める岩
+  rect(72, 190, 141, D.FLOOR - 1, 'stone');
+  // 区間7の縦穴（列18〜36）の右の壁。下（row 161〜）は区間6の部屋へ抜けている
+  rect(37, 40, D.top, 160, 'stone');
+  // 区間7：縦穴の足場（下から）。5〜6行ずつ。左右に互いちがい
+  rect(18, 24, 170, 170, 'stone'); // A
+  rect(27, 33, 165, 165, 'cornice'); // B：崩れる雪庇（乗ると1秒で崩れる）
+  rect(18, 24, 160, 160, 'ice'); // C
+  rect(28, 36, 155, 155, 'stone'); // D（右はしの列30に、結晶Qが刺さる）
+  rect(18, 27, 145, 145, 'stone'); // E7：結晶Q（上のはし row 151）からでないと届かない（D から10行）
+  rect(18, 19, 124, 124, 'ice'); // G：張り出し（左の壁にくっつく）。E7 の左はしで凍ると、この下（足 row 126.75）まで運ばれる
+  rect(21, 30, 129, 129, 'stone'); // F：張り出しの横の段（E7 から16行。吹き上げでしか届かない）
+  rect(31, 36, 123, 123, 'stone'); // H
+  rect(18, 25, 117, 117, 'stone'); // I
+  rect(28, 34, 111, 111, 'thinice'); // J：薄氷の棚（歩けば割れる。跳んですぐ跳べば渡れる）
+  rect(18, 24, 105, 105, 'stone'); // K
+  rect(26, 36, 100, 100, 'stone'); // X：出口の段。上の氷の壁（天井）を割って、崖の上へ
+}
+
 // ---------- 到達チェック（scripts/check-maps.mjs の checkStates） ----------
 // 吹雪・凍る・滑る・氷塊の動きはシミュレーションしないので、状態ごとに「行ける所」をリンク（links）と、
 // 動かした後の氷塊（solids）で書く。薄氷は乗れない（clears）。クレバスと湖の水は、落ちたら来た側の岸へ戻される所（voids）
@@ -127,6 +194,21 @@ const B1_ON_TIER = { col0: 104, col1: 105, row0: S3_TIER - 2, row1: S3_TIER - 1 
 const B2_ON_TIER = { col0: 111, col1: 112, row0: S3_TIER - 2, row1: S3_TIER - 1 };
 const B3_START = { col0: 131, col1: 132, row0: S3_FLOOR - 2, row1: S3_FLOOR - 1 }; // B3（はじめの場所。下の段の入口の近く）
 const SOLVED = [BLOCK_S2, B3_AT_R, B1_IN_A, B2_AT_EXIT];
+// 深い氷の底（uranus2.md）：結晶の足場（刺さっているあいだ。周期でかならずまた同じ場所に刺さるので、いつもある物として調べる）
+const CRYSTAL_P1 = { id: 'p1', col0: 111, col1: 111, row0: DEEP.CRYSTAL_TOP, row1: DEEP.THIN - 1 }; // 区間5-2：薄氷に刺さる1本目
+const CRYSTAL_P2 = { id: 'p2', col0: 102, col1: 102, row0: DEEP.CRYSTAL_TOP, row1: DEEP.THIN - 1 }; // 2本目
+const CRYSTAL_Q = { id: 'q', col0: 30, col1: 30, row0: 151, row1: 154 }; // 区間7：D に刺さる結晶（E7 への踏み台）
+const CREVASSE_ICE = { id: 'seal', col0: 100, col1: 101, row0: PLATEAU, row1: PLATEAU + 1 }; // 区間7を抜けたあと、裂け目の口が凍ってふさがる
+const DEEP_THIN = [];
+for (let c = 96; c <= 117; c++) DEEP_THIN.push([c, DEEP.THIN]);
+const PIT = { col0: 96, col1: 117, row: DEEP.THIN, rowEnd: DEEP.THIN + 2 }; // 区間5-2の薄氷の下の冷たい水（落ちたら、この場面の入口へ）
+// リンク：飛び込む（崖のふち → 区間5の上）・凍って上がる（区間5-3・区間7）・出口（区間7の上 → 崖の上。一方通行）
+const DIVE = { id: 'dive', from: { row: CLIFF, col0: 95, col1: CLIFF_EDGE }, to: { col: 180, row: DEEP.L0 } };
+const UP53 = { id: 'up53', from: { row: DEEP.E, col0: 72, col1: 74 }, to: { col: 68, row: DEEP.S } };
+const UP7 = { id: 'up7', from: { row: 145, col0: 18, col1: 19 }, to: { col: 23, row: 129 } };
+const EXIT = { id: 'exit7', from: { row: 100, col0: 26, col1: 36 }, to: { col: 97, row: CLIFF } };
+const MOUNTAIN_CUT = { col0: 0, col1: 255, row: CLIFF, rowEnd: DEEP.ceiling - 1 }; // 崖の上より下の雪山（深い層の確かめを速くするため、ここに落ちたら打ち切る）
+const DEEP_AREA = { label: '深い氷の底', col0: 0, col1: 255, row0: DEEP.top, row1: 255 };
 // 玉の側（崖の上と、そこへ登る足場6・崖の左の段のくぼみ）。横たわる者の側からは、どうやっても入れないこと
 const ORB_SIDE = { label: '玉の側（崖の上）', col0: 56, col1: CLIFF_EDGE, row0: 0, row1: PLATEAU + 1 };
 const THIN = []; // 薄氷のマス（乗れない）
@@ -151,7 +233,7 @@ const checkStates = [
     voids: VOIDS,
     goal: { col0: 152, col1: 155, row: PLATEAU }, // 雪庇のサングラス（引くと雪崩の場面）
     noOrb: true, // 玉は崖の上（跳んでも届かない）。山を登り直さないと届かない
-    unreachable: [ORB_SIDE],
+    unreachable: [ORB_SIDE, DEEP_AREA],
   },
   {
     // 雪崩で底に落ちたあと。区間1・2を抜けて、区間3の入り口（高い段）まで
@@ -200,15 +282,71 @@ const checkStates = [
     goal: { col0: 78, col1: CLIFF_EDGE, row: CLIFF }, // 崖の上（玉の側）
     orb: true,
     needs: [{ label: '区間3の出口の踏み台（B2）', solid: 'exit' }],
+    unreachable: [DEEP_AREA], // 裂け目に飛び込む前は、深い層には入れない
+  },
+  {
+    // 玉が裂け目へ落ちたあと：崖のふちから自分で飛び込むと、区間5の上（L0）へ落ちる
+    label: '深い層：崖のふちから飛び込む',
+    noDoor: true,
+    start: { col: 97.5, row: CLIFF },
+    links: [DIVE],
+    // 崖から下の雪山と、落ちてきた所（L0）より下は、ほかの状態で調べる（ここでは崖の上から L0 に着けばよい。速くするため）
+    voids: [MOUNTAIN_CUT, { col0: 0, col1: 255, row: DEEP.L0, rowEnd: 255 }],
+    goal: { col0: 168, col1: 190, row: DEEP.L0 },
+    needs: [{ label: '裂け目へ飛び込む', link: 'dive', expect: 'goal' }],
+  },
+  {
+    // 区間5（結晶の踏み台・凍って上がる）→ 区間6のいちばん底の玉。深い層は閉じているので、扉からは調べない（noDoor）。
+    // 落ちてきた所のどこからでも、玉へ行けること（行けない所があれば NG）
+    label: '深い層：区間5から、いちばん底の玉まで',
+    noDoor: true,
+    start: { col: 180.5, row: DEEP.L0 },
+    clears: [...DEEP_THIN],
+    solids: [CRYSTAL_P1, CRYSTAL_P2],
+    links: [UP53],
+    voids: [PIT],
+    goal: { col0: 60, col1: 70, row: DEEP.FLOOR }, // 区間6の玉
+    needs: [
+      { label: '区間5-2の結晶の踏み台（1本目）', solid: 'p1', expect: 'goal' },
+      { label: '区間5-2の結晶の踏み台（2本目）', solid: 'p2', expect: 'goal' },
+      { label: '区間5-3の凍って上がる', link: 'up53', expect: 'goal' },
+    ],
+  },
+  {
+    // 区間7：いちばん底で玉を取ったら、縦穴を登って、上の端の出口の段（X）まで
+    label: '区間7：底から出口の段まで',
+    noDoor: true,
+    start: { col: 66.5, row: DEEP.FLOOR },
+    clears: [],
+    solids: [CRYSTAL_Q],
+    links: [UP7],
+    goal: { col0: 26, col1: 36, row: 100 },
+    needs: [
+      { label: '区間7の結晶の踏み台', solid: 'q', expect: 'goal' },
+      { label: '区間7の凍って上がる', link: 'up7', expect: 'goal' },
+    ],
+  },
+  {
+    // 出口の段の氷の壁を割ると、崖の上へ出る（一方通行）。そこから扉へ戻れること（goal がないので、出発点から扉へ）
+    label: '区間7の出口から崖の上へ',
+    noDoor: true,
+    start: { col: 30.5, row: 100 },
+    solids: [CRYSTAL_Q],
+    links: [EXIT, UP7], // 出口の段から縦穴へ落ちても、また登れる
+    // 崖から下の雪山は「玉を取ったあと」で調べる（崖の上から扉へ戻れる）。ここでは崖の上に出られればよい
+    voids: [MOUNTAIN_CUT],
+    goal: { col0: 78, col1: CLIFF_EDGE, row: CLIFF },
+    needs: [{ label: '区間7の出口（氷の壁）', link: 'exit7', expect: 'goal' }],
   },
   {
     // 玉を取ったら、崖から飛び降りて横たわる者の所へ戻る（goal がないので、出発点から扉へ戻れること）
-    label: '玉を取ったあと',
+    label: '玉を取ったあと（裂け目の口は凍ってふさがっている）',
     start: { col: 84.5, row: CLIFF },
     clears: [...THIN, ...CORNICE],
-    solids: [...SOLVED],
+    solids: [...SOLVED, CREVASSE_ICE],
     links: [FREEZE_SLIDE],
-    voids: VOIDS,
+    voids: [VOIDS[1]],
+    unreachable: [DEEP_AREA], // 出口は一方通行。もう下へは戻れない
     orb: true,
   },
 ];
@@ -231,14 +369,48 @@ export default {
   // 逃走パートの溶岩：クレバスの下（row 34）から秒速 rise px でせり上がり、平地のすぐ下（maxRow）で止まる
   escapeLava: { rise: 20, startRow: 34, maxRow: PLATEAU + 1.4 },
 
-  // 玉の台座：崖の上の左
+  // 玉の台座：崖の上の左（手を伸ばすと、玉は転がって裂け目へ落ちる。src/objects/DeepIce.js）
   pedestal: { col: 80, row: CLIFF - 1 },
+
+  // ---- 深い氷の底（uranus2.md。src/objects/DeepIce.js。行・列は円の座標） ----
+  deep: {
+    ceiling: DEEP.ceiling, // これより下（足）が深い層
+    top: DEEP.top, // 洞の天井の下の面（結晶はここから降る）
+    crevasse: { col0: 100, col1: 101, row: PLATEAU, rowEnd: PLATEAU + 1 }, // 玉が落ちていく裂け目（クレバス）。飛び込む所
+    arrive: [180.5, DEEP.L0], // 飛び込んだら、ここ（区間5の上）へ落ちる
+    orbRest: [66.5, DEEP.FLOOR], // 落ちた玉が転がっている所（区間6のいちばん底）
+    warm: { col: 72, row: DEEP.FLOOR }, // いちばん底の、ほのかに暖かい光（奥＝右の壁の、床ぎわの縦のすき間から）
+    // 区間（カメラの倍率と、静かな所を決める）。s6 は吹き上げも結晶も止まる
+    s5: { col0: 41, col1: 190, row0: DEEP.top, row1: 160 },
+    s6: { col0: 18, col1: 75, row0: 161, row1: DEEP.FLOOR },
+    s7: { col0: 18, col1: 36, row0: DEEP.top, row1: 160 },
+    // 降ってくる結晶：落ちて刺さる床の行 row と列 col。period ごとに、phase だけずらして降る（ミリ秒）。ceil：降りはじめる行（なければ天井）。
+    // thin：薄氷に刺さる（薄氷が割れる）。区間5-2の2本は、刺さっているあいだが2.5秒重なる（1本目から2本目へ渡れる）
+    crystals: [
+      { col: 156, row: DEEP.L1, period: 7000, phase: 0 },
+      { col: 146, row: DEEP.L2, period: 7000, phase: 2300 },
+      { col: 133, row: DEEP.L3, period: 7000, phase: 4600 }, // 刺さった結晶に乗れることを見せる（安全な、いちばん下の段）
+      { col: 111, row: DEEP.THIN, period: 7000, phase: 0, thin: true }, // 区間5-2の1本目（P1）
+      { col: 102, row: DEEP.THIN, period: 7000, phase: 2500, thin: true }, // 2本目（P2）
+      { col: 30, row: 155, period: 6000, phase: 0, ceil: 130 }, // 区間7の Q（F の下から。区間5より間隔が短い）
+    ],
+    // 氷のトゲ（触れると弾かれる。face：トゲの向き）
+    spikes: [
+      { col0: 36, col1: 36, row0: 132, row1: 141, face: 'left' },
+      { col0: 190, col1: 190, row0: 99, row1: 106, face: 'left' },
+    ],
+    // 区間7の凍りの前線：startRow から speed px/秒でせり上がる（玉を取ってから delay ミリ秒後）。entry：触れたら戻される所。
+    // firstCalm：玉を取ってから最初の吹き上げの予兆まで（迷わず登れば、凍って上がる所でちょうど吹き上げが来る）
+    front: { startRow: 178, speed: 40, delay: 4000, entry: [27.5, DEEP.FLOOR], firstCalm: 11000 },
+    exit: { col0: 26, col1: 36, row: 100, to: [83.5, CLIFF] }, // 出口の段 → 崖の上（玉があった所のそば）
+  },
 
   notes: [
     { kind: 'telescope', clue: 'uranusTelescope', col: 146, row: PLATEAU - 1, rangeX: 30, rangeY: 40, lying: true }, // ハーシェルの望遠鏡：横倒しで、太陽のほう（左）を向いている
     { kind: 'memo', clue: 'uranusMemo', col: 148.5, row: PLATEAU - 1.4 }, // 「太陽を決して直接見るな」（望遠鏡のそばに立てた板）。雪庇の手前
     { kind: 'crack', clue: 'uranusCrack', col: 90, row: CLIFF - 1, rangeX: 30 }, // 見上げると、棚の口が、ひびの入った岩でふさがれている
     { kind: 'memo', clue: 'uranusThinIce', col: 110, row: S2_FLOOR - 1.4 }, // 区間2の入り口の札「歩けば割れる。滑れば渡れる」
+    { kind: 'memo', clue: 'uranusUpdraft', col: 172.5, row: DEEP.L0 - 1.4 }, // 区間5の入口の札「下の風は、空へ還る」
   ],
 
   // ---- 雪山の仕掛け（src/objects/SnowMountain.js） ----
@@ -257,6 +429,9 @@ export default {
     cliff: { col1: CLIFF_EDGE, row: CLIFF }, // 逃走パート：ここに着いたら、ひびの岩の棚が崩れて、熱風が吹きはじめる
     // 落ちたら戻される所。薄氷の下の水は、区間2の入り口の岸へ
     lake: { col0: 123, col1: 140, row: S2_FLOOR, rowEnd: S2_FLOOR + 2, back: [106.5, S2_FLOOR] },
+    deepRow: DEEP.ceiling, // これより下（足）は深い層：吹雪は届かない（かわりに吹き上げ。DeepIce）
+    // 深い層の、落ちたら戻される所（区間5-2の薄氷の下の冷たい水 → その場面の入口）
+    deepVoids: [{ col0: 96, col1: 117, row: DEEP.THIN, rowEnd: DEEP.THIN + 2, back: [119.5, DEEP.L3] }],
     // 氷塊（2×2マス）。col, row は左上。section：その区間の範囲（外へ落ちたら、次の吹雪のあとで元の場所に戻る）
     blocks: [
       { id: 's2', col: 112, row: S2_FLOOR - 2, area: { col0: 16, col1: 148, row0: S3_FLOOR + 2, row1: S2_FLOOR + 2 } },

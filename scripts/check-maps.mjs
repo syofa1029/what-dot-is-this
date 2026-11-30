@@ -50,7 +50,7 @@ function checkPlanet(id) {
 // プレイヤーの動きをシミュレーションして、行ける場所と、そこから goal へ行けるかを調べる
 //   windDir：追い風の向き（0 なら風なし）。from：'door'（扉の前）か 'pedestal'（台座の上）
 //   goal：'door'（扉の前）か 'orbOrDoor'（玉に届く所か扉の前）
-function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [], useItems = true, waterTop = null, waterTo = null, links: linkList = null, starts: rawStarts = [], simStarts = false, deadBelowY = null, solids = [], clears = [], voids = [] }) {
+function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [], useItems = true, waterTop = null, waterTo = null, links: linkList = null, starts: rawStarts = [], simStarts = false, deadBelowY = null, solids = [], clears = [], voids = [], noDoor = false }) {
   const { data, cols, rows, floorRow, pedestal } = cm;
   const tw = STAGES[id]?.tailwind;
   // solids：仕掛けで閉じている所（土星の門・天王星の動かした後の氷塊など。stage.checkStates の solids）
@@ -150,9 +150,11 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
   }));
   // simStarts：出発点を少し上から落として、その状態の地面か水面に乗せる（土星の組み合わせの確かめ。水位で水面の高さが変わるので）
   const starts = simStarts ? rawStarts.map(([x, y]) => sim(x, y - 8, false, 0, 0, 0) ?? [x, y]) : rawStarts;
-  const nodes = new Map([start, ...itemSpots, ...starts].map((p) => [keyOf(...p), p]));
+  // noDoor：扉の前からは出発しない（天王星の深い層のように、閉じた所の中だけを調べるとき。速くなる）
+  const seeds = noDoor ? starts : [start, ...itemSpots, ...starts];
+  const nodes = new Map(seeds.map((p) => [keyOf(...p), p]));
   const edges = new Map();
-  const queue = [start, ...itemSpots, ...starts];
+  const queue = [...seeds];
   while (queue.length && nodes.size < 40000) {
     const [x, y] = queue.shift();
     const out = new Set();
@@ -262,12 +264,13 @@ function checkStates(id, planet, cm, states) {
       clears: st.clears ?? [],
       voids: st.voids ?? [],
       starts,
+      noDoor: !!st.noDoor,
     });
   };
   const results = states.map((st) => run(st));
   // 間取りを作るときの確かめ用：DUMP_STATE=番号 で、その状態で行ける場所を、円の座標で出す（scripts/show-map.mjs と合わせて見る）。
   // DUMP_DROP=solid:b3 のように付けると、それを外したときの行ける場所
-  if (process.env.DUMP_STATE !== undefined) {
+  if (process.env.DUMP_STATE !== undefined && (!process.env.DUMP_ID || process.env.DUMP_ID === id)) {
     const [kind, did] = (process.env.DUMP_DROP ?? ':').split(':');
     const r = process.env.DUMP_DROP ? run(states[Number(process.env.DUMP_STATE)], { [kind]: did }) : results[Number(process.env.DUMP_STATE)];
     const pts = r.nodeList.filter((p) => p[0] >= 0).map(([x, y]) => `${(x / TILE - PAD).toFixed(1)},${(y / TILE - PAD).toFixed(2)}`);

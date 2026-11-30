@@ -50,6 +50,7 @@ export const CLUES = {
   uranusTelescope: '古い大きな望遠鏡が、横倒しのまま置かれている。\n筒の先は、空の左の、低い所を向いている。',
   uranusCrack: '見上げると、棚の口が、ひびの入った岩でふさがれている。',
   uranusThinIce: '岸に、札が立っている。\n「歩けば割れる。滑れば渡れる」',
+  uranusUpdraft: '氷に、札が刺さっている。\n「下の風は、空へ還る」',
 
   // 海王星（深海の部屋）
   neptuneMemo: '岩に刻まれた文字。\n「見えないものは、計算で見つけた」',
@@ -93,6 +94,7 @@ export const CLUE_KIND = {
   uranusTelescope: 'riddle', // 横倒しの望遠鏡が、空の左の低い所（止まったままの光）を向いている
   uranusCrack: 'mechanism', // 棚の口をふさぐ、ひびの入った岩（逃走パートで崩れる）
   uranusThinIce: 'mechanism', // 歩けば割れる。滑れば渡れる（区間2の薄氷）
+  uranusUpdraft: 'mechanism', // 下の風は、空へ還る（深い層の吹き上げ。わざと凍ると上へ運ばれる）
   neptuneMemo: 'riddle',
   neptuneEmblem: 'riddle',
   neptuneCrackMemo: 'mechanism', // 揺らせば、ひびは割れる（レバーとひびの岩）
