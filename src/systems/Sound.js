@@ -358,6 +358,11 @@ const SFX = {
   tick: () => tone({ type: 'square', f0: 2400, dur: 0.012, vol: 0.018 }),
   // 目覚め：寝息（すう……）
   breath: () => noise({ dur: 1.3, vol: 0.035, filter: 'lowpass', f0: 500, f1: 900, swell: true }),
+  // ボスの目のまばたき（攻撃のあと。第1〜3段階で同じ音）：小さく、はっきりした「ぱち」
+  eyeBlink: () => {
+    noise({ dur: 0.035, vol: 0.09, filter: 'bandpass', f0: 1500, q: 3 });
+    tone({ type: 'triangle', f0: 700, f1: 420, dur: 0.05, vol: 0.06, at: 0.11 });
+  },
   // 目覚め：まばたき（小さく「ぱち」）
   blink: () => {
     noise({ dur: 0.04, vol: 0.04, filter: 'bandpass', f0: 1800, q: 2 });

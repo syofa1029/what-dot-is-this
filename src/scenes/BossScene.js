@@ -15,7 +15,7 @@ import { UltCutIn } from '../objects/UltCutIn.js';
 //
 //   フェーズ1「黒点」：触手の叩きつけ・放物線のフレア弾・床を這う影
 //   フェーズ2「灼熱」：燃える叩きつけ（床が燃え続ける）・目の光線（横一直線／床をなぞる）
-//   フェーズ3「黒点群」：部屋が暗くなる。目が5つ（本物だけがまばたきする）、攻撃が2つ同時、フレアの雨、最後の意地悪
+//   フェーズ3「黒点群」：部屋が暗くなる。目が5つ（攻撃のあと、本物だけがまばたきする）、攻撃が2つ同時、フレアの雨、最後の意地悪
 //   ピンチ：「おのれ……」→ 左右から溶岩の波 → 光って開いた中央のエレベーターへ逃げ込む → 逃走パート（PlanetStage）へ
 //
 // 共通ルール
@@ -59,6 +59,16 @@ const P1_ROUNDS = [
 const P2_SPEED = [1, 0.88, 0.76];
 const P2_EYE_TIME = 4500;
 const P3_EYE_TIME = 6000;
+// フェーズ3で5つの目が降りているあいだ、本体から撃つフレア弾の間隔（ミリ秒）。
+// 攻撃のあとに本物の目がまばたきするので、降りてからも本物を見分ける機会を作る（next.md 5）
+const P3_EYE_FLARE = 2400;
+
+// まばたき（next.md 5）：ボスの目は、攻撃が終わった直後に一度まばたきする（閉じて開くまで BLINK_MS）。
+// フェーズ3では、まばたきするのは本物の目だけ（偽物は焼きついた残像なので、まばたきしない）。目が降りてくる・戻るあいだはしない。
+// フェーズ1・2も同じ見た目・長さ・音（伏線）
+const BLINK_MS = 250;
+const BLINK_GAP_MS = 450; // 攻撃がいくつか続けて終わっても、まばたきはこの間隔より詰めない
+const ATTACK_KINDS = new Set(['slam', 'flare', 'crawler', 'hbeam', 'sweep', 'eyeShot', 'rain', 'barrage', 'volley']); // 燃え跡・破片・溶岩は数えない
 // フェーズ3：セットごとの強さ（踏まれた回数 0 / 1 / 2 → 1〜3セット目）。弾幕の中身は BossAttacks.js の BARRAGE_SETS
 //   pairs：前半の「横の光線（立っている高さ）→ 横の光線（ジャンプの高さ）」の組の数（1組ごとに燃える叩きつけ2回）
 //   sweeps：後半の「床をなぞる光線＋左右の目からの狙い撃ち＋燃える叩きつけ」の回数
@@ -130,8 +140,8 @@ export class BossScene extends Phaser.Scene {
     this.eyeResolve = null;
     this.eyeHold = false;
     this.realSlot = null;
-    this.blinkUntil = 0;
-    this.nextBlink = 0;
+    this.blinkStart = -1e9; // 最後のまばたきが始まった時刻
+    this.eyesMoving = false; // 目が降りてくる・戻るあいだ（まばたきしない）
     this.darkAlpha = 0;
     this.doorsOpen = false;
     this.subtitle = null;
@@ -290,7 +300,7 @@ export class BossScene extends Phaser.Scene {
       const g = e.g;
       g.clear();
       const dir = Math.sign(p.x - (c.x + e.x));
-      const blinking = this.phase === 3 && i === this.realSlot && now < this.blinkUntil;
+      const blinkT = this.isRealSlot(i) ? this.blinkOpen(now) : 1; // 偽物（フェーズ3の本物以外）は、まばたきしない
       if (e.state === 'hidden') return;
       // 弾幕を撃つ前の予告：撃つ目が光る
       if ((this.eyeCharge?.[i] ?? 0) > now) g.fillStyle(0xfff0a0, 0.45 + 0.35 * Math.sin(now / 30)).fillCircle(0, 0, 32 * s);
@@ -303,7 +313,7 @@ export class BossScene extends Phaser.Scene {
         g.fillStyle(0xff2a10).fillEllipse(0, 0, 44 * s, 30 * s);
         g.fillStyle(0x5a0000).fillCircle(dir * 5 * s, 0, 9 * s);
         g.fillStyle(0xfff0c0).fillEllipse(dir * 5 * s, 0, 2.5 * s, 14 * s);
-      } else if (e.state === 'open') A.drawEyeAt(g, 0, 0, s, dir, false, blinking ? 0 : 1);
+      } else if (e.state === 'open') A.drawEyeAt(g, 0, 0, s, dir, false, blinkT);
       else if (e.state === 'opening') A.drawEyeAt(g, 0, 0, s, dir, false, this.eyeOpenK ?? 0); // 登場の 8e：ゆっくり開く
       else if (e.state === 'squint') A.drawEyeAt(g, 0, 0, s, dir, false, 0.28);
       else {
@@ -325,6 +335,29 @@ export class BossScene extends Phaser.Scene {
       g.fillStyle(0x9a1a0c).fillCircle(dir * 2, 0, Math.min(3, h / 2));
       g.fillStyle(0x000000).fillRect(dir * 2 - 0.5, -h / 3, 1, (h * 2) / 3);
     });
+  }
+
+  // まばたきの開き具合（1 開いている → 0 閉じる → 1）
+  blinkOpen(now) {
+    const k = (now - this.blinkStart) / BLINK_MS;
+    if (k < 0 || k >= 1) return 1;
+    return Math.abs(1 - 2 * k);
+  }
+
+  // その目が本物か（フェーズ1・2は全部本物。フェーズ3は realSlot だけ）
+  isRealSlot(i) {
+    return this.phase !== 3 || i === this.realSlot;
+  }
+
+  // 攻撃が終わった：本物の目が一度まばたきする（「ぱち」）。目が降りてくる・戻るあいだはしない。見える本物の目がなければしない
+  blinkAfterAttack() {
+    const now = this.time.now;
+    if (this.eyesMoving || this.ended || now - this.blinkStart < BLINK_GAP_MS) return;
+    const bodyOpen = this.bodyEyes.some((e, i) => e.state === 'open' && this.isRealSlot(i));
+    const lowOpen = this.lowEyes.some((e) => e.real && e.low && e.open > 0.5 && !e.resigned);
+    if (!bodyOpen && !lowOpen) return;
+    this.blinkStart = now;
+    Sound.play('eyeBlink');
   }
 
   eyePos(slot) {
@@ -374,6 +407,7 @@ export class BossScene extends Phaser.Scene {
     this.saidFake = false;
     this.stopDrips();
     this.realSlot = null;
+    this.eyesMoving = false;
     this.eyeCharge = {}; // 弾幕の予告で光っている目（slot → 光り終わる時刻）
     this.ended = false;
     this.busy = true;
@@ -679,8 +713,7 @@ export class BossScene extends Phaser.Scene {
     const set = Math.min(this.stomps, P3_SETS.length - 1);
     const S = P3_SETS[set];
     const f = S.gap;
-    this.realSlot = Phaser.Math.Between(0, 4); // 本物の目（ときどきまばたきする）
-    this.nextBlink = this.time.now + 500;
+    this.realSlot = Phaser.Math.Between(0, 4); // 本物の目（攻撃のあとに、これだけがまばたきする）
     const fireSlam = () => A.slam(this, p.x + Phaser.Math.Between(-20, 20), { preview: 0.5, stay: 0.3, style: 'fire', burnLife: 3 });
     const eyes = {
       eyePos: (slot) => this.eyePos(slot),
@@ -727,7 +760,7 @@ export class BossScene extends Phaser.Scene {
       if (i < S.sweeps - 1 && !(await w(1000))) return false;
     }
     if (!(await w(400))) return false;
-    return this.eyesDown(gen, { eyeTime: P3_EYE_TIME });
+    return this.eyesDown(gen, { eyeTime: P3_EYE_TIME, eyeFlare: P3_EYE_FLARE });
   }
 
   // フレアの雨のすき間：near から range 以内（前のすき間から minShift 以上ずらす）で、
@@ -750,6 +783,7 @@ export class BossScene extends Phaser.Scene {
   async eyesDown(gen, { eyeTime, eyeFlare = 0 }) {
     const p = this.player;
     const slots = this.phase === 3 ? [0, 1, 2, 3, 4] : [this.stomps];
+    this.eyesMoving = true; // 降りてくるあいだは、まばたきしない（降りてきた瞬間に分かってしまわないように）
     for (const slot of slots) {
       let tx;
       if (this.phase === 3) tx = P3_LANES[slot];
@@ -778,7 +812,8 @@ export class BossScene extends Phaser.Scene {
     }
     // 効果音：ずるずると伸びる音（目が何個降りてきても1回だけ）
     Sound.play('stalk');
-    if (!(await this.w(gen, 950))) return false;
+    if (!(await this.w(gen, 950))) return (this.eyesMoving = false), false;
+    this.eyesMoving = false;
     for (const e of this.lowEyes) {
       e.low = true;
       e.stompable = true;
@@ -814,12 +849,14 @@ export class BossScene extends Phaser.Scene {
       const c = this.boss.c;
       this.tweens.add({ targets: c, x: { from: W / 2 - 10, to: W / 2 }, duration: 80, repeat: 5, yoyo: true, onComplete: () => (c.x = W / 2) });
     }
-    // 上へ戻る
+    // 上へ戻る（戻るあいだも、まばたきしない）
+    this.eyesMoving = true;
     const back = this.lowEyes.map((e) => {
       const o = this.eyePos(e.slot);
       return this.tweenP({ targets: e, x: o.x, y: o.y, duration: 650, ease: 'Sine.easeIn' });
     });
     await Promise.all(back);
+    this.eyesMoving = false;
     if (gen !== this.gen) return false;
     for (const e of this.lowEyes) {
       const be = this.bodyEyes[e.slot];
@@ -1382,13 +1419,13 @@ export class BossScene extends Phaser.Scene {
     const p = this.player;
     p.update(time);
     const dt = Math.min(delta, 50) / 1000;
-    for (const h of [...this.hazards]) if (h.update(dt) === false) this.removeHazard(h);
+    for (const h of [...this.hazards]) {
+      if (h.update(dt) !== false) continue;
+      this.removeHazard(h);
+      if (ATTACK_KINDS.has(h.kind)) this.blinkAfterAttack(); // 攻撃が終わった直後に、まばたき
+    }
     this.boss.eyesC.setPosition(this.boss.c.x, this.boss.c.y);
     this.bossGlow.setPosition(this.boss.c.x, this.boss.c.y);
-    if (this.phase === 3 && this.realSlot !== null && time > this.nextBlink) {
-      this.blinkUntil = time + 150; // 本物の目だけ、ときどきまばたきする
-      this.nextBlink = time + Phaser.Math.Between(900, 1700);
-    }
     this.drawBodyEyes();
     this.drawLowEyes();
     this.updateDark();
@@ -1445,8 +1482,8 @@ export class BossScene extends Phaser.Scene {
       // 踏めるあいだは、まわりがゆっくり明滅する（偽の目も同じ）
       if (e.low && e.stompable) g.fillStyle(0xfff0c0, 0.25 + 0.2 * Math.sin(now / 140)).fillCircle(e.x, e.y, EYE_R + 9);
       if (e.swell > 0) g.fillStyle(0xff3010, 0.6 * e.swell).fillCircle(e.x, e.y, (EYE_R + 6) * (1 + e.swell * 0.5));
-      const blink = e.real && this.phase === 3 && now < this.blinkUntil;
-      const open = e.resigned ? 0.4 : blink ? 0 : e.open;
+      // 本物だけ、攻撃のあとにまばたきする（偽物は開いたまま。揺れはそのまま）
+      const open = e.resigned ? 0.4 : e.real ? e.open * this.blinkOpen(now) : e.open;
       A.drawEyeAt(g, e.x, e.y, 0.95 * (1 + e.swell * 0.4), Math.sign(this.player.x - e.x), true, open);
     }
   }
