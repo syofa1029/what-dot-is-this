@@ -582,7 +582,11 @@ function checkSwim(id, cm) {
     if (!b) return null;
     total += b[0];
     legs.push(`紋章まで${sec(b[0])}秒`);
-    return `フィナーレの道のり 約${sec(total)}秒（${legs.join('・')}）`;
+    // 息（neptune-fix.md 3-3）：迷わず進んで（いちばん近い道のり。空気だまりに寄らない）、格子の前でボスの一撃（約1秒。待つあいだは息が減らない）を
+    // 受けて格子を抜けたときの、息の残り。3割を切ったら NG（息で死ぬのは迷ったときだけにする）
+    const left = (stage.breath ?? 60) - sec(total) - 1;
+    if (left < (stage.breath ?? 60) * 0.3) fails.push(`フィナーレ：迷わず進んでも、格子を抜けたとき息が${left}秒（3割の${Math.ceil((stage.breath ?? 60) * 0.3)}秒より少ない）`);
+    return `フィナーレの道のり 約${sec(total)}秒（${legs.join('・')}）・格子を抜けたときの息 約${left}秒／${stage.breath ?? 60}秒`;
   })();
   // 玉座の間の入り口（stage.bossStop）：紋章の前でプレイヤーがいる高さ（体の真ん中）は、すべて入り口のすき間と格子の高さの中
   // （プレイヤーの高さへの叩きつけが、すき間を通って格子に当たる）。すき間の岩はふさがっていて、すき間の外の高さは岩で止まる

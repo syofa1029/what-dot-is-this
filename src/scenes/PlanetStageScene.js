@@ -5,7 +5,7 @@ import { Dialog } from '../systems/Dialog.js';
 import { buildCircleMap, escapeClimb, PAD, T } from '../systems/CircleMap.js';
 import { ESCAPE_ORDER, STAR_SYMBOLS } from '../stages/escape.js';
 import { SeaDragon, makeStarOrb } from '../objects/SeaDragon.js';
-import { FinaleChase } from '../objects/FinaleChase.js';
+import { FinaleChase, DEATH_EASE } from '../objects/FinaleChase.js';
 import { subtitle, holdSkip } from '../systems/Cutscene.js';
 import { Run } from '../systems/Run.js';
 import { ensureTileset, TILESET } from '../systems/Textures.js';
@@ -451,10 +451,11 @@ export class PlanetStageScene extends Phaser.Scene {
       frontLimit: stop ? () => f.toWorld(stop.col, 0)[0] : null,
       onBody: walls ? (x, y0, y1) => walls.crush(x, y0, y1) : null,
       hallX: stop ? f.toWorld(stop.col + 2, 0)[0] : null, // 門より右（玉座の間の中）では、天井から瓦礫
+      // 息切れした回数ぶん、少しやさしく（ストーリーだけ。1回5%、最大15%。見た目では分からないくらい）
+      ease: GameState.data.mode === 'challenge' ? 0 : Math.min(DEATH_EASE.max, DEATH_EASE.step * (GameState.data.finaleDeaths ?? 0)),
     });
     if (walls) {
-      walls.onForce = (y) => room.chase.forceSlam(y);
-      walls.onArrive = () => room.chase.slamNext();
+      walls.onForce = (y) => room.chase.forceSlam(y, walls.lattice?.x ?? null);
     }
     objs.push(room.chase);
     room.escapeObjs = objs;
@@ -840,7 +841,7 @@ export class PlanetStageScene extends Phaser.Scene {
       nextRoom = ESCAPE_ORDER[next];
       await this.closeDoor();
       // フィナーレに入るときは、海王星のひびの岩を全部もとに戻す（壊した岩・押したボタンは、そこからミスしても戻らない）
-      const fin = nextRoom === 'neptune' ? { finaleOpen: [], finaleGouged: [] } : {};
+      const fin = nextRoom === 'neptune' ? { finaleOpen: [], finaleGouged: [], finaleDeaths: 0 } : {};
       GameState.set({ escapeAt: next, revolutions: prev + 1, hasRotated: true, phase: nextRoom === 'neptune' ? 'finale' : 'escape', ...fin });
     } else {
       await this.closeDoor();
@@ -1107,6 +1108,13 @@ export class PlanetStageScene extends Phaser.Scene {
     const cam = this.cameras.main;
     cam.fadeOut(260, 0, 0, 0);
     await this.wait(300);
+    // フィナーレ：死んだあとの回は、1回目とまったく同じ状態から（ボス・段階・攻撃・砕けた岩・ボタン・格子・空気だまり・息）。
+    // 部屋ごと作り直して、エレベーターの中から入り直す。前の回の状態は一切持ち越さない（neptune-fix.md 3-2）
+    if (this.room.mode === 'finale') {
+      GameState.set({ finaleOpen: [], finaleGouged: [], finaleDeaths: (GameState.data.finaleDeaths ?? 0) + 1 });
+      this.scene.restart({ entry: 'resume' });
+      return;
+    }
     p.clearTint();
     p.body.setAllowGravity(true);
     // 触れたチェックポイントがあればそこから、なければ扉の前の床から
@@ -1115,7 +1123,6 @@ export class PlanetStageScene extends Phaser.Scene {
     p.body.reset(sx, sy);
     p.setFlipX(false);
     this.room.features.reset();
-    if (this.room.mode === 'finale') this.room.chase.reset(sx, this.time.now);
     cam.fadeIn(300, 0, 0, 0);
     await this.wait(300);
     this.busy = false;

@@ -503,9 +503,11 @@ export class RoomFeatures {
 
     // 呼吸：水の中で減り、空気だまりと水の外で戻る。0になったらミス
     const inAir = !inWater || this.airPockets.some((a) => !a.popped && Math.hypot(pcx - a.x, pcy - a.y) < a.r);
+    // フィナーレで格子の前にいるあいだ（ボスの一撃を待っている）は、息が減らない（neptune-fix.md 3-2）
+    const hold = !!this.walls?.holdBreath;
     if (!paused) {
       if (inAir) this.breath = Math.min(this.breathMax, this.breath + dt * 25);
-      else this.breath -= dt;
+      else if (!hold) this.breath -= dt;
       if (this.breath <= 0) {
         this.breath = 0;
         this.onMiss?.();
@@ -584,7 +586,7 @@ export class RoomFeatures {
     }
 
     // 息：減る速さは drain 倍（渦に吸い込まれているとき・海流の帯に逆らっているとき）
-    if (!paused && !inAir && drain > 1 && this.breath > 0) {
+    if (!paused && !inAir && !hold && drain > 1 && this.breath > 0) {
       this.breath -= dt * (drain - 1);
       if (this.breath <= 0) {
         this.breath = 0;

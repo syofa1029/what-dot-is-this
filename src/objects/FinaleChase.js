@@ -24,7 +24,9 @@ import { Sound } from '../systems/Sound.js';
 //              slamNext()：次の攻撃を必ず叩きつけにする（玉座の格子の前に着いたとき。高さは撃つ瞬間のプレイヤーの高さ）
 export const CHASE_SPEED = 55; // ボスの先端の速さ（px/秒。泳ぐ速さ（約130）の半分より少し速いくらい）
 export const WAVE_SPEED = 82; // 第3段（大波）のボスの速さ（泳ぐ速さより、まだ十分遅い）
-export const CHASE_LEAD = 3.5; // スタートとやり直しのとき、プレイヤーの何秒ぶん後ろにいるか
+export const CHASE_LEAD = 3.5;
+export const LATTICE_SLAM_WARN = 0.84; // 格子の前に着いたときの叩きつけの予告（秒）。伸びきるまで約1秒（neptune-fix.md 3-2：2秒以内に開く）
+export const DEATH_EASE = { step: 0.05, max: 0.15 }; // 息切れ1回ごとに、ボスの速さと攻撃の間隔を5%ゆるめる（最大15%。ストーリーだけ） // スタートとやり直しのとき、プレイヤーの何秒ぶん後ろにいるか
 const RESTART_MS = 800; // やり直したあと、ボスが動き出すまで
 const FIRST_ATTACK_MS = 2600; // 部屋に入ってから、最初の攻撃まで
 const GAP_MS = { 1: 1360, 2: 1040 }; // 攻撃が終わってから、次の攻撃まで（第1段・第2段）。間取りを詰めて逃げる距離が短くなったので、前（1700・1300）から2割詰めた
@@ -97,7 +99,9 @@ const BUBBLES = 26; // 画面のまわりに浮かべておく泡の数
 export class FinaleChase {
   // water：水の円 { cx, cy, r }。layer：岩のタイル。pockets：空気だまり（RoomFeatures の airPockets。はじけたら popped）
   // startX / goalX：部屋に入った所と紋章の x（どこまで進んだかで段階が決まる）。onStage(n)：段階が変わった（字幕を出す）
-  constructor(scene, { water, layer, pockets, onFireOut, startX = 0, goalX = 1, onStage = null, onImpact = null, onSweep = null, frontLimit = null, onBody = null, hallX = null }) {
+  // ease：死んだ回数ぶんのやさしさ（0〜DEATH_EASE.max）。ボスの速さに (1 - ease)、攻撃の間隔に (1 + ease) を掛ける
+  constructor(scene, { water, layer, pockets, onFireOut, startX = 0, goalX = 1, onStage = null, onImpact = null, onSweep = null, frontLimit = null, onBody = null, hallX = null, ease = 0 }) {
+    this.ease = ease;
     this.hallX = hallX; // これより右（玉座の間の中）では、天井から瓦礫が落ちてくる
     this.nextRubble = 0;
     this.onFireOut = onFireOut;
@@ -138,9 +142,19 @@ export class FinaleChase {
   }
 
   // 部屋に入った：プレイヤーの LEAD 秒ぶん後ろに現れて、すぐ追い始める
+  // ボスの先端の速さ（第3段の大波のあいだは速い）。死んだ回数ぶん、ゆるめる
+  speed() {
+    return (this.wave ? WAVE_SPEED : CHASE_SPEED) * (1 - this.ease);
+  }
+
+  // 攻撃の間隔（ミリ秒）に掛ける倍率
+  gapMul() {
+    return 1 + this.ease;
+  }
+
   start(px, time) {
     this.on = true;
-    this.front = px - CHASE_SPEED * CHASE_LEAD;
+    this.front = px - this.speed() * CHASE_LEAD;
     this.moveAt = time;
     this.nextAttack = time + (this.fireDone ? FIRST_ATTACK_MS : FIRE_FIRST_MS);
     this.scene.tweens.add({ targets: this, alpha: 1, duration: 900 });
@@ -155,7 +169,7 @@ export class FinaleChase {
       this.scene.tweens.killTweensOf(this);
       this.alpha = 1;
     }
-    this.front = px - (this.wave ? WAVE_SPEED : CHASE_SPEED) * CHASE_LEAD;
+    this.front = px - this.speed() * CHASE_LEAD;
     this.moveAt = time + RESTART_MS;
     this.nextAttack = time + RESTART_MS + FIRST_ATTACK_MS * 0.6;
     this.rage = null;
@@ -192,7 +206,7 @@ export class FinaleChase {
     let hit = false;
     if (this.on && !paused) {
       this.updateStage(time, player);
-      if (time >= this.moveAt && !this.face) this.front += (this.wave ? WAVE_SPEED : CHASE_SPEED) * dt;
+      if (time >= this.moveAt && !this.face) this.front += this.speed() * dt;
       if (this.frontLimit) this.front = Math.min(this.front, this.frontLimit());
       if (!this.face && time >= this.moveAt) this.onBody?.(this.front, this.bodyY - 230, this.bodyY + 230);
       if (!this.face && player.body.left < this.front - 4) hit = 'body';
@@ -220,8 +234,9 @@ export class FinaleChase {
     this.stage = want;
     this.onStage?.(want);
     if (want === 3) {
-      // 1. 画面が揺れて、竜が咆哮する。一息置く（攻撃は止まる。今の攻撃は消す）
-      this.clearAttack();
+      // 1. 画面が揺れて、竜が咆哮する。一息置く（攻撃は止まる。今の攻撃は消す。格子への叩きつけ（keep）だけは残す）
+      this.attacks = this.attacks.filter((x) => x.keep);
+      this.queue = [];
       this.roarUntil = time + ROAR_MS;
       this.scene.cameras.main.shake(ROAR_MS, 0.012);
       Sound.play('roar');
@@ -241,7 +256,7 @@ export class FinaleChase {
       return;
     }
     const [lo, hi] = RUBBLE_EVERY;
-    this.nextRubble = time + lo + Math.random() * (hi - lo);
+    this.nextRubble = time + (lo + Math.random() * (hi - lo)) * this.gapMul();
     // 落ちる所：プレイヤーの少し先か、真上（どちらもありうる）。天井（画面の上のふち）から
     const x = pc.x + (Math.random() < 0.5 ? 0 : 60 + Math.random() * 120) * (Math.random() < 0.8 ? 1 : -1);
     const m = this.warnMul('rubble');
@@ -280,7 +295,7 @@ export class FinaleChase {
           continue;
         }
         const [lo, hi] = RAGE[kind];
-        this.rage[kind] = time + lo + Math.random() * (hi - lo);
+        this.rage[kind] = time + (lo + Math.random() * (hi - lo)) * this.gapMul();
         this.launch(this.takeSlam(kind), time, pc, view, player);
       }
       return;
@@ -351,10 +366,18 @@ export class FinaleChase {
     }
   }
 
-  // 保険（CrackedWalls）：玉座の格子の高さへ、必ず叩きつける（正面に回りこんでいる間は、あとで）
-  forceSlam(y) {
-    if (!this.on || this.face) return;
-    this.attacks.push(this.makeSlam(y, SLAM_WARN * FIRST_WARN, this.scene.time.now));
+  // 格子の前に着いた（CrackedWalls）：玉座の格子の高さへ、すぐ叩きつける（neptune-fix.md 3-2：門の前で待たせない）。
+  // ボスの体がまだ遠くても、触手が玉座の間の入り口のすき間（frontLimit）から伸びて、格子（toX）まで届く。予告は約0.8秒、伸びきるまで約1秒。
+  // 前は「次の攻撃を叩きつけに」で、ボスが遠いと届かず、8秒の保険まで待たされた（その間に息が切れた）
+  forceSlam(y, toX = null) {
+    if (!this.on) return;
+    const gate = this.frontLimit ? this.frontLimit() : this.front;
+    const x0 = Math.max(this.front, gate - 8);
+    const a = this.makeSlam(y, LATTICE_SLAM_WARN, this.scene.time.now);
+    a.x0 = x0;
+    a.keep = true; // 第3段に入った瞬間の「攻撃を消す」でも消さない
+    if (toX !== null) a.reach = Math.max(SLAM_REACH, toX - x0 + 48);
+    this.attacks.push(a);
   }
 
   makeSlam(y, warn, time) {
@@ -465,9 +488,10 @@ export class FinaleChase {
 
   // ---------- 攻撃 ----------
   // 触手の先端の位置（岩・水の外で止まる）
-  slamTip(y, k) {
-    const x0 = this.front;
-    const want = x0 + SLAM_REACH * k;
+  // a.x0：触手の根元（ふつうはボスの先端）。a.reach：長さ（格子への叩きつけは、格子まで届く長さ）
+  slamTip(y, k, a = null) {
+    const x0 = a?.x0 ?? this.front;
+    const want = x0 + (a?.reach ?? SLAM_REACH) * k;
     for (let x = x0 + 8; x < want; x += 8) if (this.inWater(x, y) && this.blocked(x, y)) return x;
     return want;
   }
@@ -555,15 +579,16 @@ export class FinaleChase {
         this.scene.cameras.main.shake(160, 0.004);
       }
       const k = this.slamK(tOut);
-      a.tip = this.slamTip(a.y, k);
+      a.tip = this.slamTip(a.y, k, a);
+      const sx0 = a.x0 ?? this.front;
       // 伸びきった瞬間：先端が当たった所（ひびの岩・格子）と、通り道（ボタン）を知らせる
       if (tOut >= SLAM_OUT && !a.struck) {
         a.struck = true;
-        if (a.tip < this.front + SLAM_REACH - 1) this.onImpact?.('slam', a.tip + 2, a.y, 1);
-        this.onSweep?.(this.front, a.y, a.tip, a.y, SLAM_HALF);
+        if (a.tip < sx0 + (a.reach ?? SLAM_REACH) - 1) this.onImpact?.('slam', a.tip + 2, a.y, 1);
+        this.onSweep?.(sx0, a.y, a.tip, a.y, SLAM_HALF);
       }
       if (k > 0) {
-        const x0 = this.front;
+        const x0 = sx0;
         // 通り道の泡・空気だまりは、はじけて消える
         for (const b of this.liveBubbles()) if (Math.abs(b.y - a.y) < b.r + SLAM_HALF && b.x > x0 && b.x - b.r < a.tip) this.popBubble(b);
         for (const p of this.pockets) if (!p.popped && Math.abs(p.y - a.y) < p.r + SLAM_HALF && p.x + p.r > x0 && p.x - p.r < a.tip) this.popPocket(p);
@@ -692,7 +717,7 @@ export class FinaleChase {
 
   done(a, hit) {
     a.done = true;
-    if (this.stage < 3) this.nextAttack = this.scene.time.now + GAP_MS[this.stage];
+    if (this.stage < 3) this.nextAttack = this.scene.time.now + GAP_MS[this.stage] * this.gapMul();
     return hit;
   }
 
@@ -835,11 +860,11 @@ export class FinaleChase {
       return;
     }
     if (a.kind === 'slam') {
-      const x0 = this.front;
+      const x0 = a.x0 ?? this.front;
       if (a.t < a.warn) {
         // 予告：突き出す高さに、後ろから泡の筋が走る（触手が止まる岩のところで止まる。予告＝実際に届く範囲）
         const k = a.t / a.warn;
-        const len = Math.min(SLAM_REACH * Math.min(1, k * 1.4), this.slamTip(a.y, 1) - x0);
+        const len = Math.min((a.reach ?? SLAM_REACH) * Math.min(1, k * 1.4), this.slamTip(a.y, 1, a) - x0);
         if (len <= 2) return;
         g.fillStyle(0x9ad8ff, 0.12).fillRect(x0, a.y - SLAM_HALF, len, SLAM_HALF * 2);
         for (let i = 0; i < 40; i++) {

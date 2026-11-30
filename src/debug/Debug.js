@@ -186,6 +186,7 @@ export function installDebug(game) {
       revolutions: n + 1,
       finaleOpen: [], // フィナーレのひびの岩は、もとに戻った形から
       finaleGouged: [],
+      finaleDeaths: 0,
     });
   };
   const startWheel = (n) => {
