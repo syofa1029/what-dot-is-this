@@ -1,3 +1,4 @@
+import Phaser from 'phaser';
 // 輪の部屋（土星）の鉄球と水位のパズル（DESIGN.md「土星」）。stage.puzzle を読む。座標は「円の左上 = (0,0)」のタイル座標。
 //
 // 部屋の背骨は「水位の上げ下げ」。水位は「低い」「高い」の2つだけ。
@@ -20,7 +21,7 @@
 //   - 板（plate）：棚のくぼみの床。鉄球かプレイヤーが乗っているあいだだけ、門（gate）が開く（人は降りたらすぐ閉まり、門まで間に合わない）
 //   - 格子（grate）：くぼみの床。鉄球だけが下の管に落ち、谷の管の口（pipeMouth）から出てくる。
 //     水位が高いと管の口が沈んでいて、格子の上で止まる（水位が下がると、そのまま管へ落ちる）
-//   - 留め金（latch）：深い池の底。鉄球を沈めるとカチッとはまり、latch.ms 後に外れて打ち上げられる。
+//   - 留め金（latch）：深い池の底のばねの上。鉄球が近くに来ると爪が開いて光る。沈めるとカチッとはまり（ばねが縮む）、latch.ms 後に外れて打ち上げられる。
 //     上に乗っていたプレイヤーも一緒に打ち上げられる。水位が高いと強く（回し車の板まで届く）、低いと弱い
 //   - 回し車（水車 wheel）：水位が高いと羽根の先が水に浸かって回り、ふちの板が開く（乗れる）。低いと止まって畳まれる
 //
@@ -236,6 +237,22 @@ export class SaturnPuzzle {
     }
   }
 
+  // 管の道すじ（ワールド座標の点）：格子の真ん中から下りて、棚のふちの下で西へ曲がり、管の口へ上がる
+  pipePath() {
+    const G = this.grate;
+    const M = this.mouth;
+    const gx = (G.x0 + G.x1) / 2;
+    const low = G.y + 30; // 格子の下 30px まで下りる
+    const turnX = M.x + 12; // 口の少し東で上へ曲がる
+    return [
+      { x: gx, y: G.y + 4 },
+      { x: gx, y: low },
+      { x: turnX, y: low },
+      { x: turnX, y: M.y },
+      { x: M.x - 2, y: M.y },
+    ];
+  }
+
   // 板の上に鉄球かプレイヤーが乗っているか（土星の鉄球は水より軽く、人は水より重い。鉄球で開くなら人でも開く）。
   // プレイヤーは板の上に立っているあいだだけ（跳んだら、降りたのと同じ）。降りると門はすぐ固くなり、0.4秒で下りきる。
   // 板の東の端から門まで 170px（足の速さ 180px/秒で約0.94秒）あるので、走っても間に合わない
@@ -256,6 +273,31 @@ export class SaturnPuzzle {
     s.body.enable = false;
     Sound.play('fall');
     this.scene.tweens.add({ targets: s, y: s.y + 20, alpha: 0, duration: 250 });
+    // 管の断面の中を、小さな鉄球が通っていく（格子と管の口がつながっていると分かるように）
+    const pts = this.pipePath();
+    const lens = pts.slice(1).map((p, i) => Math.hypot(p.x - pts[i].x, p.y - pts[i].y));
+    const total = lens.reduce((a, b) => a + b, 0);
+    const dot = this.scene.add.circle(pts[0].x, pts[0].y, 4, 0x8a8a92).setDepth(0.55).setStrokeStyle(1, 0x3a3a40);
+    this.objects.push(dot);
+    this.scene.tweens.addCounter({
+      from: 0,
+      to: total,
+      delay: 150,
+      duration: 1400 - 250,
+      ease: 'Quad.easeIn',
+      onUpdate: (tw) => {
+        let d = tw.getValue();
+        for (let i = 0; i < lens.length; i++) {
+          if (d <= lens[i] || i === lens.length - 1) {
+            const t = Math.min(1, d / lens[i]);
+            dot.setPosition(pts[i].x + (pts[i + 1].x - pts[i].x) * t, pts[i].y + (pts[i + 1].y - pts[i].y) * t);
+            break;
+          }
+          d -= lens[i];
+        }
+      },
+      onComplete: () => dot.destroy(),
+    });
   }
 
   updatePipeBall(b, time) {
@@ -391,6 +433,34 @@ export class SaturnPuzzle {
       g.fillStyle(0xa89868, 1);
       for (let x = x0 + 2; x < x1; x += 6) g.fillRect(x, y, 2, 6);
       g.fillStyle(0xc8b574, 1).fillRect(x0, y, x1 - x0, 2);
+    }
+    // 格子から管の口まで、岩の中を通る管（断面）。岩を切って中を見せた絵：管の壁と、暗い中。格子の下から下りて、西へ曲がり、口へ上がる
+    if (this.grate && this.mouth) {
+      const pts = this.pipePath();
+      const cut = scene.add.graphics().setDepth(0.5);
+      // 岩の切り口（管のまわりを少し暗く）
+      cut.lineStyle(22, 0x14100a, 0.55).strokePoints(pts);
+      for (const pt of pts) cut.fillStyle(0x14100a, 0.55).fillCircle(pt.x, pt.y, 11);
+      // 管の壁
+      cut.lineStyle(14, 0x7a6a4c, 1).strokePoints(pts);
+      for (const pt of pts) cut.fillStyle(0x7a6a4c, 1).fillCircle(pt.x, pt.y, 7);
+      // 管の中（暗い）
+      cut.lineStyle(8, 0x0e0c08, 1).strokePoints(pts);
+      for (const pt of pts) cut.fillStyle(0x0e0c08, 1).fillCircle(pt.x, pt.y, 4);
+      // 継ぎ目の輪（ドットの大きさで、等間隔に）
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        for (let d = 10; d < len - 6; d += 14) {
+          const t = d / len;
+          const x = a.x + (b.x - a.x) * t;
+          const y = a.y + (b.y - a.y) * t;
+          if (Math.abs(b.x - a.x) > Math.abs(b.y - a.y)) cut.fillStyle(0xa89868, 1).fillRect(x - 1, y - 7, 2, 2).fillRect(x - 1, y + 5, 2, 2);
+          else cut.fillStyle(0xa89868, 1).fillRect(x - 7, y - 1, 2, 2).fillRect(x + 5, y - 1, 2, 2);
+        }
+      }
+      this.objects.push(cut);
     }
     if (this.mouth) {
       const { x, y } = this.mouth;
@@ -550,13 +620,72 @@ export class SaturnPuzzle {
   // ---------- 深い池の留め金と、打ち上げ ----------
   drawLatch() {
     const La = this.latch;
-    const g = this.scene.add.graphics().setDepth(1.3);
+    this.latchG = this.scene.add.graphics().setDepth(1.3);
+    // 光（水の上に重ねる。水を通しても見えるように）
+    this.latchGlow = this.scene.add.graphics().setDepth(10.56).setBlendMode(Phaser.BlendModes.ADD);
+    this.latchOpen = 0; // 爪の開き（0 閉じている 〜 1 開いている）
+    this.objects.push(this.latchG, this.latchGlow);
+    this.renderLatch(0);
+  }
+
+  // 留め金の絵：池の底に、ばね（縮むと低く）と、その上の受け皿と、左右の爪。
+  // 鉄球が近くに来ると、爪が開いて光る（沈めてと言っている）。はまっているあいだは、ばねが縮んで、爪が閉じる
+  renderLatch(time) {
+    const La = this.latch;
+    const g = this.latchG;
     const cx = (La.x0 + La.x1) / 2;
-    g.fillStyle(0x3a3428, 1).fillRect(cx - 18, La.floor - 6, 36, 6);
-    g.fillStyle(0x8a8070, 1).fillRect(cx - 16, La.floor - 14, 5, 10).fillRect(cx + 11, La.floor - 14, 5, 10); // 爪
-    g.fillStyle(0xc8b574, 1).fillRect(cx - 4, La.floor - 8, 8, 3);
-    this.latchG = g;
-    this.objects.push(g);
+    const floor = La.floor;
+    const squeeze = this.latched ? 1 : 0;
+    const springH = 22 - 12 * squeeze; // ばねの高さ
+    const top = floor - springH; // 受け皿の下
+    g.clear();
+    // 台座
+    g.fillStyle(0x3a3428, 1).fillRect(cx - 22, floor - 4, 44, 4);
+    // ばね（ジグザグ。ドットの太さの線）
+    const turns = 5;
+    g.lineStyle(2, 0xb8b0a0, 1);
+    let px = cx - 10;
+    let py = floor - 4;
+    for (let i = 1; i <= turns * 2; i++) {
+      const nx = i % 2 ? cx + 10 : cx - 10;
+      const ny = floor - 4 - ((springH - 6) * i) / (turns * 2);
+      g.lineBetween(px, py, nx, ny);
+      px = nx;
+      py = ny;
+    }
+    // 受け皿
+    g.fillStyle(0x6a6050, 1).fillRect(cx - 18, top - 6, 36, 6);
+    g.fillStyle(0xc8b574, 1).fillRect(cx - 4, top - 4, 8, 2);
+    // 爪（開くと外へ倒れる）
+    const k = this.latchOpen;
+    const lean = Math.round(6 * k);
+    g.fillStyle(0x8a8070, 1);
+    g.fillRect(cx - 18 - lean, top - 16 + Math.round(4 * k), 5, 10);
+    g.fillRect(cx + 13 + lean, top - 16 + Math.round(4 * k), 5, 10);
+    g.fillRect(cx - 18 - lean, top - 18 + Math.round(4 * k), 8, 3);
+    g.fillRect(cx + 10 + lean, top - 18 + Math.round(4 * k), 8, 3);
+    // 光：段々の輪（3段）。開いているほど明るく、ゆっくり脈を打つ
+    const gl = this.latchGlow;
+    gl.clear();
+    const glow = k * (0.75 + 0.25 * Math.sin(time / 180));
+    if (glow > 0.02) {
+      const gy = top - 8;
+      gl.fillStyle(0xffd870, 0.1 * glow).fillCircle(cx, gy, 30);
+      gl.fillStyle(0xffd870, 0.16 * glow).fillCircle(cx, gy, 20);
+      gl.fillStyle(0xffe8a0, 0.3 * glow).fillCircle(cx, gy, 10);
+    }
+  }
+
+  // 毎フレーム：谷の鉄球（浮いているもの）が留め金の真上の近くにあれば、爪を開いて光らせる
+  updateLatch(time, delta) {
+    const La = this.latch;
+    const cx = (La.x0 + La.x1) / 2;
+    const near = !this.latched && this.balls.some((b) => b.mode === 'free' && b.water === this.water && Math.abs(b.sprite.x - cx) < 64);
+    const want = near ? 1 : 0;
+    const prev = this.latchOpen;
+    this.latchOpen += Math.sign(want - prev) * Math.min(Math.abs(want - prev), delta / 300);
+    if (prev < 0.5 && this.latchOpen >= 0.5) Sound.play('cursor'); // かちゃ（開いた）
+    this.renderLatch(time);
   }
 
   // 鉄球を留め金に沈める：カチッとはまり、ms 後に外れる
@@ -684,6 +813,7 @@ export class SaturnPuzzle {
     this.updateLower(time);
     this.updateMouthBubbles(time);
     if (this.wheel) this.updateWheel(time, delta, player);
+    if (this.latch) this.updateLatch(time, delta);
   }
 
   splash(x, y) {

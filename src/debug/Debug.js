@@ -16,6 +16,7 @@
 //   Shift + 9     エンドロールから（そのあと目覚め → タイトル）
 //
 // URL に &go=wheel:mercury のように付けると、開いてすぐその場面から始める（画面の確認用）
+//   &go=explore:saturn&at=128,330 で、玉集めのその部屋の、その場所（円の座標の列,行）から
 import { PLANET_ORDER, RING, offsetOf, displayRoomName } from '../config/planets.js';
 import { ESCAPE_ORDER } from '../stages/escape.js';
 import { GameState } from '../systems/GameState.js';
@@ -24,6 +25,7 @@ const ALL_ITEMS = ['tape', 'rustyKey', 'solarFilter'];
 
 export function installDebug(game) {
   window.GameState = GameState; // 画面の確認用（コンソールから状態を見る・変える）
+  window.__game = game; // 画面の確認用（コンソールから場面を触る）
   const hud = document.createElement('div');
   Object.assign(hud.style, {
     position: 'fixed',
@@ -221,6 +223,20 @@ export function installDebug(game) {
         escapeState(n);
         if (kind === 'back') GameState.set({ starOrbs: ESCAPE_ORDER.slice(0, n + 1) });
         active().scene.start('PlanetStage', kind === 'back' ? { entry: 'wheelReturn', planet: arg } : { entry: 'resume' });
+      }
+      else if (kind === 'explore') {
+        // explore：玉集めのその部屋につないだエレベーターの中から。&at=列,行 で、部屋のその場所（円の座標）へワープ
+        actions[`Digit${RING.indexOf(arg) + 1}`]();
+        const at = new URLSearchParams(location.search).get('at');
+        if (at) {
+          const [c, r] = at.split(',').map(Number);
+          setTimeout(() => {
+            const s = active();
+            const [x, y] = s.room.features.toWorld(c, r);
+            s.curtain.setAlpha(0);
+            s.player.setPosition(x, y - 14).setVelocity(0, 0);
+          }, 1500);
+        }
       }
       else if (actions[kind]) actions[kind](arg);
     };
