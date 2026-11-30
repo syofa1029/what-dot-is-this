@@ -25,6 +25,8 @@ export const ROOM_TEMPERATURE = {
 //   lights：光源の数の上限（画面に出すもの）。glowers：壁ぎわに置く発光するクラゲ・海藻の数
 //   shafts：上から差す光の筋（quality2 1-2）。本数は min〜max（玉座の間に近いほど増える）。strength：暗さを抜く強さ
 //   particles：画面に出す粒の数の上限（奥・手前）
+//   quality2 2（自分に反応させる）：weeds：床の海藻（光らない。そばを通るとしなる）の数。fish：小魚の群れ（schools は群れの場所＝円の座標の列,行。
+//   perSchool は1群れの数。scare：この距離まで近づくと散る）。mouthBubbles：口から出る泡の上限。sand：着地の砂煙の粒の上限。suck：渦に吸いこまれる粒の上限
 export const ATMOSPHERE = {
   neptune: {
     depth: {
@@ -39,6 +41,11 @@ export const ATMOSPHERE = {
     shafts: { min: 3, max: 6, strength: [0.3, 0.5] },
     vignette: true,
     particles: { snowFar: 40, snowNear: 10, bubbleFar: 8, bubbleNear: 4 },
+    weeds: 14,
+    fish: { schools: [[24, 93], [58, 138], [128, 125]], perSchool: 10, scare: 80 },
+    mouthBubbles: 5,
+    sand: 8,
+    suck: 12,
     silhouettes: true,
   },
 };

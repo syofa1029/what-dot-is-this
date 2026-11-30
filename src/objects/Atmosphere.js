@@ -21,6 +21,9 @@ import { Sound } from '../systems/Sound.js';
 //       （quality1 では暗さを地形の上に重ねたら、岩の壁が水と同じ色に沈んだので下げていた）
 //   1-4 画面のすみを段々に暗く（3段のビネット）
 //   1-5 息が3割を切ったら：ビネットが狭くなる・音がこもる・心臓の音（息が減るほど速く）。空気だまりに入ると、すっと戻って「ぷはっ」
+// quality2.md 2（自分に反応させる。どれも当たり判定なし）：
+//   口から泡（2〜3秒おき。泳いでいると多め）・小魚の群れ（近づくと散って逃げ、離れるとゆっくり集まり直す）・
+//   海藻がしなる（通った向きへ）・着地の砂煙・渦が漂う粒を吸いこむ・クラゲが近いと明るくなる
 // 暗さより上にあるもの（いつもはっきり見える）：岩のふちの線・ひびの光る線（0.5）・レバー（1）・水の中の物（10〜）・玉・空気だまり・
 // 渦・攻撃・息のゲージ。暗さの下：背景・シルエット・地形のタイル（ふちの線は上）
 const DARK_DEPTH = 0.25;
@@ -192,7 +195,10 @@ export class Atmosphere {
     // 光る物（壁ぎわのクラゲと、床の海藻）
     this.glowers = this.placeGlowers();
     this.glowG = scene.add.graphics().setDepth(0.45); // 地形と暗さより上、水より下（水の中に見える）
-    this.objects.push(this.glowG);
+    this.weedG = scene.add.graphics().setDepth(0.1); // 光らない海藻：地形の上、暗さの下（岩と同じく暗い）
+    this.fxG = scene.add.graphics().setDepth(10.59); // 口の泡・砂煙・渦に吸いこまれる粒・小魚（水の上）
+    this.objects.push(this.glowG, this.weedG, this.fxG);
+    this.buildLife();
 
     // 3. 暗さ
     this.dark = scene.add.renderTexture(0, 0, 960, 540).setOrigin(0).setScrollFactor(0).setDepth(DARK_DEPTH);
@@ -340,47 +346,62 @@ export class Atmosphere {
   // ---------- 発光するクラゲ・海藻（壁ぎわと床に少し） ----------
   placeGlowers() {
     const { data, cols, rows } = this.cm;
-    const solid = (c, r) => r < 0 || r >= rows || c < 0 || c >= cols || data[r][c] >= 0;
+    // 円の外は「空」（-1）なので、水と見分けがつかない。円の内側（ふちから2マス）だけを水とみなす
+    const inCircle = (c, r) => Math.hypot(this.mapX + (c + 0.5) * TILE - this.rcx, this.mapY + (r + 0.5) * TILE - this.rcy) < this.R - 2 * TILE;
+    const solid = (c, r) => r < 0 || r >= rows || c < 0 || c >= cols || data[r][c] >= 0 || !inCircle(c, r);
     const r = rng(23);
     const wallSpots = [];
     const floorSpots = [];
     const maxC = Math.min(cols - 2, Number.isFinite(this.hallX) ? Math.floor((this.hallX - this.mapX) / TILE) - 2 : cols - 2);
+    // 泳いで通る高さ（深さの段の少し外まで）だけに置く（部屋のずっと下の底に置いても、誰も見ない）
+    const r0 = Math.max(2, PAD + this.cfg.depth.top - 8);
+    const r1 = Math.min(rows - 2, PAD + this.cfg.depth.bottom + 4);
     for (let c = PAD + 8; c < maxC; c++)
-      for (let rr = 2; rr < rows - 2; rr++) {
+      for (let rr = r0; rr < r1; rr++) {
         if (solid(c, rr)) continue;
         // 床：下が固く、上3マスが水
         if (solid(c, rr + 1) && !solid(c, rr - 1) && !solid(c, rr - 2) && !solid(c, rr - 3)) floorSpots.push([c, rr]);
         // 壁ぎわ：左か右の2マス先が固く、まわりは水
         else if ((solid(c - 2, rr) || solid(c + 2, rr)) && !solid(c - 1, rr) && !solid(c + 1, rr) && !solid(c, rr - 1) && !solid(c, rr + 1) && rr % 3 === 0) wallSpots.push([c, rr]);
       }
-    const pick = (list, n, kind, out) => {
+    const pick = (list, n, kind, out, minDist = 18) => {
       const pool = [...list];
       for (let tries = 0; tries < 400 && out.filter((g) => g.kind === kind).length < n && pool.length; tries++) {
         const i = Math.floor(r() * pool.length);
         const [c, rr] = pool.splice(i, 1)[0];
         const x = this.mapX + c * TILE + TILE / 2;
         const y = this.mapY + rr * TILE + (kind === 'weed' ? TILE : TILE / 2);
-        if (out.some((g) => Math.hypot(g.x - x, g.y - y) < 18 * TILE)) continue;
-        out.push({ kind, x, y, ph: r() * 6.28, len: 3 + Math.floor(r() * 3) });
+        if (out.some((g) => Math.hypot(g.x - x, g.y - y) < minDist * TILE)) continue;
+        out.push({ kind, x, y, ph: r() * 6.28, len: 3 + Math.floor(r() * 3), bend: 0, bendV: 0, near: 0 });
       }
     };
     const out = [];
     pick(wallSpots, this.cfg.glowers.jelly, 'jelly', out);
     pick(floorSpots, this.cfg.glowers.weed, 'weed', out);
+    // 光らない海藻（quality2 2-3。光る物の置き場所を変えないよう、あとから足す）
+    pick(floorSpots, this.cfg.weeds ?? 0, 'plain', out, 5);
     return out;
   }
 
   drawGlowers(time) {
     const g = this.glowG;
     g.clear();
+    this.weedG.clear();
     const view = this.scene.cameras.main.worldView;
     for (const o of this.glowers) {
       if (o.x < view.x - 60 || o.x > view.right + 60 || o.y < view.y - 80 || o.y > view.bottom + 80) continue;
-      const pulse = 0.75 + 0.25 * Math.sin(time / 700 + o.ph);
+      let pulse = 0.75 + 0.25 * Math.sin(time / 700 + o.ph);
+      if (o.kind === 'plain') {
+        this.drawWeed(this.weedG, o, time, 0x1c5446, 0x2e7a60, 0.9);
+        continue;
+      }
       if (o.kind === 'jelly') {
         // クラゲ：ゆっくり上下する傘と、ゆれる足（ドット）
-        const y = Math.round((o.y + Math.sin(time / 1200 + o.ph) * 6) / DOT) * DOT;
+        // ふわふわ上下（10px）。プレイヤーが近いと、少し明るくなる（near）
+        const y = Math.round((o.y + Math.sin(time / 1200 + o.ph) * 10) / DOT) * DOT;
         const x = Math.round(o.x / DOT) * DOT;
+        o.drawY = y;
+        pulse = Math.min(1.25, pulse * (1 + 0.5 * o.near));
         g.fillStyle(0x8af0ff, 0.25 * pulse).fillRect(x - 10, y - 8, 20, 12);
         g.fillStyle(0xb8f8ff, 0.85 * pulse).fillRect(x - 6, y - 6, 12, 2).fillRect(x - 8, y - 4, 16, 4).fillRect(x - 8, y, 16, 2);
         g.fillStyle(0xe8ffff, 0.9).fillRect(x - 2, y - 4, 4, 2);
@@ -397,7 +418,7 @@ export class Atmosphere {
           let px = x + i * 6;
           const n = o.len + 2 + (i === 0 ? 2 : 0);
           for (let k = 0; k < n; k++) {
-            const sway = Math.round(Math.sin(time / 900 + o.ph + k * 0.6 + i) * k * 0.7);
+            const sway = Math.round(Math.sin(time / 900 + o.ph + k * 0.6 + i) * k * 0.7 + o.bend * ((k + 1) / n) ** 2 * 12);
             const tip = k >= n - 2;
             g.fillStyle(tip ? 0x9affc8 : 0x2a8a6a, tip ? 0.9 * pulse : 0.8).fillRect(px + sway, o.y - (k + 1) * 6, 2, 6);
           }
@@ -416,7 +437,11 @@ export class Atmosphere {
     const list = [];
     const on = (x, y, r) => x > view.x - r && x < view.right + r && y > view.y - r && y < view.bottom + r;
     for (const a of this.features.airPockets ?? []) if (!a.popped && on(a.x, a.y, a.r * 2)) list.push({ x: a.x, y: a.y, r: a.r * 2.1, s: 0.95 });
-    for (const o of this.glowers) if (on(o.x, o.y, 80)) list.push({ x: o.x, y: o.y - (o.kind === 'weed' ? 22 : 0), r: o.kind === 'jelly' ? 72 : 60, s: 0.7 * (0.85 + 0.15 * Math.sin(time / 700 + o.ph)) });
+    for (const o of this.glowers) {
+      if (o.kind === 'plain' || !on(o.x, o.y, 80)) continue;
+      const jelly = o.kind === 'jelly';
+      list.push({ x: o.x, y: jelly ? (o.drawY ?? o.y) : o.y - 22, r: jelly ? 72 + 24 * o.near : 60, s: (0.7 + (jelly ? 0.25 * o.near : 0)) * (0.85 + 0.15 * Math.sin(time / 700 + o.ph)) });
+    }
     const orb = this.orbAt();
     if (orb && on(orb.x, orb.y, 100)) list.push({ x: orb.x, y: orb.y, r: 96, s: 0.95 });
     for (const l of this.features.walls?.levers ?? []) {
@@ -471,6 +496,7 @@ export class Atmosphere {
       rt.erase(lightKey(this.scene, rr, lv), sx - rr, sy - rr);
     }
 
+    this.updateLife(time, dt, player, view);
     this.drawGlowers(time);
     this.drawRims(time, view);
     this.updateBreathFx(time, dt);
@@ -498,8 +524,25 @@ export class Atmosphere {
       if (p.y < -10) p.y += 560;
       if (p.y > 550) p.y -= 560;
       // 円の外（暗黒）と、岩の中には出さない
-      const wx = view.x + p.x / z;
-      const wy = view.y + p.y / z;
+      let wx = view.x + p.x / z;
+      let wy = view.y + p.y / z;
+      // 2-5. 渦のそばの粒は、回りながら真ん中へ吸いこまれて消える（消えたら画面のふちから出直す）
+      const v = this.vortexAt(wx, wy);
+      if (v) {
+        const dx = v.x - wx;
+        const dy = v.y - wy;
+        const d = Math.hypot(dx, dy) || 1;
+        if (d < Math.max(6, v.core)) {
+          p.x = Math.random() * 960;
+          p.y = p.kind === 'snow' ? -8 : 548;
+          continue;
+        }
+        const pull = 40 + 140 * (1 - d / v.R);
+        p.x += ((dx / d) * pull + (dy / d) * pull * 0.9) * dt * z;
+        p.y += ((dy / d) * pull - (dx / d) * pull * 0.9) * dt * z;
+        wx = view.x + p.x / z;
+        wy = view.y + p.y / z;
+      }
       if (Math.hypot(wx - this.rcx, wy - this.rcy) > this.R - TILE * 1.5) continue;
       const c = Math.floor((wx - this.mapX) / TILE);
       const r = Math.floor((wy - this.mapY) / TILE);
@@ -513,6 +556,209 @@ export class Atmosphere {
         const a = p.layer === 'far' ? 0.45 : 0.3;
         g.fillStyle(0xd8f0ff, a).fillRect(x - 1, y - p.size, 2, 1).fillRect(x - 1, y + p.size - 1, 2, 1).fillRect(x - p.size, y - 1, 1, 2).fillRect(x + p.size - 1, y - 1, 1, 2);
         g.fillStyle(0xffffff, a + 0.2).fillRect(x - 1, y - 1, 1, 1);
+      }
+    }
+  }
+
+  // ---------- quality2 2：自分に反応するもの（どれも当たり判定なし） ----------
+  buildLife() {
+    const F = this.cfg.fish;
+    const r = rng(41);
+    this.schools = (F?.schools ?? []).map(([c, rr], si) => {
+      const hx = this.mapX + (PAD + c) * TILE;
+      const hy = this.mapY + (PAD + rr) * TILE;
+      const fish = Array.from({ length: F.perSchool }, () => {
+        const ox = (r() - 0.5) * 44;
+        const oy = (r() - 0.5) * 22;
+        return { ox, oy, x: hx + ox, y: hy + oy, vx: 0, vy: 0, ph: r() * 6.28, scared: 0, dir: 1 };
+      });
+      return { hx, hy, ph: si * 2.1, fish, cx: hx, cy: hy };
+    });
+    this.mouth = [];
+    this.nextMouth = 0;
+    this.sand = [];
+    this.wasGround = true;
+    this.suck = [];
+  }
+
+  // 渦（features.vortices）のうち、その点が引っぱる範囲の中にあるもの
+  vortexAt(x, y) {
+    for (const v of this.features.vortices ?? []) if (Math.hypot(x - v.x, y - v.y) < v.R * 0.9) return v;
+    return null;
+  }
+
+  solidAt(x, y) {
+    const d = this.layer?.layer.data;
+    if (!d) return false;
+    const c = Math.floor((x - this.mapX) / TILE);
+    const r = Math.floor((y - this.mapY) / TILE);
+    return r >= 0 && r < d.length && c >= 0 && c < d[0].length && (d[r][c]?.index ?? -1) >= 0;
+  }
+
+  // 小魚の群れを、いっせいに散らす（大きな影が横切るとき）
+  scatterFish(fromX = null, fromY = null) {
+    for (const s of this.schools) for (const f of s.fish) this.scare(f, fromX ?? f.x - 100, fromY ?? f.y + (Math.random() - 0.5) * 40);
+  }
+
+  scare(f, fromX, fromY) {
+    const dx = f.x - fromX;
+    const dy = f.y - fromY;
+    const sp = 150 + Math.random() * 70;
+    const a = Math.atan2(dy, dx) + (Math.random() - 0.5) * 1.1;
+    f.vx = Math.cos(a) * sp;
+    f.vy = Math.sin(a) * sp;
+    f.scared = 1;
+  }
+
+  updateLife(time, dt, player, view) {
+    const g = this.fxG;
+    g.clear();
+    const swimming = !!player.water;
+    const onScreen = (x, y, m = 20) => x > view.x - m && x < view.right + m && y > view.y - m && y < view.bottom + m;
+    const snap = (v) => Math.round(v / DOT) * DOT;
+
+    // 2-1. 口から泡：2〜3秒おきに、ぽこっと。泳いでいる（動いている）あいだは多め
+    const moving = Math.abs(player.body.velocity.x) > 20 || Math.abs(player.body.velocity.y) > 40;
+    if (swimming && !this.scene.busy && time >= this.nextMouth) {
+      this.nextMouth = time + (moving ? 900 + Math.random() * 500 : 2000 + Math.random() * 1000);
+      if (this.mouth.length < (this.cfg.mouthBubbles ?? 0)) {
+        const fx = player.flipX ? -1 : 1;
+        this.mouth.push({ x: player.x + fx * 4, y: player.y - 22, size: Math.random() < 0.4 ? 3 : 2, ph: Math.random() * 6.28, life: 2.6 });
+      }
+    }
+    this.mouth = this.mouth.filter((b) => {
+      b.life -= dt;
+      b.y -= (26 + b.size * 6) * dt;
+      b.x += Math.sin(time / 260 + b.ph) * 10 * dt;
+      if (b.life <= 0 || this.solidAt(b.x, b.y) || Math.hypot(b.x - this.rcx, b.y - this.rcy) > this.R - TILE * 1.5) return false;
+      const x = snap(b.x);
+      const y = snap(b.y);
+      const a = Math.min(1, b.life / 0.6) * 0.8;
+      if (b.size === 2) g.fillStyle(0xd8f0ff, a).fillRect(x, y, 2, 2);
+      else {
+        g.fillStyle(0xd8f0ff, a).fillRect(x - 1, y - 2, 2, 1).fillRect(x - 1, y + 1, 2, 1).fillRect(x - 2, y - 1, 1, 2).fillRect(x + 1, y - 1, 1, 2);
+        g.fillStyle(0xffffff, a).fillRect(x - 1, y - 1, 1, 1);
+      }
+      return true;
+    });
+
+    // 2-4. 砂煙：床に降りたとき（水の中で）、足もとに3〜4粒
+    const ground = player.body.blocked.down;
+    if (ground && !this.wasGround && swimming) {
+      const n = 3 + (Math.random() < 0.5 ? 1 : 0);
+      for (let i = 0; i < n && this.sand.length < (this.cfg.sand ?? 0); i++) {
+        const side = i % 2 ? 1 : -1;
+        this.sand.push({ x: player.x + side * (2 + Math.random() * 4), y: player.body.bottom - 2, vx: side * (18 + Math.random() * 26), vy: -(14 + Math.random() * 20), life: 0.6 + Math.random() * 0.2 });
+      }
+    }
+    this.wasGround = ground;
+    this.sand = this.sand.filter((s) => {
+      s.life -= dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.vx *= 1 - dt * 2.5;
+      s.vy += 30 * dt;
+      if (s.life <= 0) return false;
+      g.fillStyle(0xa8a890, Math.min(1, s.life / 0.4) * 0.75).fillRect(snap(s.x), snap(s.y), 2, 2);
+      return true;
+    });
+
+    // 2-3. 海藻がしなる：そばを通ると、通った向きへしなって、ゆっくり戻る。2-6. クラゲ：プレイヤーが近いと、少し明るく
+    for (const o of this.glowers) {
+      if (o.kind === 'jelly') {
+        const near = Math.hypot(player.x - o.x, player.y - 14 - o.y) < 110 ? 1 : 0;
+        o.near += (near - o.near) * Math.min(1, dt * 3);
+        continue;
+      }
+      const h = (o.len + 4) * 6;
+      const touch = Math.abs(player.x - o.x) < 18 && player.y > o.y - h - 4 && player.y - 28 < o.y;
+      const vx = player.body.velocity.x;
+      if (touch && Math.abs(vx) > 15) {
+        const want = Math.sign(vx) * Math.min(1, Math.abs(vx) / 110);
+        o.bend += (want - o.bend) * Math.min(1, dt * 9);
+        o.bendV = 0;
+      } else {
+        o.bendV += (-o.bend * 10 - o.bendV * 2.6) * dt;
+        o.bend += o.bendV * dt;
+      }
+    }
+
+    // 2-5. 渦に吸いこまれる粒：画面に見えている渦のまわりを、回りながら真ん中へ（真ん中で消えて、外から出直す）
+    const vs = (this.features.vortices ?? []).filter((v) => onScreen(v.x, v.y, v.R));
+    const cap = this.cfg.suck ?? 0;
+    this.suck = this.suck.filter((p) => vs.includes(p.v));
+    for (const v of vs) {
+      const want = v.size === 'large' ? 5 : v.size === 'medium' ? 4 : 2;
+      let have = this.suck.filter((p) => p.v === v).length;
+      while (have < want && this.suck.length < cap) {
+        this.suck.push({ v, a: Math.random() * 6.28, r: v.R * (0.55 + Math.random() * 0.4) });
+        have++;
+      }
+    }
+    for (const p of this.suck) {
+      const v = p.v;
+      const core = Math.max(5, v.core);
+      p.a -= (0.9 + 2.4 * (1 - p.r / v.R)) * dt * (v.size === 'small' ? 1.4 : 1);
+      p.r -= (18 + 90 * (1 - p.r / v.R)) * dt;
+      if (p.r < core) {
+        p.a = Math.random() * 6.28;
+        p.r = v.R * (0.7 + Math.random() * 0.25);
+      }
+      const x = v.x + Math.cos(p.a) * p.r;
+      const y = v.y + Math.sin(p.a) * p.r;
+      if (this.solidAt(x, y)) continue;
+      const a = 0.75 * Math.min(1, (p.r - core) / (v.R * 0.3)) * Math.min(1, (v.R - p.r) / (v.R * 0.15) + 0.2);
+      g.fillStyle(0xc8e4f4, a).fillRect(snap(x), snap(y), 2, 2);
+    }
+
+    // 2-2. 小魚の群れ：群れでゆらゆら。近づくと（約80px）ぱっと散って逃げ、離れるとゆっくり集まり直す
+    const scareR = this.cfg.fish?.scare ?? 80;
+    const t = time / 1000;
+    for (const s of this.schools) {
+      const ncx = s.hx + Math.sin(t / 5.2 + s.ph) * 70;
+      const ncy = s.hy + Math.sin(t / 3.7 + s.ph) * 22;
+      const sdir = Math.sign(ncx - s.cx) || 1;
+      s.cx = ncx;
+      s.cy = ncy;
+      for (const f of s.fish) {
+        if (f.scared < 0.4 && Math.hypot(player.x - f.x, player.y - 14 - f.y) < scareR) {
+          // 1匹が驚くと、群れ全体がぱっと散る
+          for (const o of s.fish) if (o.scared < 0.4) this.scare(o, player.x, player.y - 14);
+        }
+        if (f.scared > 0) {
+          f.scared -= dt / 1.8;
+          f.x += f.vx * dt;
+          f.y += f.vy * dt;
+          f.vx *= 1 - dt * 1.3;
+          f.vy *= 1 - dt * 1.3;
+          f.dir = Math.sign(f.vx) || f.dir;
+        } else {
+          const tx = s.cx + f.ox + Math.sin(t * 1.4 + f.ph) * 4;
+          const ty = s.cy + f.oy + Math.cos(t * 1.1 + f.ph) * 3;
+          const k = Math.min(1, dt * 0.9);
+          const mx = (tx - f.x) * k;
+          f.x += mx;
+          f.y += (ty - f.y) * k;
+          f.dir = Math.abs(mx) > 0.05 ? Math.sign(mx) : sdir;
+        }
+        if (!onScreen(f.x, f.y) || this.solidAt(f.x, f.y)) continue;
+        const x = snap(f.x);
+        const y = snap(f.y);
+        g.fillStyle(0x8cc4d8, 0.85).fillRect(x - 1, y, 3, 2);
+        g.fillStyle(0xe0f6ff, 0.9).fillRect(f.dir > 0 ? x + 1 : x - 1, y, 1, 1);
+        g.fillStyle(0x6aa0b8, 0.8).fillRect(f.dir > 0 ? x - 2 : x + 2, y - 1, 1, 1).fillRect(f.dir > 0 ? x - 2 : x + 2, y + 2, 1, 1);
+      }
+    }
+  }
+
+  // 床の海藻（光らない）。bend：しなり（-1〜1）
+  drawWeed(g, o, time, stem, tipColor, alpha) {
+    const x = Math.round(o.x / DOT) * DOT;
+    for (let i = -1; i <= 1; i++) {
+      const n = o.len + 3 + (i === 0 ? 2 : 0);
+      for (let k = 0; k < n; k++) {
+        const sway = Math.round(Math.sin(time / 1000 + o.ph + k * 0.5 + i) * k * 0.6 + o.bend * ((k + 1) / n) ** 2 * 14);
+        g.fillStyle(k >= n - 2 ? tipColor : stem, alpha).fillRect(x + i * 5 + sway, o.y - (k + 1) * 6, 2, 6);
       }
     }
   }
