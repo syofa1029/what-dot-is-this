@@ -1,7 +1,8 @@
 // 部屋の空気（見た目の土台。quality1.md・quality2.md）。src/objects/Atmosphere.js が読む。
 //
 // 部屋の温度の色：画面全体に、部屋の色をうっすら重ねる。熱い部屋はオレンジ、ふつうは白っぽく、冷たい部屋は青（外の星ほど濃く）。
-// 今回有効にするのは深海の部屋だけ（enabled: true）。ほかの部屋は表だけ決めておいて、よければあとで広げる。
+// Atmosphere（暗さと光の作り）を使うのは深海の部屋と天王星の深い層だけ（enabled: true）。
+// ほかの部屋は、この表の色を RoomAmbience（下の AMBIENCE。quality3.md）が、部屋の円の中にごく薄く重ねる。
 // 'hub' は赤い部屋、'boss' はボス戦、'escape' は逃走パート（どれも場面のキー）
 export const ROOM_TEMPERATURE = {
   hub: { temp: 'hot', color: 0xff7a24, alpha: 0.1 },

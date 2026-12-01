@@ -55,6 +55,14 @@ export class RoomAmbience {
     }
     this.room = ROOMS[planet.id];
     this.room.build(this);
+    // 部屋をやり直す（場面ごと作り直す）ときは destroy が呼ばれないので、鳴り続ける音だけはここで止める
+    this.onShutdown = () => this.stopLoops();
+    scene.events.once('shutdown', this.onShutdown);
+  }
+
+  stopLoops() {
+    for (const h of this.loops) h.stop(0.3);
+    this.loops = [];
   }
 
   // ---------- 手伝い ----------
@@ -121,7 +129,8 @@ export class RoomAmbience {
   }
 
   destroy() {
-    for (const h of this.loops) h.stop(0.5);
+    this.scene.events.off('shutdown', this.onShutdown);
+    this.stopLoops();
     for (const o of this.objects) o.destroy();
     this.room.destroy?.(this);
     this.maskG.destroy();
