@@ -41,12 +41,15 @@ export const ATMOSPHERE = {
     glowers: { jelly: 6, weed: 8 },
     shafts: { min: 3, max: 6, strength: [0.3, 0.5] },
     vignette: true,
-    particles: { snowFar: 40, snowNear: 10, bubbleFar: 8, bubbleNear: 4 },
+    // 奥の雪 40→24・手前の雪 10→8：海流の帯の筋（current）を粒に数えるぶん減らした（neptune-current.md。合わせて120まで）
+    particles: { snowFar: 24, snowNear: 8, bubbleFar: 8, bubbleNear: 4 },
     weeds: 14,
     fish: { schools: [[24, 93], [58, 138], [128, 125]], perSchool: 10, scare: 80 },
     mouthBubbles: 5,
-    sand: 8,
-    suck: 12,
+    sand: 6, // 8→6（neptune-current.md）
+    suck: 8, // 12→8（neptune-current.md）
+    // 海流の帯の見た目（neptune-current.md。CurrentBands.js）：流れの筋・転がるように流される泡・帯の中のプレイヤーのまわりの筋の数
+    current: { streaks: 20, rolling: 3, body: 4 },
     // quality2 3（1回だけの出来事）。
     // shadow：大きな影が横切る。atCol：渦の庭のまんなかあたり（この列を越えたとき。1つのセーブで1回だけ）、duration：横切る時間（ミリ秒）
     shadow: { atCol: 70, duration: 10000 },
@@ -103,7 +106,8 @@ export const PARTICLE_CAP = 120;
 export function particleCount(cfg) {
   const p = cfg.particles ?? {};
   const fish = (cfg.fish?.schools?.length ?? 0) * (cfg.fish?.perSchool ?? 0);
-  return (p.snowFar ?? 0) + (p.snowNear ?? 0) + (p.bubbleFar ?? 0) + (p.bubbleNear ?? 0) + fish + (cfg.mouthBubbles ?? 0) + (cfg.sand ?? 0) + (cfg.suck ?? 0);
+  const cur = cfg.current ? cfg.current.streaks + cfg.current.rolling + cfg.current.body : 0;
+  return (p.snowFar ?? 0) + (p.snowNear ?? 0) + (p.bubbleFar ?? 0) + (p.bubbleNear ?? 0) + fish + (cfg.mouthBubbles ?? 0) + (cfg.sand ?? 0) + (cfg.suck ?? 0) + cur;
 }
 
 // フィナーレ（ボスに追われる場面）だけ、少し寄る（目安1.15倍）

@@ -10,6 +10,8 @@ import { SaturnPuzzle } from './SaturnPuzzle.js';
 import { CrackedWalls } from './CrackedWalls.js';
 import { ThroneHall } from './ThroneHall.js';
 import { Tornado } from './Tornado.js';
+import { CurrentBands } from './CurrentBands.js';
+import { ATMOSPHERE } from '../config/atmosphere.js';
 import { Sound } from '../systems/Sound.js';
 import { isRequestDone, markRequestDone } from './Observer.js';
 import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
@@ -475,20 +477,14 @@ export class RoomFeatures {
     });
     this.trap = null; // 吸い込まれている渦 { v, until }
 
-    // 海流の帯（いつも流れている）：横へ流れる細い光の筋で見せる
+    // 海流の帯（いつも流れている）。見た目は水そのものが流れているように（CurrentBands.js。neptune-current.md）。
+    // 帯の位置・幅・流れの強さ・息の減り方はここで決めて、前と変えない
     this.currentBands = (stage.currents ?? []).map((c) => {
       const [x0, top] = this.toWorld(c.colFrom, c.from);
       const [x1, bottom] = this.toWorld(c.colTo + 1, c.to + 1);
-      const g = scene.add.graphics().setDepth(10.52);
-      g.fillStyle(0x8ad8ff, 0.06).fillRect(x0, top, x1 - x0, bottom - top);
-      g.lineStyle(2, 0xbfeaff, 0.35);
-      for (let x = x0 + 16; x < x1 - 16; x += 48) for (const y of [top + 4, bottom - 4]) g.lineBetween(x - c.dir * 6, y - 4, x + c.dir * 6, y).lineBetween(x + c.dir * 6, y, x - c.dir * 6, y + 4);
-      const streaks = Array.from({ length: Math.round(((x1 - x0) * (bottom - top)) / 7000) }, () =>
-        scene.add.rectangle(x0 + Math.random() * (x1 - x0), top + 6 + Math.random() * (bottom - top - 12), 14 + Math.random() * 22, 1.5, 0xd8f4ff, 0.45).setDepth(10.53),
-      );
-      this.objects.push(g, ...streaks);
-      return { ...c, x0, x1, top, bottom, streaks };
+      return { ...c, x0, x1, top, bottom };
     });
+    this.bandFx = this.currentBands.length ? new CurrentBands(scene, this.currentBands, ATMOSPHERE[this.planet.id]?.current, this.objects) : null;
 
     // 息が残り少ないとき、画面のふちを暗くする（カメラのビネット。WebGL のときだけ）
     const cam = scene.cameras.main;
@@ -590,19 +586,18 @@ export class RoomFeatures {
 
     // 海流の帯：流される。逆らって泳ぐと息が速く減る
     let bandFlow = 0;
+    let inBand = null;
     for (const c of this.currentBands) {
-      for (const st of c.streaks) {
-        st.x += c.dir * (c.speed * 2.5 + st.width * 3) * dt;
-        if (c.dir > 0 && st.x > c.x1) st.x = c.x0;
-        if (c.dir < 0 && st.x < c.x0) st.x = c.x1;
-      }
       if (inWater && pcy > c.top && pcy < c.bottom && pcx > c.x0 && pcx < c.x1) {
         bandFlow = c.dir * c.speed;
+        inBand = c;
         const k = player.keys;
         const input = (k?.right?.isDown ? 1 : 0) - (k?.left?.isDown ? 1 : 0);
         if (input === -c.dir) drain = Math.max(drain, c.drain ?? 2);
       }
     }
+
+    this.bandFx?.update(time, paused ? 0 : dt, player, inBand);
 
     // 息：減る速さは drain 倍（渦に吸い込まれているとき・海流の帯に逆らっているとき）
     if (!paused && !inAir && !hold && drain > 1 && this.breath > 0) {

@@ -567,6 +567,12 @@ export class Atmosphere {
       // 円の外（暗黒）と、岩の中には出さない
       let wx = view.x + p.x / z;
       let wy = view.y + p.y / z;
+      // 海流の帯の中の粒（雪・泡）は、流れの向きに速く運ばれる（帯を出るとゆっくりに戻る。neptune-current.md）
+      const band = this.bandAt(wx, wy);
+      if (band) {
+        p.x += band.dir * band.speed * (p.layer === 'far' ? 1.1 : 1.8) * dt * z;
+        wx = view.x + p.x / z;
+      }
       // 2-5. 渦のそばの粒は、回りながら真ん中へ吸いこまれて消える（消えたら画面のふちから出直す）
       const v = this.vortexAt(wx, wy);
       if (v) {
@@ -623,6 +629,11 @@ export class Atmosphere {
   }
 
   // 渦（features.vortices）のうち、その点が引っぱる範囲の中にあるもの
+  // 海流の帯の中か（RoomFeatures の帯。なければ null）
+  bandAt(x, y) {
+    return this.features.bandFx?.bandAt(x, y) ?? null;
+  }
+
   vortexAt(x, y) {
     for (const v of this.features.vortices ?? []) if (Math.hypot(x - v.x, y - v.y) < v.R * 0.9) return v;
     return null;
@@ -714,9 +725,15 @@ export class Atmosphere {
       const h = (o.len + 4) * 6;
       const touch = Math.abs(player.x - o.x) < 18 && player.y > o.y - h - 4 && player.y - 28 < o.y;
       const vx = player.body.velocity.x;
+      // 海流の帯にかかっている海藻は、流れの向きになびく（先のほうが帯に入っていれば。少し揺れながら）
+      const band = this.bandAt(o.x, o.y - h * 0.7);
       if (touch && Math.abs(vx) > 15) {
         const want = Math.sign(vx) * Math.min(1, Math.abs(vx) / 110);
         o.bend += (want - o.bend) * Math.min(1, dt * 9);
+        o.bendV = 0;
+      } else if (band) {
+        const want = band.dir * (0.75 + 0.15 * Math.sin(time / 300 + o.ph));
+        o.bend += (want - o.bend) * Math.min(1, dt * 3);
         o.bendV = 0;
       } else {
         o.bendV += (-o.bend * 10 - o.bendV * 2.6) * dt;
@@ -782,12 +799,23 @@ export class Atmosphere {
           f.y += (ty - f.y) * k;
           f.dir = Math.abs(mx) > 0.05 ? Math.sign(mx) : sdir;
         }
-        if (!onScreen(f.x, f.y) || this.solidAt(f.x, f.y)) continue;
-        const x = snap(f.x);
+        // 海流の帯に入った魚は、流れに乗って速く泳ぐ：1匹ずつ下流へ流れていき（群れの前後 140px）、
+        // 端まで行くと薄くなって消え、上流の端からまた入ってくる（群れの場所は変えない）
+        const band = f.scared > 0 ? null : this.bandAt(f.x, f.y);
+        let fa = 1;
+        if (band) {
+          f.fx = (f.fx ?? 0) + band.dir * band.speed * 1.4 * dt;
+          if (Math.abs(f.fx) > 140) f.fx -= Math.sign(f.fx) * 280;
+          fa = Math.min(1, (140 - Math.abs(f.fx)) / 30);
+          f.dir = band.dir;
+        } else if (f.fx) f.fx += (0 - f.fx) * Math.min(1, dt * 1.5);
+        const fxp = f.x + (f.fx ?? 0);
+        if (!onScreen(fxp, f.y) || this.solidAt(fxp, f.y)) continue;
+        const x = snap(fxp);
         const y = snap(f.y);
-        g.fillStyle(0x8cc4d8, 0.85).fillRect(x - 1, y, 3, 2);
-        g.fillStyle(0xe0f6ff, 0.9).fillRect(f.dir > 0 ? x + 1 : x - 1, y, 1, 1);
-        g.fillStyle(0x6aa0b8, 0.8).fillRect(f.dir > 0 ? x - 2 : x + 2, y - 1, 1, 1).fillRect(f.dir > 0 ? x - 2 : x + 2, y + 2, 1, 1);
+        g.fillStyle(0x8cc4d8, 0.85 * fa).fillRect(x - 1, y, 3, 2);
+        g.fillStyle(0xe0f6ff, 0.9 * fa).fillRect(f.dir > 0 ? x + 1 : x - 1, y, 1, 1);
+        g.fillStyle(0x6aa0b8, 0.8 * fa).fillRect(f.dir > 0 ? x - 2 : x + 2, y - 1, 1, 1).fillRect(f.dir > 0 ? x - 2 : x + 2, y + 2, 1, 1);
       }
     }
   }
