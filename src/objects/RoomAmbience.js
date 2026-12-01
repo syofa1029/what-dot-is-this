@@ -573,4 +573,144 @@ const VENUS = {
   },
 };
 
-const ROOMS = { earth: EARTH, mercury: MERCURY, mars: MARS, venus: VENUS };
+// ======================================================================
+// 1-5. 輪の部屋（土星）。水位・鉄球・板・門・格子・縄ばしご・留め金の仕掛けには手を入れない（見え方も変えない）
+//   A：空の大きな輪が、細かい氷の粒できらきら光る（輪の弧の上を、ゆっくり回る。地形より奥）
+//   B：水に入る・出る、鉄球が水の中を動くと、水面に波紋と小さなしぶき。水位が高いとき、水面の光のゆらぎが水ぎわの壁に映る
+//   C：空の上のほうに、うっすら六角形の模様（土星の北極の六角形の雲。見えるか見えないかくらい）
+//   D：遠くの水の音（水に近いほど少し大きい）。水車が回っているあいだの、きしむ音
+// ======================================================================
+const SATURN = {
+  build(a) {
+    a.ringC = { x: a.rcx, y: a.rcy - 560 }; // RoomFeatures の drawSkyRings と同じ輪
+    a.sparkG = a.graphics(-4.75, { mask: true });
+    // C. 六角形（輪のあいだの空。線はごく薄く）
+    const hx = a.graphics(-4.78, { mask: true });
+    const HR = 300;
+    const cy = a.rcy - 520;
+    // 細い線だと図形に見えるので、太い薄い帯（雲の帯）にする
+    for (let k = 0; k < 1; k++) {
+      hx.lineStyle(20, 0xe8dcb0, 0.022);
+      const pts = Array.from({ length: 7 }, (_, i) => ({ x: snap(a.rcx + Math.cos((i / 6) * Math.PI * 2) * HR), y: snap(cy + Math.sin((i / 6) * Math.PI * 2) * HR * 0.42) }));
+      hx.strokePoints(pts, false);
+    }
+    a.waterG = a.graphics(10.65);
+    a.causticG = a.graphics(0.5);
+    a.ripples = [];
+    a.drops = [];
+    a.wasWater = false;
+    a.waterTop0 = a.features.waters.map((w) => w.top);
+    a.ballAt = new Map();
+    a.waterLoop = a.loop('roomAir', { f: 520, q: 0.5, max: 0.03, lfo: 0.2 });
+  },
+
+  splashAt(a, x, y, big) {
+    if (a.ripples.length < a.cfg.particles.ripples) a.ripples.push({ x, y, t: 0 });
+    if (big) for (let i = 0; i < 4 && a.drops.length < a.cfg.particles.drops; i++) a.drops.push({ x, y, vx: (Math.random() - 0.5) * 60, vy: -(60 + Math.random() * 60), life: 0.6 });
+    Sound.play('ripple');
+  },
+
+  waterAt(a, x) {
+    return a.features.waters.find((w) => x >= w.x0 && x < w.x1) ?? null;
+  },
+
+  update(a, time, dt, p, view) {
+    // A. 輪のきらめき：画面に見えている輪の弧の上に、決まった間（約48px）で氷の粒を並べ、ゆっくり回しながら、
+    // ときどききらっと光らせる（同時に光るのは sparks 個まで）
+    const sg = a.sparkG;
+    sg.clear();
+    let shown = 0;
+    for (let i = 0; i < 6 && shown < a.cfg.particles.sparks; i++) {
+      const rx = (4200 + i * 420) / 2;
+      const ry = (520 + i * 60) / 2;
+      const step = 48 / rx;
+      const rot = (time / 1000) * 0.0025 * (i % 2 ? 1 : 0.8); // ゆっくり回る
+      for (let k = 0; k * step < Math.PI && shown < a.cfg.particles.sparks; k++) {
+        const t = k * step + (rot % step);
+        const x = a.ringC.x + Math.cos(t) * rx;
+        if (x < view.x - 4 || x > view.right + 4) continue;
+        const y = a.ringC.y + Math.sin(t) * ry + ((k * 7 + i * 3) % 5) * 2 - 4;
+        if (y < view.y - 4 || y > view.bottom + 4) continue;
+        const h = Math.sin(k * 12.9898 + i * 78.233) * 43758.5453;
+        const tw = Math.sin(time / 420 + (h - Math.floor(h)) * 40);
+        if (tw < 0.55) continue;
+        const al = (tw - 0.55) / 0.45;
+        shown++;
+        sg.fillStyle(0xfff8e0, 0.85 * al).fillRect(snap(x), snap(y) - 2, 1, 5).fillRect(snap(x) - 2, snap(y), 5, 1);
+      }
+    }
+    // B. 水に入る・出る：波紋としぶき
+    const inW = !!p.water;
+    if (inW !== a.wasWater) {
+      const w = SATURN.waterAt(a, p.x);
+      if (w) SATURN.splashAt(a, p.x, w.top, true);
+    }
+    a.wasWater = inW;
+    // 鉄球が水面のそばを動く：波紋（0.4秒おき）
+    for (const b of a.features.puzzle?.balls ?? []) {
+      const sp = b.sprite;
+      if (!sp?.active) continue;
+      const w = SATURN.waterAt(a, sp.x);
+      const last = a.ballAt.get(b) ?? { x: sp.x, t: 0 };
+      const moved = Math.abs(sp.x - last.x) > 6;
+      if (w && moved && Math.abs(sp.y - w.top) < 24 && time - last.t > 400) {
+        SATURN.splashAt(a, sp.x, w.top, false);
+        a.ballAt.set(b, { x: sp.x, t: time });
+      } else if (!a.ballAt.has(b) || moved) a.ballAt.set(b, { x: sp.x, t: last.t });
+    }
+    const g = a.waterG;
+    g.clear();
+    a.ripples = a.ripples.filter((r) => {
+      r.t += dt;
+      if (r.t > 0.9) return false;
+      const rr = 4 + r.t * 30;
+      const al = 0.7 * (1 - r.t / 0.9);
+      g.fillStyle(0xe0f0ff, al).fillRect(snap(r.x - rr), r.y - 1, 6, 1).fillRect(snap(r.x + rr - 6), r.y - 1, 6, 1);
+      if (r.t > 0.15) g.fillStyle(0xe0f0ff, al * 0.6).fillRect(snap(r.x - rr * 0.6), r.y + 1, 4, 1).fillRect(snap(r.x + rr * 0.6 - 4), r.y + 1, 4, 1);
+      return true;
+    });
+    a.drops = a.drops.filter((d) => {
+      d.life -= dt;
+      d.vy += 300 * dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      if (d.life <= 0) return false;
+      g.fillStyle(0xd8ecff, 0.85).fillRect(snap(d.x), snap(d.y), 2, 2);
+      return true;
+    });
+    // B. 水位が高いとき：水ぎわの壁に、水面の光のゆらぎ
+    const cg = a.causticG;
+    cg.clear();
+    a.features.waters.forEach((w, i) => {
+      if (w.top >= a.waterTop0[i] - 8) return; // 上がっていない
+      if (w.x1 < view.x || w.x0 > view.right || w.top < view.y - 60 || w.top > view.bottom + 60) return;
+      const L = a.layer;
+      const c0 = L.worldToTileX(Math.max(view.x, w.x0 - 48));
+      const c1 = L.worldToTileX(Math.min(view.right, w.x1 + 48));
+      const r0 = L.worldToTileY(w.top - 56);
+      const r1 = L.worldToTileY(w.top - 1);
+      for (let c = c0; c <= c1; c++)
+        for (let r = r0; r <= r1; r++) {
+          const t = L.getTileAt(c, r);
+          if (!t?.collides) continue;
+          const x = L.tileToWorldX(c);
+          const y = L.tileToWorldY(r);
+          for (let k = 0; k < 2; k++) {
+            const off = Math.round(Math.sin(time / 420 + x * 0.05 + y * 0.03 + k * 2.3) * 4);
+            cg.fillStyle(0xd8f0ff, 0.16 + 0.08 * Math.sin(time / 300 + c + k)).fillRect(x + 3 + off, y + 4 + k * 7, 8, 1);
+          }
+        }
+    });
+    // D. 水の音（いちばん近い水に近いほど大きい）。水車が回っているあいだのきしみ
+    let dmin = Infinity;
+    for (const w of a.features.waters) {
+      const dx = p.x < w.x0 ? w.x0 - p.x : p.x > w.x1 ? p.x - w.x1 : 0;
+      dmin = Math.min(dmin, Math.hypot(dx, p.y - w.top));
+    }
+    a.waterLoop.setLevel(Phaser.Math.Clamp(1 - dmin / 900, 0.15, 1));
+    const wh = a.features.puzzle?.wheel;
+    if (wh?.turning && Math.abs(wh.cx - p.x) < 600) a.every('creak', time, [1100, 1700], () => Sound.play('wheelCreak'));
+  },
+};
+
+const ROOMS = { earth: EARTH, mercury: MERCURY, mars: MARS, venus: VENUS, saturn: SATURN };
