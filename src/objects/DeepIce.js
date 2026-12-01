@@ -31,7 +31,7 @@ const CRYSTAL_H = 4; // 刺さった結晶の高さ（行）
 const CRYSTAL_WARN = 600; // 天井がきらっと光る（予告）
 const CRYSTAL_FALL = 560; // 落ちる速さ（px/秒）
 const CRYSTAL_LIFE = 5000; // 刺さってから砕けるまで
-const ZOOM = { s5: 0.85, s6: 1, s7: 1.1 }; // 区間ごとのカメラの倍率（ゆっくり切り替える）
+const ZOOM = { s5: 0.85, s6: 1, s7: 1 }; // 区間ごとのカメラの倍率（ゆっくり切り替える）
 // 玉の高さ：台座の上の面からこれだけ上。台座のすぐ上（頭の4px上）に棚の石があるので、玉と柱は棚の手前に描く（当たり判定はない）。
 // 棚が天井になるので、ジャンプでは届かない
 const ORB_RISE = 60;
@@ -629,7 +629,21 @@ export class DeepIce {
     g.lineStyle(1, 0x5aa8c0, k).lineBetween(a.x0 + 20, y0 + 4, a.x0 + 40, y1 - 6).lineBetween(a.x0 + 40, y1 - 6, a.x0 + 70, y0 + 10);
   }
 
-  // ---------- 区間7：凍りの前線 ----------
+  // ---------- 区間7：凍りの前線（uranus-front.md） ----------
+  // 前線はいつも本当の高さに描く。速さは、前線とプレイヤーの足の距離で変える（cfg.front.speed の表。遠いと速く、近いとじわじわ）。
+  // 画面の外（下）にいるあいだは、下のふちが白く凍っていく霜と、壁づたいに這い上がる氷の結晶と、きしむ音の大きさで近さを知らせる
+  frontSpeed(d) {
+    const tbl = this.cfg.front.speed;
+    if (typeof tbl === 'number') return tbl;
+    if (d <= tbl[0][0]) return tbl[0][1];
+    for (let i = 1; i < tbl.length; i++) {
+      const [d1, v1] = tbl[i];
+      const [d0, v0] = tbl[i - 1];
+      if (d <= d1) return v0 + (v1 - v0) * Phaser.Math.SmoothStep((d - d0) / (d1 - d0), 0, 1);
+    }
+    return tbl[tbl.length - 1][1];
+  }
+
   updateFront(time, dt, p, paused) {
     const F = this.cfg.front;
     const st = this.state;
@@ -644,19 +658,114 @@ export class DeepIce {
       fr.startAt = time + F.delay;
       if (this.snow?.cycle) this.snow.cycle = { start: time, first: F.firstCalm };
     }
-    if (!paused && !this.busy && fr.startAt !== null && time >= fr.startAt) fr.y -= F.speed * dt;
-    // 前線：白く凍っていく面（上のふちはぎざぎざ）。画面の下のふちに、いつも見えるように
+    const d = fr.y - p.body.bottom; // 前線から足までの距離（前線が下なら正）
+    if (!paused && !this.busy && fr.startAt !== null && time >= fr.startAt) fr.y -= this.frontSpeed(Math.max(0, d)) * dt;
+    // きしむ音：近いほど大きく
+    this.frontLoop?.setLevel(Phaser.Math.Clamp(1.1 - d / 600, 0.12, 1));
+
     const view = this.scene.cameras.main.worldView;
-    const top = Math.min(fr.y, view.bottom - 10);
     const [x0] = this.W(this.cfg.s7.col0 - 1, 0);
-    const [x1] = this.W(this.cfg.s6.col1 + 1, 0);
-    for (let x = Math.max(x0, view.x - 8); x < Math.min(x1, view.right + 8); x += 8) {
-      const jag = Math.round(Math.sin(x * 0.07 + time / 400) * 4 + Math.sin(x * 0.19) * 3);
-      g.fillStyle(0xf4feff, 0.95).fillRect(x, top + jag, 8, view.bottom - top + 20);
-      g.fillStyle(0xbfeaff, 0.8).fillRect(x, top + jag - 3, 8, 3);
-    }
+    // 縦穴の中では縦穴の幅だけ。いちばん底の部屋（区間6）の高さでは、部屋の右のはしまで
+    const inShaft = fr.y < this.W(0, this.cfg.s6.row0)[1];
+    const [x1] = this.W((inShaft ? this.cfg.s7.col1 : this.cfg.s6.col1) + 1, 0);
+    const vx0 = Math.max(x0, Math.floor((view.x - 16) / 8) * 8);
+    const vx1 = Math.min(x1, view.right + 16);
+    this.drawFrozen(g, fr, view, vx0, vx1);
+    this.drawWallCrystals(g, fr, view, vx0, vx1, time);
+    if (fr.y < view.bottom + 90) this.drawFrontBody(g, fr, view, vx0, vx1, time);
+    if (fr.y > view.bottom - 20) this.drawEdgeFrost(g, fr, view, time);
     if (paused || this.busy) return;
     if (p.body.bottom > fr.y + 4) this.caught(time, p);
+  }
+
+  // 前線の本体：ぎざぎざの氷のトゲが上へ伸びる、厚い氷の面（少し透けて、凍りついた足場が見える）。上に白い冷気のもや
+  drawFrontBody(g, fr, view, vx0, vx1, time) {
+    const top = fr.y;
+    const bottom = view.bottom + 20;
+    // 冷気のもや（段々。ゆっくり漂う）
+    for (let k = 0; k < 4; k++) {
+      const y = top - 18 - k * 14 + Math.sin(time / 700 + k) * 3;
+      g.fillStyle(0xeaf8ff, 0.24 - k * 0.05).fillRect(vx0, y - 14, vx1 - vx0, 14);
+    }
+    // 厚い氷の面
+    g.fillStyle(0xd8f4ff, 0.55).fillRect(vx0, top + 6, vx1 - vx0, Math.max(0, bottom - top - 6));
+    g.fillStyle(0xffffff, 0.35).fillRect(vx0, top + 6, vx1 - vx0, 4);
+    // 上のふちのトゲ：場所ごとに、育っては伸びる（いつも動いている）
+    for (let x = vx0; x < vx1; x += 6) {
+      const seed = Math.sin(x * 12.9898) * 43758.5453;
+      const r = seed - Math.floor(seed);
+      const grow = (((time / (700 + r * 900) + r) % 1) + 1) % 1; // 0→1 で伸びて、また短く
+      const h = 6 + r * 14 + grow * 12;
+      const w = 4 + Math.round(r * 3);
+      const cx = x + 3;
+      for (let j = 0; j < h; j += 2) {
+        const ww = Math.max(1, Math.round(w * (1 - j / h)));
+        g.fillStyle(j < 3 ? 0xbfeaff : 0xf4feff, 0.9).fillRect(cx - ww / 2, top + 8 - j, ww, 2);
+      }
+    }
+    g.fillStyle(0x9ad8f0, 0.7).fillRect(vx0, top + 6, vx1 - vx0, 2);
+  }
+
+  // 前線が通り過ぎた所：足場も壁も白く凍りつく（下を見ると、さっきまでいた足場が凍っている）
+  drawFrozen(g, fr, view, vx0, vx1) {
+    const y0 = Math.max(fr.y - 4, view.y);
+    const y1 = view.bottom + 16;
+    if (y1 <= y0) return;
+    const tiles = this.layer.getTilesWithinWorldXY(vx0, y0, vx1 - vx0, y1 - y0, { isColliding: true });
+    for (const t of tiles) {
+      const x = t.pixelX + this.layer.x;
+      const y = t.pixelY + this.layer.y;
+      if (y + TILE < fr.y) continue;
+      g.fillStyle(0xe8fbff, 0.45).fillRect(x, y, TILE, TILE);
+      if (!this.layer.getTileAt(t.x, t.y - 1)?.collides) g.fillStyle(0xffffff, 0.95).fillRect(x, y - 2, TILE, 4); // 上の面に霜
+    }
+  }
+
+  // 壁の結晶：前線より少し先（上 GROW px まで）を、壁づたいに這い上がる。前線に近いほど大きい
+  drawWallCrystals(g, fr, view, vx0, vx1, time) {
+    const GROW = 260;
+    const y0 = Math.max(fr.y - GROW, view.y);
+    const y1 = Math.min(fr.y, view.bottom + 16);
+    if (y1 <= y0) return;
+    const tiles = this.layer.getTilesWithinWorldXY(vx0, y0, vx1 - vx0, y1 - y0, { isColliding: true });
+    for (const t of tiles) {
+      const x = t.pixelX + this.layer.x;
+      const y = t.pixelY + this.layer.y;
+      const k = 1 - (fr.y - (y + TILE / 2)) / GROW; // 前線に近いほど 1
+      if (k <= 0) continue;
+      for (const side of [-1, 1]) {
+        if (this.layer.getTileAt(t.x + side, t.y)?.collides) continue; // 空いている面だけ
+        const r = Math.abs(Math.sin(t.x * 7.1 + t.y * 3.3));
+        for (let i = 0; i < 2; i++) {
+          // 斜め上へ伸びる氷の結晶（根もとは太く、先は細い）
+          const len = Math.round((8 + r * 14 - i * 4) * k + Math.sin(time / 300 + t.y + i) * 2 * k);
+          if (len < 2) continue;
+          const yy = y + 4 + i * 8;
+          for (let j = 0; j < len; j += 2) {
+            const w = j < len * 0.3 ? 4 : j < len * 0.7 ? 3 : 2;
+            const px = side > 0 ? x + TILE + j : x - j - 2;
+            g.fillStyle(j >= len - 2 ? 0xffffff : 0xcff2ff, 0.55 + 0.4 * k).fillRect(px, yy - Math.round(j * 0.5), 2, w);
+          }
+        }
+      }
+    }
+  }
+
+  // 画面の下のふち：前線が画面の外にいるあいだ、白く凍っていく（霜の段々。近いほど高く・濃く。遠いときはうっすら）
+  drawEdgeFrost(g, fr, view, time) {
+    const gap = fr.y - view.bottom; // 画面の下から前線まで
+    const k = Phaser.Math.Clamp(1 - gap / 360, 0.15, 1);
+    const H = 10 + 46 * k;
+    for (let i = 0; i < 4; i++) {
+      const h = H * (1 - i * 0.25);
+      g.fillStyle(0xeaf8ff, 0.08 + 0.2 * k).fillRect(view.x, view.bottom - h, view.width, h);
+    }
+    // ふちの霜の粒（ちらちら）
+    for (let x = Math.floor(view.x / 10) * 10; x < view.right; x += 10) {
+      const r = Math.sin(x * 3.7) * 0.5 + 0.5;
+      const h = Math.round((4 + r * 10) * k + Math.sin(time / 500 + x) * 2 * k);
+      g.fillStyle(0xffffff, 0.35 + 0.5 * k).fillRect(x + 3, view.bottom - h, 2, Math.max(1, h));
+    }
   }
 
   startFront(time) {
@@ -734,7 +843,7 @@ export class DeepIce {
     this.snow?.toast('裂け目の口が、白く凍りついた');
   }
 
-  // ---------- カメラ：区間5は少し引く（0.85倍）、区間7（前線から逃げる）は少し寄って、上を広く ----------
+  // ---------- カメラ：区間5は少し引く（0.85倍）、区間7（前線から逃げる）は1倍で、プレイヤーを少し下に ----------
   updateCamera(dt, p, deep, area) {
     const cam = this.scene.cameras.main;
     if (!deep) {
@@ -750,8 +859,8 @@ export class DeepIce {
     this.zoomK = 1;
     const want = this.front ? ZOOM.s7 : area === 's5' ? ZOOM.s5 : area === 's7' ? ZOOM.s7 : ZOOM.s6;
     cam.setZoom(cam.zoom + (want - cam.zoom) * Math.min(1, dt * 1.2));
-    // 前線から逃げるあいだは、プレイヤーを画面の下寄りに（上を広く見せる）
-    const oy = this.front ? 110 : 0;
+    // 前線から逃げるあいだは、プレイヤーを画面のまん中より少し下に（上も見えて、下に前線が見える余白も残す。uranus-front.md）
+    const oy = this.front ? 30 : 0;
     cam.setFollowOffset(0, cam.followOffset.y + (oy - cam.followOffset.y) * Math.min(1, dt * 2));
   }
 
