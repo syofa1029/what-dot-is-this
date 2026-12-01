@@ -79,6 +79,7 @@ ATMOSPHERE.uranus = {
 export const AMBIENCE = {
   earth: { particles: { dust: 26 } }, // 窓の光の中のほこり
   mercury: { particles: { stars: 28, sand: 10 } }, // 暗いときの星・歩いて舞う砂
+  mars: { particles: { haze: 34, steps: 24, devil: 14 } }, // 低い所の赤い砂・足あと・つむじ風
 };
 export function ambienceCount(cfg) {
   return Object.values(cfg.particles ?? {}).reduce((n, v) => n + v, 0);

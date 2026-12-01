@@ -379,4 +379,107 @@ const MERCURY = {
   },
 };
 
-const ROOMS = { earth: EARTH, mercury: MERCURY };
+// ======================================================================
+// 1-3. 赤錆の部屋（火星）。砂嵐・横風・敵は変えない（砂嵐の赤いもやと砂の筋も今のまま）
+//   A：低い所に、赤い細かい砂がいつも薄く漂う（砂嵐のときは風の向きへ流れる）
+//   B：床に足あとが残って、ゆっくり消える。小さなつむじ風（砂を巻き上げる渦。当たり判定なし）が、ときどき床を横切る（凪のときだけ）
+//   C：いちばん奥の背景の地平線が、ほんのり青い（火星の夕焼けは青い。言葉では言わない）
+//   D：細い風の音。砂嵐の予告が始まると、砂がさらさら鳴る
+// ======================================================================
+const MARS = {
+  build(a) {
+    // C. 奥の地平線（地形より下、背景の円の上）：遠い丘の影と、そのすぐ上の淡い青
+    const g = a.graphics(-4.6, { mask: true });
+    const hy = a.rcy + a.R * 0.38;
+    // 地平線のすぐ上だけ、淡い青（下から上へ薄く。2pxの段）
+    for (let k = 0; k < 4; k++) g.fillStyle(0xa8c8f4, 0.03 + k * 0.025).fillRect(a.rcx - a.R, hy - 16 + k * 4, a.R * 2, 4);
+    // 遠い丘（背景より少し暗いだけ。ふちがぎざぎざ）
+    let h = 0;
+    for (let x = a.rcx - a.R; x < a.rcx + a.R; x += 8) {
+      h = Phaser.Math.Clamp(h + (Math.sin(x * 0.037) + Math.sin(x * 0.011)) * 2, -8, 10);
+      g.fillStyle(0x4a1608, 0.22).fillRect(x, snap(hy + h), 8, a.rcy + a.R - hy);
+    }
+    a.hazeG = a.graphics(0.4, { mask: true });
+    a.haze = Array.from({ length: a.cfg.particles.haze }, () => ({ x: a.rcx + (Math.random() * 2 - 1) * a.R, y: a.rcy + Math.random() * a.R * 0.9, ph: Math.random() * 6.28 }));
+    a.stepG = a.graphics(0.3);
+    a.steps = [];
+    a.lastStepX = null;
+    a.devilG = a.graphics(9);
+    a.devil = null;
+    a.lastStorm = 0;
+    a.loop('roomAir', { f: 1900, q: 2.2, max: 0.022, lfo: 0.13 });
+  },
+
+  update(a, time, dt, p, view) {
+    const storm = a.features.stormStrength ?? 0;
+    const dir = a.features.windDir ?? 1;
+    // A. 低い所の赤い砂
+    const hg = a.hazeG;
+    hg.clear();
+    for (const d of a.haze) {
+      d.x += (Math.sin(time / 2600 + d.ph) * 6 + dir * storm * 260) * dt;
+      d.y += Math.sin(time / 1900 + d.ph * 2) * 3 * dt;
+      if (d.x > a.rcx + a.R) d.x -= a.R * 2;
+      if (d.x < a.rcx - a.R) d.x += a.R * 2;
+      if (d.x < view.x - 8 || d.x > view.right + 8 || d.y < view.y || d.y > view.bottom) continue;
+      if (!a.inCircle(d.x, d.y, TILE) || a.solidAt(d.x, d.y)) continue;
+      hg.fillStyle(0xd86a3a, 0.28 + 0.2 * Math.sin(time / 700 + d.ph)).fillRect(snap(d.x), snap(d.y), 2, 1);
+    }
+    // B. 足あと：床を歩くと、12pxごとに残る（6秒でゆっくり消える）
+    if (p.body.blocked.down && Math.abs(p.body.velocity.x) > 20) {
+      if (a.lastStepX === null || Math.abs(p.x - a.lastStepX) >= 12) {
+        a.lastStepX = p.x;
+        if (a.steps.length >= a.cfg.particles.steps) a.steps.shift();
+        a.steps.push({ x: snap(p.x + (a.steps.length % 2 ? 2 : -2)), y: Math.round(p.body.bottom), t: time });
+      }
+    } else if (!p.body.blocked.down) a.lastStepX = null;
+    const sg = a.stepG;
+    sg.clear();
+    a.steps = a.steps.filter((st) => {
+      const k = 1 - (time - st.t) / 6000 - storm * 0.5; // 砂嵐のあいだは早く消える
+      if (k <= 0) return false;
+      sg.fillStyle(0x7a2a12, 0.7 * k).fillRect(st.x - 2, st.y, 4, 2); // 床の上の面に、くぼんだ跡
+      return true;
+    });
+    // B. つむじ風（凪のときだけ。10〜18秒おき。画面の中の床の上を、ゆっくり横切る）
+    if (storm === 0 && !a.devil && a.inCircle(p.x, p.y, 0)) {
+      a.every('devil', time, [10000, 18000], () => {
+        const tops = a.floorTops(view, 1).filter(([x]) => Math.abs(x - p.x) > 90);
+        // 平らな床が少し続く所（左右のマスも床）
+        const flat = tops.filter(([x, y]) => tops.some(([x2, y2]) => x2 === x + TILE && y2 === y) && tops.some(([x2, y2]) => x2 === x - TILE && y2 === y));
+        if (!flat.length) return;
+        const [x, y] = flat[Math.floor(Math.random() * flat.length)];
+        a.devil = { x: x + TILE / 2, y, t0: time, vx: (Math.random() < 0.5 ? -1 : 1) * 26 };
+      }, 5000);
+    }
+    const dg = a.devilG;
+    dg.clear();
+    if (a.devil) {
+      const D = a.devil;
+      const u = (time - D.t0) / 4000;
+      if (u >= 1 || storm > 0) a.devil = null;
+      else {
+        const nx = D.x + D.vx * dt;
+        // 床が続くあいだだけ進む（端で止まる）
+        if (a.solidAt(nx, D.y + 4) && !a.solidAt(nx, D.y - 4)) D.x = nx;
+        const fade = Math.min(1, u * 5, (1 - u) * 4);
+        const n = a.cfg.particles.devil;
+        for (let i = 0; i < n; i++) {
+          const k = i / n;
+          const hgt = k * 38;
+          const ang = time / 120 + i * 1.7;
+          const rr = 3 + k * 9;
+          const x = D.x + Math.cos(ang) * rr;
+          const y = D.y - hgt;
+          if (a.solidAt(x, y)) continue;
+          dg.fillStyle(0xe08a5a, (0.75 - k * 0.4) * fade).fillRect(snap(x), snap(y), 2, 2);
+        }
+      }
+    }
+    // D. 砂嵐の予告が始まったら、砂がさらさら鳴る
+    if (a.lastStorm === 0 && storm > 0 && storm < 1 && a.inCircle(p.x, p.y, 0)) Sound.play('sandHiss');
+    a.lastStorm = storm;
+  },
+};
+
+const ROOMS = { earth: EARTH, mercury: MERCURY, mars: MARS };
