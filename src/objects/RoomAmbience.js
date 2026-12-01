@@ -280,4 +280,103 @@ const EARTH = {
   },
 };
 
-const ROOMS = { earth: EARTH };
+
+// ======================================================================
+// 1-2. 灰色の部屋（水星）。明暗の切り替えはこの部屋の仕掛けなので、暗さは足さない（暗いときの見え方も変えない）
+//   A：明るいとき：片側（右）から強い白い光（大きな光の段々。光源は見せない）と、床の上のかげろう（ゆらぐ線）。
+//      暗いとき：冷たい青をうっすら重ね、空に星（岩のマスと、暗いと消える足場のまわり1マスには置かない。足場の形が星で浮かないように）
+//   B：歩くと灰色の砂が舞うが、ふわっと漂わずに、まっすぐ落ちる（空気がない星なので）
+//   C：明るさが切り替わる瞬間に、床や岩が「ぱきっ」と小さく鳴る（熱くなる・冷える）
+//   D：ほぼ無音。切り替わるときだけ、低いうなり
+// ======================================================================
+const MERCURY = {
+  build(a) {
+    a.sunG = a.graphics(0.5, { mask: true }); // 地形の上・プレイヤーより下
+    a.heatG = a.graphics(0.52, { mask: true });
+    a.coldG = a.graphics(9.55, { mask: true }); // 暗さの幕（9.5）の上
+    a.starG = a.graphics(9.56, { mask: true });
+    a.sandG = a.graphics(10.4);
+    a.coldG.fillStyle(0x2a4aa0, 0.1).fillCircle(a.rcx, a.rcy, a.R);
+    a.coldG.setAlpha(0);
+    // 右から差す光：右へ行くほど強い、縦の段（光源は見せない）
+    for (let k = 0; k < 6; k++) {
+      const x0 = a.rcx + a.R * (0.05 + k * 0.17);
+      a.sunG.fillStyle(0xffffff, 0.025 + k * 0.022).fillRect(snap(x0), a.rcy - a.R, a.R, a.R * 2);
+    }
+    // 星：空いているマスだけ。暗いと消える足場（darkCells）のまわり1マスには置かない
+    const near = new Set();
+    for (const [c, r] of a.cm.darkCells ?? []) for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) near.add(`${c + dc},${r + dr}`);
+    let seed = 5;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    a.stars = [];
+    for (let i = 0; i < 400 && a.stars.length < a.cfg.particles.stars; i++) {
+      const x = a.rcx + (rnd() * 2 - 1) * a.R;
+      const y = a.rcy + (rnd() * 2 - 1) * a.R;
+      const c = a.layer.worldToTileX(x);
+      const r = a.layer.worldToTileY(y);
+      if (!a.inCircle(x, y, TILE * 2) || a.solidAt(x, y) || near.has(`${c},${r}`)) continue;
+      a.stars.push({ x: snap(x), y: snap(y), ph: rnd() * 6.28, big: rnd() < 0.2 });
+    }
+    a.sand = [];
+    a.lastPhase = null;
+    a.sun = 1;
+  },
+
+  update(a, time, dt, p, view) {
+    const ph = a.features.darkPhase ?? 'light';
+    const inRoom = a.inCircle(p.x, p.y, 0);
+    // A. 明るいときは右からの光とかげろう、暗いときは冷たい青と星
+    const wantSun = ph === 'light' ? 1 : ph === 'warn' ? 0.5 : 0;
+    a.sun += (wantSun - a.sun) * Math.min(1, dt * 8);
+    a.sunG.setAlpha(a.sun);
+    a.coldG.setAlpha(1 - a.sun);
+    const hg = a.heatG;
+    hg.clear();
+    if (a.sun > 0.05) {
+      for (const [x, y] of a.floorTops(view, 2)) {
+        for (let k = 0; k < 2; k++) {
+          const yy = y - 5 - k * 5;
+          const off = Math.round(Math.sin(time / 180 + x * 0.09 + k * 2) * 2);
+          hg.fillStyle(0xffffff, 0.16 * a.sun * (1 - k * 0.4)).fillRect(x + 2 + off, yy, 6, 1).fillRect(x + 9 - off, yy + 1, 5, 1);
+        }
+      }
+    }
+    const sg = a.starG;
+    sg.clear();
+    if (a.sun < 0.95) {
+      for (const st of a.stars) {
+        const tw = 0.45 + 0.45 * (0.5 + 0.5 * Math.sin(time / 600 + st.ph));
+        sg.fillStyle(0xe8f0ff, tw * (1 - a.sun)).fillRect(st.x, st.y, st.big ? 2 : 1, st.big ? 2 : 1);
+      }
+    }
+    // C・D. 切り替わる瞬間：ぱきっ（2〜3回、少しずらして）と、低いうなり
+    if (a.lastPhase && ph !== a.lastPhase && ph !== 'warn' && inRoom) {
+      Sound.play('lowHum');
+      const n = 2 + (Math.random() < 0.5 ? 1 : 0);
+      for (let i = 0; i < n; i++) a.scene.time.delayedCall(120 + i * (180 + Math.random() * 260), () => Sound.play('ping'));
+    }
+    a.lastPhase = ph;
+    // B. 歩くと砂が舞って、まっすぐ落ちる（漂わない）
+    const moving = p.body.blocked.down && Math.abs(p.body.velocity.x) > 30;
+    if (moving && !a.paused()) {
+      a.every('sand', time, [70, 110], () => {
+        if (a.sand.length >= a.cfg.particles.sand) return;
+        const side = -Math.sign(p.body.velocity.x);
+        a.sand.push({ x: p.x + side * 3, y: p.body.bottom - 2, vx: side * (8 + Math.random() * 16), vy: -(40 + Math.random() * 50), life: 0.9 });
+      });
+    }
+    const g = a.sandG;
+    g.clear();
+    a.sand = a.sand.filter((d) => {
+      d.life -= dt;
+      d.vy += 420 * dt; // 重さだけで落ちる（空気の抵抗がないので、横の速さは変わらない）
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      if (d.life <= 0 || (d.vy > 0 && a.solidAt(d.x, d.y + 1))) return false;
+      g.fillStyle(0x9a968e, 0.9).fillRect(snap(d.x), snap(d.y), 2, 2);
+      return true;
+    });
+  },
+};
+
+const ROOMS = { earth: EARTH, mercury: MERCURY };

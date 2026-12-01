@@ -78,6 +78,7 @@ ATMOSPHERE.uranus = {
 // 暗さを足さない軽い作り。particles：部屋ごとの粒・生き物の数（合わせて PARTICLE_CAP まで。npm run check で確かめる）
 export const AMBIENCE = {
   earth: { particles: { dust: 26 } }, // 窓の光の中のほこり
+  mercury: { particles: { stars: 28, sand: 10 } }, // 暗いときの星・歩いて舞う砂
 };
 export function ambienceCount(cfg) {
   return Object.values(cfg.particles ?? {}).reduce((n, v) => n + v, 0);
