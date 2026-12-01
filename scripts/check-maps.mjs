@@ -89,10 +89,14 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
   const EXIT = [-1, -1];
 
   // 立っている所から、ある操作をしたときの着地点（なければ null。てっぺんの穴に入ったら EXIT）
-  function sim(x, y, jump, dirA, switchFrame, dirB) {
+  // simFrames：最後の sim が何フレームかかったか（時間つきで調べるとき。uranus3.md）
+  let simFrames = 0;
+  function sim(x, y, jump, dirA, switchFrame, dirB, track = null) {
     let vy = jump ? JUMP_VELOCITY * (floating(x, y) ? 0.75 : 1) : 0;
     let airborne = false;
     for (let f = 0; f < 600; f++) {
+      simFrames = f + 1;
+      if (track) track(x, y, f);
       const dir = f < switchFrame ? dirA : dirB;
       // 空中の横の速さ。追い風があれば Player.js と同じく、風に運ばれ、向かいに押すと遅い
       const vx = windDir ? dir * WALK_SPEED * (dir === -windDir ? tw.against : 1) + windDir * tw.air : dir * WALK_SPEED;
@@ -154,14 +158,17 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
   const seeds = noDoor ? starts : [start, ...itemSpots, ...starts];
   const nodes = new Map(seeds.map((p) => [keyOf(...p), p]));
   const edges = new Map();
+  const costs = new Map(); // key → Map(行き先の key → 秒)
   const queue = [...seeds];
   while (queue.length && nodes.size < 40000) {
     const [x, y] = queue.shift();
     const out = new Set();
-    const add = (p) => {
+    const cost = new Map();
+    const add = (p, sec = 0.1) => {
       if (!p) return;
       const k = keyOf(...p);
       out.add(k);
+      if (!(cost.get(k) <= sec)) cost.set(k, sec);
       if (!nodes.has(k)) {
         nodes.set(k, p);
         // deadBelowY：これより下（逃走パートの溶岩の中）に着いたら、そこから先へは進めない（入り口へ戻される）
@@ -170,13 +177,23 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
     };
     for (const dx of [-8, 8]) {
       const nx = x + dx;
-      if (!hit(nx, y)) add(hit(nx, y + 1) || floating(nx, y) ? [nx, y] : sim(nx, y, false, 0, 0, 0));
+      if (!hit(nx, y)) {
+        if (hit(nx, y + 1) || floating(nx, y)) add([nx, y], 8 / WALK_SPEED);
+        else {
+          const q = sim(nx, y, false, 0, 0, 0);
+          add(q, 8 / WALK_SPEED + simFrames * DT);
+        }
+      }
     }
-    for (const p of plans) add(sim(x, y, true, ...p));
+    for (const p of plans) {
+      const q = sim(x, y, true, ...p);
+      add(q, simFrames * DT);
+    }
     // 動く足場・弾き飛ばしでつながる場所（stage.checkLinks）：from の範囲に立てたら to へ行ける
     // （行き先に足場がなければ、そこから落ちた所へ。天王星の凍って滑る先の氷塊を外して確かめるとき）
-    for (const l of links) if (y === l.fy && x >= l.x0 && x < l.x1) add(hit(l.tx, l.ty + 1) ? [l.tx, l.ty] : sim(l.tx, l.ty, false, 0, 0, 0));
+    for (const l of links) if (y === l.fy && x >= l.x0 && x < l.x1) add(hit(l.tx, l.ty + 1) ? [l.tx, l.ty] : sim(l.tx, l.ty, false, 0, 0, 0), 1);
     edges.set(keyOf(x, y), out);
+    costs.set(keyOf(x, y), cost);
   }
 
   // 逆向きにたどって、扉の前へ戻れる場所を集める
@@ -222,7 +239,60 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
     return got;
   };
   const isDoor = (k, [x, y]) => (topDoor ? k === 'EXIT' : y === floorRow * TILE && x < (cm.ledgeEnd - 1) * TILE);
+  // 時間つき（uranus3.md）：出発点（{ x, y, t }。t は出発までにかかった秒）から、limit 秒のうちに行ける場所（key → 秒）
+  const within = (from, limit) => {
+    const best = new Map();
+    const q = [];
+    for (const { x, y, t } of from) {
+      const k = keyOf(x, y);
+      if (!nodes.has(k)) continue;
+      if (!(best.get(k) <= t)) best.set(k, t);
+      q.push(k);
+    }
+    // 小さな部屋なので、ふつうのくり返しで十分（Dijkstra の簡単な形）
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const [a, ta] of best) {
+        for (const [b, c] of costs.get(a) ?? []) {
+          const tb = ta + c;
+          if (tb <= limit && !(best.get(b) <= tb)) {
+            best.set(b, tb);
+            changed = true;
+          }
+        }
+      }
+    }
+    return best;
+  };
+  // 空中のある点（足の位置）で、凍って浮いていた体が溶けた：そこから落ちながら左右に動いて着く所（{ x, y, t }）
+  const landFrom = (x, y) => {
+    const out = [];
+    for (const p of plans) {
+      const q = sim(x, y, false, ...p);
+      if (q && q !== EXIT) out.push({ x: q[0], y: q[1], t: simFrames * DT });
+    }
+    return out;
+  };
+  // 立てる所から跳んで、空中で rect（px）の中を通る点（足の位置）を集める（巻き上がる所で凍って浮ける所）
+  const arcPoints = (pred, rect) => {
+    const pts = new Map();
+    for (const [, [x, y]] of nodes) {
+      if (x < 0 || !pred(x, y)) continue;
+      for (const p of plans) {
+        sim(x, y, true, ...p, (ax, ay, f) => {
+          if (f % 3 || ax < rect.x0 || ax >= rect.x1 || ay < rect.y0 || ay >= rect.y1) return;
+          pts.set(Math.round(ax / 4) + ',' + Math.round(ay / 4), [ax, ay]);
+        });
+      }
+    }
+    return [...pts.values()];
+  };
   return {
+    within,
+    landFrom,
+    arcPoints,
+    keyOf,
     id,
     nodes: nodes.size,
     nodeList: [...nodes.values()],
@@ -247,9 +317,11 @@ function analyze(id, planet, cm, { windDir, from, goal, goalFn = null, spots = [
 // 玉・アイテム・観測者は、どれかの状態で届けばよい
 function checkStates(id, planet, cm, states) {
   // drop：{ link } か { solid }（その id のリンク・固い物を外して調べる。needs の確かめ）
-  const run = (st, drop = {}) => {
+  const run = (st, drop = {}, extra = []) => {
     const gw = st.goal;
-    const goalFn = gw ? (x, y) => y === (PAD + gw.row) * TILE && x >= (PAD + gw.col0) * TILE && x < (PAD + gw.col1 + 1) * TILE : null;
+    // beyond：goal の先の区間（一方通行で落ちる先など）。そこに着いたら、goal に着いたのと同じに数える（戻れない場所にしない）
+    const inBeyond = (x, y) => (st.beyond ?? []).some((b) => x / TILE - PAD >= b.col0 && x / TILE - PAD < b.col1 + 1 && y / TILE - PAD >= b.row0 && y / TILE - PAD <= b.row1);
+    const goalFn = gw ? (x, y) => (y === (PAD + gw.row) * TILE && x >= (PAD + gw.col0) * TILE && x < (PAD + gw.col1 + 1) * TILE) || inBeyond(x, y) : null;
     const starts = st.start ? [[(PAD + st.start.col) * TILE, (PAD + st.start.row) * TILE]] : [];
     return analyze(id, planet, cm, {
       windDir: 0,
@@ -263,7 +335,7 @@ function checkStates(id, planet, cm, states) {
       solids: (st.solids ?? []).filter((b) => !drop.solid || b.id !== drop.solid),
       clears: st.clears ?? [],
       voids: st.voids ?? [],
-      starts,
+      starts: [...starts, ...extra],
       noDoor: !!st.noDoor,
     });
   };
@@ -273,7 +345,7 @@ function checkStates(id, planet, cm, states) {
   if (process.env.DUMP_STATE !== undefined && (!process.env.DUMP_ID || process.env.DUMP_ID === id)) {
     const [kind, did] = (process.env.DUMP_DROP ?? ':').split(':');
     const r = process.env.DUMP_DROP ? run(states[Number(process.env.DUMP_STATE)], { [kind]: did }) : results[Number(process.env.DUMP_STATE)];
-    const pts = r.nodeList.filter((p) => p[0] >= 0).map(([x, y]) => `${(x / TILE - PAD).toFixed(1)},${(y / TILE - PAD).toFixed(2)}`);
+    const pts = (process.env.DUMP_TRAPPED ? r.trapped : r.nodeList).filter((p) => p[0] >= 0).map(([x, y]) => `${(x / TILE - PAD).toFixed(1)},${(y / TILE - PAD).toFixed(2)}`);
     console.log(pts.join(' '));
   }
   // 出発点から goal に行けること（行けないと次の状態へ進めない）。orb: true の状態では玉にも届くこと。
@@ -281,7 +353,35 @@ function checkStates(id, planet, cm, states) {
   const fails = states.flatMap((st, i) => {
     const r = results[i];
     const out = [];
-    if (st.goal && !r.goalReached) out.push(`${st.label}：次へ進む所に行けない`);
+    if (st.goal && !st.expectNoGoal && !r.goalReached) out.push(`${st.label}：次へ進む所に行けない`);
+    if (st.goal && st.expectNoGoal && r.goalReached) out.push(`${st.label}：行けてはいけない所（${st.goalLabel ?? '次へ進む所'}）に行ける`);
+    // timed：時間の決まった足場（天王星の霧氷の枝。吹雪が終わってから3秒）。from の所から limit 秒のうちに goal に着けるか（expect）。
+    //   from：{ col, row }（立っている所）か { float: { takeoff: { col0, col1, row }, zone: { col0, col1, row0, row1 } } }
+    //   （takeoff に立って跳び、zone の中で凍って浮いた所から。凍った体は、吹雪が終わると溶けて落ちる）
+    for (const tc of st.timed ?? []) {
+      let starts = [];
+      for (const f of tc.from) {
+        if (f.float) {
+          const tk = f.float.takeoff;
+          const z = f.float.zone;
+          const pts = r.arcPoints(
+            (x, y) => y === (PAD + tk.row) * TILE && x >= (PAD + tk.col0) * TILE && x < (PAD + tk.col1 + 1) * TILE,
+            { x0: (PAD + z.col0) * TILE, x1: (PAD + z.col1 + 1) * TILE, y0: (PAD + z.row0) * TILE, y1: (PAD + z.row1 + 1) * TILE },
+          );
+          tc.floatCount = pts.length;
+          for (const [x, y] of pts) starts.push(...r.landFrom(x, y));
+        } else starts.push({ x: (PAD + f.col) * TILE, y: (PAD + f.row) * TILE, t: 0 });
+      }
+      // 出発点（着いた所）も、行ける場所の地図に入れて調べ直す
+      const r2 = run(st, {}, starts.map((q) => [q.x, q.y]));
+      const got = r2.within(starts, tc.limit);
+      const inGoal2 = (k) => {
+        const q = r2.nodeMap.get(k);
+        return q && q[1] === (PAD + tc.goal.row) * TILE && q[0] >= (PAD + tc.goal.col0) * TILE && q[0] < (PAD + tc.goal.col1 + 1) * TILE;
+      };
+      const ok = [...got.keys()].some(inGoal2);
+      if (ok !== tc.expect) out.push(`${st.label}：${tc.label}（${tc.limit}秒で${tc.expect ? '届かない' : '届いてしまう'}${tc.floatCount !== undefined ? `。浮ける所 ${tc.floatCount}` : ''}）`);
+    }
     if (st.orb && !r.orbReached) out.push(`${st.label}：玉に届かない`);
     if (st.noOrb && r.orbReached) out.push(`${st.label}：まだ玉に届いてはいけないのに、届く`);
     // unreachable：その状態では、立てるはずのない所（天王星：横たわる者の側から、崖の上の玉の側へ）。足の位置で調べる
@@ -302,10 +402,13 @@ function checkStates(id, planet, cm, states) {
   });
   const needText = states.flatMap((st) => (st.needs ?? []).map((nd) => nd.label));
   const urText = states.flatMap((st) => (st.unreachable ?? []).map((ur) => `${st.label}に${ur.label}`));
+  const noGoalText = states.filter((st) => st.expectNoGoal).map((st) => st.label);
+  const timedText = states.flatMap((st) => (st.timed ?? []).map((tc) => tc.label));
   return {
     id,
     nodes: results.reduce((a, r) => a + r.nodes, 0),
-    trapped: [...results.flatMap((r) => r.trapped), ...fails.map(() => [0, 0])],
+    // 行けてはいけない所を確かめる状態（expectNoGoal）は、どこも goal に戻れないので、戻れない場所は数えない
+    trapped: [...results.flatMap((r, i) => (states[i].expectNoGoal ? [] : r.trapped)), ...fails.map(() => [0, 0])],
     failText: fails,
     // 玉・アイテム・調べる物は、どれかの状態で届けばよい（土星は門を開けた後でないと台地へ行けない）
     orbReached: results.some((r) => r.orbReached),
@@ -315,7 +418,9 @@ function checkStates(id, planet, cm, states) {
       '  ' +
       states.map((st, i) => `${st.label} ${results[i].nodes}${results[i].trapped.length ? `（戻れない ${results[i].trapped.length}）` : ''}`).join('・') +
       (needText.length ? `  1つ外すと行けなくなる（確かめた）：${needText.join('・')}` : '') +
-      (urText.length ? `  入れない（確かめた）：${urText.join('・')}` : ''),
+      (urText.length ? `  入れない（確かめた）：${urText.join('・')}` : '') +
+      (noGoalText.length ? `  先へ進めない（確かめた）：${noGoalText.join('・')}` : '') +
+      (timedText.length ? `  時間つき（確かめた）：${timedText.join('・')}` : ''),
   };
 }
 
