@@ -320,7 +320,7 @@ export class BossMovie {
     const dotG = this.keep(scene.add.graphics().setScrollFactor(0).setDepth(D + 3));
     const drawDot = (glow = 0) => {
       dotG.clear();
-      drawAfterimage(dotG, dot.x, dot.y, dot.r, glow); // 天王星の玉の場面と同じ絵（SunGlow.js）
+      drawAfterimage(dotG, dot.x, dot.y, dot.r, glow); // SunGlow.js（天王星の玉の場面の小さな黒い跡と同じ色）
     };
     const shape = this.keep(scene.add.graphics().setScrollFactor(0).setDepth(D + 4));
 

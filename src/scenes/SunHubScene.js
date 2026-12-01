@@ -603,7 +603,7 @@ export class SunHubScene extends Phaser.Scene {
     const oy = this.riddle.stele.top - 64;
     const orb = this.add.container(ox, oy).setDepth(30);
     const glow = this.add.graphics();
-    drawSunHalo(glow, 0, 0); // 天王星の玉の場面と同じ光の輪（SunGlow.js）
+    drawSunHalo(glow, 0, 0); // SunGlow.js
     const core = this.add.circle(0, 0, 14, SUN_CORE);
     const eye = this.add.graphics(); // 表面の小さな黒い点（目が開くとここが目になる）
     const lines = this.add.graphics();
