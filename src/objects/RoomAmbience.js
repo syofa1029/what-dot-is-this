@@ -713,4 +713,78 @@ const SATURN = {
   },
 };
 
-const ROOMS = { earth: EARTH, mercury: MERCURY, mars: MARS, venus: VENUS, saturn: SATURN };
+// ======================================================================
+// 1-6. 嵐の部屋（木星）。風・雷・大赤斑・衛星の足場・重い重力は変えない。雷の予告（光の柱）は今のまま、いちばん奥の雲より手前
+//   A：空（画面の上のほう）に、しま模様の雲の層を4本。となり合うしまは反対向きに流れる（木星の帯は本当に交互に流れている）。
+//      いちばん奥（地形・雷の予告・風の筋より下）に、薄く
+//   B：風の中では、プレイヤーのまわりを風の筋が回りこむように流れる
+//   C：明るい雲の帯の上を、小さな黒い丸がとてもゆっくり横切っていく（衛星の影が雲に落ちる「影の通過」。説明なし。目立たせない）
+//   D：低い嵐のうなり。遠い雷（ごく小さく）
+// 衛星の足場に乗ると少し沈む、はやめた（足場は物理で動いているので、見た目だけ沈めることができない）
+// ======================================================================
+const JUPITER = {
+  build(a) {
+    a.bandG = a.graphics(-4.85, { screen: true, mask: true });
+    // 帯：画面の y（上のほう）、高さ、色、流れる速さ（px/秒。となりと反対向き）
+    a.bands = [
+      { y: 40, h: 26, c: 0xe8c890, a: 0.1, v: 9 },
+      { y: 78, h: 34, c: 0xf4e4c0, a: 0.13, v: -7, bright: true },
+      { y: 124, h: 22, c: 0xb87a48, a: 0.11, v: 11 },
+      { y: 160, h: 30, c: 0xe0b888, a: 0.08, v: -6 },
+    ];
+    a.transitX = 260; // 影の通過（画面の x。ゆっくり右へ）
+    a.windG = a.graphics(10.45);
+    a.gusts = Array.from({ length: a.cfg.particles.gusts }, () => ({ u: Math.random(), off: (Math.random() * 2 - 1) * 22, ph: Math.random() * 6.28 }));
+    a.loop('roomAir', { f: 130, q: 0.6, hum: 38, max: 0.035, lfo: 0.05 });
+  },
+
+  update(a, time, dt, p, view) {
+    const cam = a.scene.cameras.main;
+    const g = a.bandG;
+    g.clear();
+    // 少しだけ奥行き（カメラの0.1倍で上下する）
+    const py = -((cam.scrollY * 0.1) % 40);
+    for (const B of a.bands) {
+      const shift = ((time / 1000) * B.v + cam.scrollX * 0.08) % 960;
+      for (let x = 0; x < 960; x += 8) {
+        const wx = x - shift;
+        const top = Math.round(B.y + py + Math.sin(wx * 0.012) * 3 + Math.sin(wx * 0.031) * 2);
+        const bot = Math.round(B.y + py + B.h + Math.sin(wx * 0.017 + 1) * 3);
+        g.fillStyle(B.c, B.a).fillRect(x, snap(top), 8, Math.max(2, snap(bot - top)));
+        // 帯のなかの細い筋（流れが見えるように）
+        if ((Math.floor(wx / 8) & 7) === 0) g.fillStyle(B.c, B.a * 0.8).fillRect(x, snap(top + B.h * 0.4), 16, 2);
+      }
+    }
+    // C. 影の通過：明るい帯の上の小さな黒い丸（約3px/秒。画面を横切るのに約5分）
+    const bright = a.bands.find((B) => B.bright);
+    a.transitX += 3 * dt;
+    if (a.transitX > 980) a.transitX = -20;
+    const ty = bright.y + py + bright.h / 2;
+    g.fillStyle(0x0a0604, 0.8).fillRect(snap(a.transitX) - 1, snap(ty) - 1, 3, 3);
+    g.fillStyle(0x0a0604, 0.3).fillRect(snap(a.transitX) - 2, snap(ty), 5, 1);
+    // B. 風の中では、プレイヤーのまわりを風の筋が回りこむ
+    const wind = p.windX || (p.tailwind ? p.tailwind.dir * 200 : 0);
+    const wg = a.windG;
+    wg.clear();
+    if (Math.abs(wind) > 10) {
+      const dir = Math.sign(wind);
+      for (const q of a.gusts) {
+        q.u += dt * (0.9 + Math.abs(wind) / 400);
+        if (q.u > 1) {
+          q.u -= 1;
+          q.off = (Math.random() * 2 - 1) * 22;
+        }
+        const x = p.x + dir * (q.u - 0.5) * 120;
+        // 体のそばを通るときは、上か下へ回りこむ
+        const bend = Math.exp(-(((q.u - 0.5) * 120) ** 2) / 300) * Math.sign(q.off || 1) * 10;
+        const y = p.y - 14 + q.off + bend;
+        const al = Math.sin(q.u * Math.PI) * 0.55;
+        wg.fillStyle(0xf8f0e0, al).fillRect(snap(x - dir * 8), snap(y), 10, 1);
+      }
+    }
+    // D. 遠い雷（20〜40秒おき）
+    if (a.inCircle(p.x, p.y, 0)) a.every('thunder', time, [20000, 40000], () => Sound.play('farThunder'));
+  },
+};
+
+const ROOMS = { earth: EARTH, mercury: MERCURY, mars: MARS, venus: VENUS, saturn: SATURN, jupiter: JUPITER };

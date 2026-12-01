@@ -82,6 +82,7 @@ export const AMBIENCE = {
   mars: { particles: { haze: 34, steps: 24, devil: 14 } }, // 低い所の赤い砂・足あと・つむじ風
   venus: { tintDepth: 9.5, particles: { heat: 8, wisps: 12, rain: 22 } }, // 熱のかげろう・霧の筋・届かない雨（温度の色は霧より下）
   saturn: { particles: { sparks: 30, ripples: 8, drops: 12 } }, // 輪のきらめき・波紋・しぶき
+  jupiter: { particles: { gusts: 10, transit: 1 } }, // プレイヤーのまわりの風の筋・影の通過
 };
 export function ambienceCount(cfg) {
   return Object.values(cfg.particles ?? {}).reduce((n, v) => n + v, 0);
