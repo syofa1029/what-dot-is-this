@@ -44,10 +44,11 @@ export class RoomAmbience {
     maskG.fillStyle(0xffffff).fillCircle(this.rcx, this.rcy, this.R - TILE);
     this.maskG = maskG;
     this.roomMask = maskG.createGeometryMask();
-    // A. 温度の色（部屋の円の中だけ。ごく薄く）。プレイヤーや玉より上、字幕・メッセージ（900〜）より下
+    // A. 温度の色（部屋の円の中だけ。ごく薄く）。プレイヤーや玉より上、字幕・メッセージ（900〜）より下。
+    // tintDepth：霧の部屋は霧（9.6）より下（霧の上に重ねると、霧の中に部屋の円の形が浮いてしまう）
     const T = ROOM_TEMPERATURE[planet.id];
     if (T) {
-      const g = this.graphics(11.5);
+      const g = this.graphics(this.cfg.tintDepth ?? 11.5);
       g.fillStyle(T.color, T.alpha).fillCircle(this.rcx, this.rcy, this.R);
       g.setMask(this.roomMask);
     }
@@ -482,4 +483,94 @@ const MARS = {
   },
 };
 
-const ROOMS = { earth: EARTH, mercury: MERCURY, mars: MARS };
+// ======================================================================
+// 1-4. 霧の部屋（金星）。霧の円（見える範囲）はこの部屋の仕掛けなので、見える範囲は変えない。鏡ゾーンにも手を入れない
+//   どれも霧の上（画面に貼りついた霧の絵 9.6 の上）に、ごく薄く描く。見えている円の中には、薄いかげろうしか描かない
+//   A：見えている円の中に、ゆらぐ熱のかげろう（薄い横の線が、ゆらぎながら上へ）
+//   B：動くと、まわりの霧がうずを巻いて流れる（霧の円のふちより外側に、少し明るい霧の筋。動いた向きと反対へ流れる）
+//   C：霧の上のほうから細い雨の筋が降ってくるが、下まで届く前に消える（金星の雨は、地面に届く前に蒸発する）。
+//      ときどき、霧の奥が遠い雷でかすかに光る（ごく弱く。霧の上に薄い光を重ねるだけで、霧の奥は見えない）
+//   D：低い熱のうなり。遠い雷（小さく）
+// ======================================================================
+const VENUS = {
+  build(a) {
+    a.fogR = (a.features.stage?.fog?.radius ?? 7.5) * TILE; // 霧の円の半径（RoomFeatures の ensureFogTexture と同じ）
+    a.heatG = a.graphics(9.62, { screen: true });
+    a.flashG = a.graphics(9.63, { screen: true });
+    a.wispG = a.graphics(9.64, { screen: true });
+    a.rainG = a.graphics(9.65, { screen: true });
+    a.wisps = Array.from({ length: a.cfg.particles.wisps }, (_, i) => ({ ang: (i / a.cfg.particles.wisps) * 6.28, r: 1.05 + Math.random() * 0.35, len: 0.25 + Math.random() * 0.3, ph: Math.random() * 6.28 }));
+    a.rain = Array.from({ length: a.cfg.particles.rain }, () => ({ x: Math.random() * 960, y: Math.random() * 200 - 60, v: 220 + Math.random() * 120, die: 110 + Math.random() * 110 }));
+    a.heat = Array.from({ length: a.cfg.particles.heat }, () => ({ dx: (Math.random() * 2 - 1) * 0.6, dy: Math.random() * 1.2 - 0.6, ph: Math.random() * 6.28 }));
+    a.swirl = 0;
+    a.flash = null;
+    a.loop('roomAir', { f: 170, q: 0.7, hum: 46, max: 0.03, lfo: 0.06 });
+  },
+
+  update(a, time, dt, p, view) {
+    const fog = a.features.fog;
+    const on = fog ? fog.alpha : 0; // 部屋の中（霧が出ている）ほど 1
+    const cam = a.scene.cameras.main;
+    const px = p.x - cam.scrollX;
+    const py = p.y - 14 - cam.scrollY;
+    const R = a.fogR;
+    // A. 見えている円の中の、熱のかげろう
+    const hg = a.heatG;
+    hg.clear();
+    for (const h of a.heat) {
+      const rise = ((time / 4200 + h.ph) % 1) * 1.2;
+      const x = px + h.dx * R;
+      const y = py + (h.dy + 0.6 - rise) * R * 0.9;
+      if (Math.hypot(x - px, y - py) > R * 0.62) continue;
+      const w = Math.round(Math.sin(time / 260 + h.ph * 3) * 3);
+      hg.fillStyle(0xfff0c8, 0.09 * on).fillRect(snap(x - 10 + w), snap(y), 12, 1).fillRect(snap(x + 2 - w), snap(y) + 1, 10, 1);
+    }
+    // B. 動くと霧がうずを巻く：ふちの外の筋が、回りながら、動いた向きと反対へ流れる
+    const vx = p.body.velocity.x;
+    a.swirl += ((Math.abs(vx) > 20 ? -Math.sign(vx) : 0) - a.swirl) * Math.min(1, dt * 2.5);
+    const wg = a.wispG;
+    wg.clear();
+    for (const w of a.wisps) {
+      w.ang += (0.12 + a.swirl * 0.9) * dt;
+      const r = R * (w.r + 0.05 * Math.sin(time / 900 + w.ph));
+      for (let k = 0; k < 6; k++) {
+        const an = w.ang + (k / 6) * w.len * (a.swirl >= 0 ? -1 : 1);
+        const x = px + Math.cos(an) * r + a.swirl * k * 3;
+        const y = py + Math.sin(an) * r * 0.9;
+        wg.fillStyle(0xf4e4a0, (0.22 + 0.18 * Math.abs(a.swirl)) * on * (1 - k / 7)).fillRect(snap(x), snap(y), 6, 2);
+      }
+    }
+    // C. 上から細い雨の筋。下まで届く前に消える
+    const rg = a.rainG;
+    rg.clear();
+    for (const d of a.rain) {
+      d.y += d.v * dt;
+      if (d.y > d.die) {
+        d.y = -20 - Math.random() * 60;
+        d.x = Math.random() * 960;
+      }
+      if (d.y < 0) continue;
+      const fade = Math.max(0, 1 - d.y / d.die);
+      // 円の中には描かない（見える範囲を変えない）
+      if (Math.hypot(d.x - px, d.y - py) < R * 1.2) continue;
+      rg.fillStyle(0xfff4d0, 0.32 * fade * on).fillRect(snap(d.x), snap(d.y), 1, 8);
+    }
+    // C. 遠い雷：霧の奥がかすかに光る（15〜30秒おき。2回ちらっと）。音は少し遅れて小さく
+    if (on > 0.9) {
+      a.every('flash', time, [15000, 30000], () => {
+        a.flash = { t0: time, x: 120 + Math.random() * 720, y: 60 + Math.random() * 200 };
+        a.scene.time.delayedCall(1400 + Math.random() * 900, () => Sound.play('farThunder'));
+      }, 8000);
+    }
+    const fg = a.flashG;
+    fg.clear();
+    if (a.flash) {
+      const t = time - a.flash.t0;
+      const k = t < 90 ? 1 : t < 180 ? 0 : t < 260 ? 0.6 : 0;
+      if (t > 300) a.flash = null;
+      else if (k > 0) for (let i = 0; i < 3; i++) fg.fillStyle(0xffffff, 0.05 * k).fillRect(snap(a.flash.x - 160 + i * 40), snap(a.flash.y - 70 + i * 20), 320 - i * 80, 140 - i * 40);
+    }
+  },
+};
+
+const ROOMS = { earth: EARTH, mercury: MERCURY, mars: MARS, venus: VENUS };

@@ -80,6 +80,7 @@ export const AMBIENCE = {
   earth: { particles: { dust: 26 } }, // 窓の光の中のほこり
   mercury: { particles: { stars: 28, sand: 10 } }, // 暗いときの星・歩いて舞う砂
   mars: { particles: { haze: 34, steps: 24, devil: 14 } }, // 低い所の赤い砂・足あと・つむじ風
+  venus: { tintDepth: 9.5, particles: { heat: 8, wisps: 12, rain: 22 } }, // 熱のかげろう・霧の筋・届かない雨
 };
 export function ambienceCount(cfg) {
   return Object.values(cfg.particles ?? {}).reduce((n, v) => n + v, 0);
