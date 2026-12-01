@@ -5,13 +5,15 @@ import { GameState } from '../systems/GameState.js';
 import { Sound } from '../systems/Sound.js';
 import { dust } from '../systems/Feel.js';
 import { uranusProgress } from './SnowMountain.js';
+import { displayOrbName } from '../config/planets.js';
 
 // 傾いた部屋（天王星）の、下半分の「深い氷の底」（uranus2.md、DESIGN.md「天王星」の「深い氷の底」）。stage.deep を読む。
 //
 // 流れ（obs.uranus.deep：なし → 'fell' → 'down' → 'done'）
-//   崖の上   玉は台座から伸びた細い氷の柱の先、頭より上（ジャンプでは届かない）に浮かぶ。真下に来ると、手を伸ばす →
-//            風が吹いて、玉がくるくる回りながら裂け目の上まで運ばれ、底へ落ちていく。玉があった所に小さな薄い黒い跡が一瞬残る
-//            （操作は止める。約3秒。orbFalls。答えの場面のさりげない伏線：DESIGN.md「天王星」）→ 'fell'
+//   崖の上   玉は台座から伸びた細い氷の柱の先、頭より上（ジャンプでは届かない）に浮かぶ。真下で↑（調べる）→「手を伸ばす／やめる」→
+//            寄って、ゆっくり手を伸ばす → 風の予兆 → 玉がさらわれ、カメラが追う → 裂け目の闇へ落ちていくのを見届ける → 戻る。
+//            玉があった所に小さな薄い黒い跡が一瞬残る（操作は止める。約9秒。orbFalls。uranus-orb3.md。
+//            答えの場面のさりげない伏線：DESIGN.md「天王星」）→ 'fell'
 //            裂け目のふちには、下から冷たい風が吹き上がって雪が舞う。ふちに立つと、カメラが少し下へ寄る。自分で飛び込むまで、どこへでも戻れる
 //   飛び込む  クレバスに落ちると（'fell' のあいだは、岸へ戻されるかわりに）暗転して、深い層の区間5の上へ落ちる → 'down'
 //   区間5    降ってくる結晶と、吹き上げ（下へ）。区間6：いちばん底（静か。玉）。区間7：玉を取ると、底から白い凍りの前線がせり上がる（上へ逃げる）
@@ -35,7 +37,8 @@ const ZOOM = { s5: 0.85, s6: 1, s7: 1 }; // 区間ごとのカメラの倍率（
 // 玉の高さ：台座の上の面からこれだけ上。台座のすぐ上（頭の4px上）に棚の石があるので、玉と柱は棚の手前に描く（当たり判定はない）。
 // 棚が天井になるので、ジャンプでは届かない
 const ORB_RISE = 60;
-const REACH_X = 30; // 玉の真下（左右これ以内）に来たら、場面が始まる
+const REACH_X = 30; // 玉の真下（左右これ以内）で↑を押すと、選ぶメッセージが出る
+const SKIP_HOLD_MS = 700; // 2回目以降、Enter をこれだけ押し続けると場面を飛ばす
 
 export class DeepIce {
   constructor(scene, { cfg, toWorld, layer, player, snow, objects, colliders, pedestal }) {
@@ -158,8 +161,7 @@ export class DeepIce {
     this.placeOrb();
     if (!st && !this.busy) this.drawHalo(this.scene.room?.orb, 1);
     else if (!this.busy) this.haloG.clear();
-    // 崖の上：玉に手を伸ばすと、玉が裂け目へ落ちる
-    if (!st && !paused && !this.busy) this.checkOrbReach(p);
+    // 崖の上：玉の真下で↑を押すと選べる（RoomFeatures.nearbyAction → orbAction）
     // 裂け目のふち：下の暗がり・吹き上がる雪・カメラが少し下へ
     this.drawCrevasse(time, st, p);
     // 深い層
@@ -207,13 +209,32 @@ export class DeepIce {
     }
   }
 
-  // 玉の真下（左右 REACH_X 以内、台座の高さ）に来たら始まる。跳んで近づいても、玉に触れる前に始まる
-  checkOrbReach(p) {
+  // 玉の真下（左右 REACH_X 以内、台座の高さ）で、地面に立っているとき：↑で調べられる（ほかの調べられる物と同じ印が出る）。
+  // 真下に来ただけでは始まらない（uranus-orb3.md）
+  orbAction(p) {
     const orb = this.scene.room?.orb;
-    if (!orb || GameState.data.orbs.uranus) return;
+    if (this.state || this.busy || !orb || GameState.data.orbs.uranus || !p.onGround) return null;
     const ped = this.pedestal;
     const under = ped ? Math.abs(p.x - ped.x) < REACH_X && p.body.bottom > ped.y - ORB_RISE - 60 && p.body.bottom < ped.y + 24 : Math.hypot(p.x - orb.x, p.y - 14 - orb.y) < 40;
-    if (under) this.orbFalls(orb);
+    return under ? () => (this.askReach(orb), null) : null;
+  }
+
+  // 1. 選ぶ：赤い部屋の白く輝く玉と同じ形（見出しは玉の呼び名、「手を伸ばす」「やめる」）。「やめる」なら何も起きない（もう一度↑で選び直せる）
+  async askReach(orb) {
+    const s = this.scene;
+    const p = this.player;
+    this.busy = true;
+    s.busy = true;
+    p.lock();
+    p.setVelocity(0, 0);
+    const i = await s.dialog.choose(displayOrbName('uranus', GameState.data.phase), [{ label: '手を伸ばす' }, { label: 'やめる' }]);
+    if (i !== 0) {
+      this.busy = false;
+      s.busy = false;
+      p.unlock();
+      return;
+    }
+    await this.orbFalls(orb);
   }
 
   // 台座から上へ伸びる細い氷の柱（先に玉が浮かぶ。玉が飛ばされたあとも柱は残る）。当たり判定はない（台座は動かさない）
@@ -242,72 +263,154 @@ export class DeepIce {
     g.fillStyle(0xfff8e8, 0.12 * k).fillCircle(orb.x, orb.y, 16 * sc);
   }
 
-  // 玉に手を伸ばす場面（約3秒。操作は止める）。答えの場面（闇の部屋で、頭の上の光る玉の真ん中が黒くなる）のさりげない伏線。
-  // 前は画面を白く・暗くして大きな黒い円を出していたが、強すぎて「答えを見せている」に近かったので弱くした（uranus-orb2.md）。
-  // 画面の明るさとカメラはそのまま。文字は出さない（最後の知らせは前のまま）。DESIGN.md「天王星」
-  //   1. 手を伸ばす（0.6秒）：玉の光が少しだけ強くなる
-  //   2. 風が吹く：雪の粒が裂け目のほうへ、横・斜め上に流れる。風の音。腕で顔をかばって少しよろける
-  //   3. 玉が風にさらわれる：柱の先から浮いて、くるくる回りながら弧をえがいて裂け目の上まで（1.2秒。目で追える速さ）。
-  //      そこから光りながら小さくなって落ちていく。玉は最後まで見えている
-  //      玉が離れた瞬間、玉があった所に、玉と同じくらいの小さな黒い丸（濃さ半分・ごく細い灰色の輪）がふっと残り、0.6秒で消える（音なし）
+  // 玉に手を伸ばす場面（約9秒。操作は止める。uranus-orb3.md）。答えの場面（闇の部屋で、頭の上の光る玉の真ん中が黒くなる）のさりげない伏線。
+  // 画面を白く／暗くしない。黒い跡は小さく・薄く・短く（uranus-orb2.md のまま）。文字は選ぶメッセージと最後の知らせだけ。DESIGN.md「天王星」
+  //   2. 寄る（1.2秒）：カメラがゆっくり約2倍に寄る（玉が画面の上寄り、プレイヤーが下寄り）。まわりの音（吹雪の名残り・環境音）を絞る
+  //   3. 手を伸ばす（1.5秒）：背伸びして、ゆっくり上へ。玉の光が少しずつ強くなり、顔と手がうっすら照らされる。指先があと少しの所で0.4秒止まる
+  //   4. 風の予兆（0.6秒）：足もとの雪の粒が裂け目のほうへさらさら流れはじめる。小さな風の音。玉がかすかに揺れる
+  //   5. さらわれる（2秒）：ごうっと風。腕で顔をかばってよろける。玉が柱の先から浮いて、くるくる回りながら風に運ばれる。カメラは玉を追う。
+  //      玉が離れた瞬間、柱の先に小さく薄い黒い跡（0.6秒で消える）
+  //   6. 落ちていく（2秒）：裂け目の上で風から離れて、闇の中へ。光りながら小さく・暗くなる。カメラは裂け目の口の上で止まって見届ける。
+  //      最後に、ずっと下のほうでかすかに一度光る。風がやむ
+  //   7. 戻る（1秒）：カメラがゆっくり元の大きさに戻り、プレイヤーへ。「玉が、裂け目の底へ落ちていった」
+  // 2回目以降（部屋のやり直しのあとなど。GameState.uranusOrbSeen）は、Enter 長押しで飛ばせる
   async orbFalls(orb) {
     const s = this.scene;
     const p = this.player;
+    const cam = s.cameras.main;
     this.busy = true;
     s.busy = true;
     p.lock();
     p.setVelocity(0, 0);
     s.tweens.killTweensOf(orb);
-    const tween = (cfg) => new Promise((r) => s.tweens.add({ ...cfg, onComplete: r }));
+    const live = new Set();
+    let skipping = false;
+    const tween = (cfg) =>
+      new Promise((r) => {
+        const tw = s.tweens.add({ ...cfg, onComplete: () => (live.delete(tw), r()) });
+        if (skipping) tw.timeScale = 1000;
+        live.add(tw);
+      });
     const count = (duration, onUpdate, ease = 'Linear') => tween({ targets: { k: 0 }, k: 1, duration, ease, onUpdate: (tw, o) => onUpdate(o.k) });
+    const wait = (ms) => count(ms, () => {});
+    // 2回目以降：Enter 長押しで飛ばす（残りの動きを一気に終わらせる）
+    let downSince = null;
+    const onDown = (e) => e.code === 'Enter' && downSince === null && (downSince = performance.now());
+    const onUp = (e) => e.code === 'Enter' && (downSince = null);
+    const canSkip = !!GameState.data.uranusOrbSeen;
+    if (canSkip) {
+      window.addEventListener('keydown', onDown);
+      window.addEventListener('keyup', onUp);
+    }
+    const skipWatch = canSkip
+      ? s.time.addEvent({
+          delay: 50,
+          loop: true,
+          callback: () => {
+            if (skipping || downSince === null || performance.now() - downSince < SKIP_HOLD_MS) return;
+            skipping = true;
+            for (const tw of live) tw.timeScale = 1000;
+          },
+        })
+      : null;
+
     const home = { x: orb.x, y: orb.y };
     const cx = (this.crevasse.x0 + this.crevasse.x1) / 2;
+    const mouthY = this.crevasse.y;
     const wind = cx > home.x ? 1 : -1; // 風は裂け目のほうへ吹き抜ける（玉を裂け目の上まで運ぶ）
     const facing = orb.x < p.x ? -1 : 1;
     p.setFlipX?.(facing < 0);
+    const py0 = p.y;
+    const px0 = p.x;
 
-    // 腕（プレイヤーの絵に重ねる）。pose：'reach' 上へ伸ばす / 'shield' 顔の前で横にかばう
+    // カメラ：追うのをやめて、自分で動かす（最後に戻す）
+    const zoom0 = cam.zoom;
+    const zoom1 = zoom0 * 2;
+    const offset0 = { x: cam.followOffset.x, y: cam.followOffset.y };
+    cam.stopFollow();
+    const look = { x: cam.midPoint.x, y: cam.midPoint.y };
+    const centerAt = (x, y) => {
+      look.x = x;
+      look.y = y;
+      cam.centerOn(x, y);
+    };
+
+    // 腕・背伸び・顔の照り（プレイヤーの絵に重ねる）。pose：'reach' 上へ伸ばす（k：0〜1）/ 'shield' 顔の前で横にかばう
     const arm = s.add.graphics().setDepth(10.5);
-    const drawArm = (pose, k = 1) => {
+    const drawArm = (pose, k = 1, lit = 0) => {
       arm.clear();
       const x = Math.round(p.x);
       const y = Math.round(p.y);
       if (pose === 'reach') {
-        const len = Math.round(4 + 10 * k); // 肩（頭の横）から上へ
+        const len = Math.round(4 + 22 * k); // 肩（頭の横）から上へ。指先が玉のすぐ下まで
         arm.fillStyle(0x8fb4e8).fillRect(x + facing * 4 - 1, y - 18 - len, 3, len);
         arm.fillStyle(0xf1c9a5).fillRect(x + facing * 4 - 1, y - 21 - len, 3, 3); // 手
+        if (lit > 0) {
+          // 顔と手が、玉の光でうっすら照らされる（2段。白く飛ばさない）
+          arm.fillStyle(0xfff8e8, 0.1 * lit).fillRect(x - 5, y - 30, 10, 8);
+          arm.fillStyle(0xfff8e8, 0.18 * lit).fillRect(x + facing * 4 - 2, y - 22 - len, 5, 5);
+        }
       } else if (pose === 'shield') {
         arm.fillStyle(0x8fb4e8).fillRect(x - 7, y - 23, 14, 3); // 顔の前に横に
         arm.fillStyle(0xf1c9a5).fillRect(x - wind * 7 - 1, y - 24, 3, 4); // 風上の側に手
       }
     };
-
-    // 1. 手を伸ばす：玉の光が少しだけ強くなる
-    await count(600, (k) => {
-      drawArm('reach', k);
-      this.drawHalo(orb, 1 + 0.4 * k);
-    }, 'Sine.easeOut');
-
-    // 2. 風が吹く：雪の粒が横・斜め上に、裂け目のほうへ流れる。腕で顔をかばって、少しよろける
-    Sound.play('wind', { dur: 1.8 });
-    drawArm('shield');
-    const px0 = p.x;
-    s.tweens.add({ targets: p, x: px0 + wind * 3, duration: 160, yoyo: true, repeat: 1, ease: 'Sine.easeInOut', onUpdate: () => drawArm('shield') });
+    // 雪の粒（足もとから裂け目のほうへ流れる）
     const flakes = [];
-    for (let i = 0; i < 40; i++) {
-      const fx = home.x - wind * (120 + Math.random() * 200) + (Math.random() - 0.5) * 80;
-      const fy = home.y - 40 + Math.random() * 140;
-      const f = s.add.rectangle(fx, fy, 2, 2, 0xf4feff, 0.9).setDepth(10.95);
-      flakes.push(f);
-      s.tweens.add({ targets: f, x: fx + wind * (300 + Math.random() * 220), y: fy - 30 - Math.random() * 90, alpha: 0, duration: 900 + Math.random() * 600, delay: Math.random() * 900, ease: 'Sine.easeIn', onComplete: () => f.destroy() });
-    }
-    // 玉が風にあおられて、柱の先で小さく揺れる
-    await count(300, (k) => {
-      orb.x = home.x + Math.sin(k * 30) * 1.5 * k + wind * 2 * k;
-      this.drawHalo(orb, 1.4);
+    const blow = (n, { low, strong }) => {
+      for (let i = 0; i < n; i++) {
+        const fx = p.x - wind * (20 + Math.random() * (strong ? 160 : 60)) + (Math.random() - 0.5) * 40;
+        const fy = low ? p.body.bottom - 2 - Math.random() * 10 : home.y - 20 + Math.random() * (p.body.bottom - home.y + 30);
+        const f = s.add.rectangle(Math.round(fx / 2) * 2, Math.round(fy / 2) * 2, 2, 2, 0xf4feff, low ? 0.7 : 0.9).setDepth(10.95);
+        flakes.push(f);
+        const tw = s.tweens.add({
+          targets: f,
+          x: fx + wind * (strong ? 260 + Math.random() * 200 : 70 + Math.random() * 60),
+          y: fy - (strong ? 20 + Math.random() * 70 : Math.random() * 6),
+          alpha: 0,
+          duration: (strong ? 700 : 900) + Math.random() * 500,
+          delay: Math.random() * (strong ? 900 : 500),
+          ease: strong ? 'Sine.easeIn' : 'Linear',
+          onComplete: () => f.destroy(),
+        });
+        if (skipping) tw.timeScale = 1000;
+      }
+    };
+
+    // 2. 寄る：玉が画面の上寄り、プレイヤーが下寄り。まわりの音を絞る
+    const room = s.room;
+    const target = { x: (home.x + p.x) / 2, y: (home.y + p.y - 14) / 2 };
+    const from = { ...look };
+    await count(1200, (k) => {
+      cam.setZoom(zoom0 + (zoom1 - zoom0) * k);
+      centerAt(from.x + (target.x - from.x) * k, from.y + (target.y - from.y) * k);
+      if (room) room.hush = 1 - 0.65 * k;
+    }, 'Sine.easeInOut');
+
+    // 3. 手を伸ばす：背伸びして、ゆっくり。玉の光が強くなる。指先があと少しの所で止まる
+    await count(1500, (k) => {
+      p.y = py0 - Math.round(2 * Math.min(1, k * 3)); // 背伸び（2px）
+      drawArm('reach', 0.9 * k, k);
+      this.drawHalo(orb, 1 + 0.8 * k);
+    }, 'Sine.easeInOut');
+    await wait(400);
+
+    // 4. 風の予兆：足もとの雪がさらさら流れはじめる。小さな風の音。玉がかすかに揺れる
+    Sound.play('wind', { dur: 0.9, vol: 0.35 });
+    blow(14, { low: true, strong: false });
+    await count(600, (k) => {
+      orb.x = home.x + Math.sin(k * 26) * 1 * k;
+      drawArm('reach', 0.9, 1);
+      this.drawHalo(orb, 1.8);
     });
 
-    // 3. 玉が風にさらわれる。離れた瞬間、玉があった所に小さな薄い黒い跡が残って、0.6秒で消える
+    this.abyss = true; // 裂け目の闇を見せはじめる（drawCrevasse）
+    // 5. さらわれる：ごうっと風。腕でかばってよろける。玉が浮いて、回りながら運ばれる。カメラは玉を追う
+    Sound.play('wind', { dur: 2.2 });
+    blow(46, { low: false, strong: true });
+    p.y = py0;
+    drawArm('shield');
+    s.tweens.add({ targets: p, x: px0 + wind * 3, duration: 160, yoyo: true, repeat: 2, ease: 'Sine.easeInOut', onUpdate: () => drawArm('shield') });
     const after = s.add.graphics().setDepth(10.85);
     s.tweens.add({
       targets: { a: 1 },
@@ -322,28 +425,72 @@ export class DeepIce {
       onComplete: () => after.destroy(),
     });
     const sx = orb.x;
-    const lift = 50;
-    await count(1200, (k) => {
-      orb.x = sx + (cx - sx) * Phaser.Math.Easing.Sine.InOut(k);
-      orb.y = home.y - Math.sin(k * Math.PI) * lift + (this.crevasse.y - 30 - home.y) * k * k; // 浮いて、裂け目の上まで運ばれる弧
-      orb.angle = wind * 720 * k; // くるくる回る
-      this.drawHalo(orb, 1.3);
-      if (k > 0.4) drawArm(null); // 腕を下ろす
+    const above = mouthY - 40; // 裂け目の口の上
+    const lift = 40;
+    const camFrom = { ...look };
+    await count(2000, (k) => {
+      const e = Phaser.Math.Easing.Sine.InOut(k);
+      orb.x = sx + (cx - sx) * e;
+      orb.y = home.y - Math.sin(k * Math.PI) * lift + (above - home.y) * e;
+      orb.angle = wind * 900 * k; // くるくる回る
+      this.drawHalo(orb, 1.5);
+      // カメラ：寄ったまま、玉に合わせてゆっくり（少し遅れて）横へ
+      const ck = Math.min(1, k * 1.15);
+      centerAt(camFrom.x + (orb.x - camFrom.x) * ck, camFrom.y + (orb.y + 20 - camFrom.y) * ck);
+      if (k > 0.5) drawArm(null);
     });
-    // そこから、光りながら小さくなって落ちていく
+
+    // 6. 落ちていく：裂け目の闇の中へ。光りながら小さく・暗く。カメラは口の上で止まって見届ける。最後に、ずっと下でかすかに一度光る
     Sound.play('fall');
-    await count(900, (k) => {
-      orb.y = this.crevasse.y - 30 + 360 * k * k;
-      orb.setScale(1 - 0.75 * k).setAlpha(1 - 0.6 * k);
-      orb.angle = wind * (720 + 360 * k);
-      this.drawHalo(orb, 1.3 * (1 - k));
+    const camStop = { x: cx, y: mouthY + 30 };
+    const camFrom2 = { ...look };
+    const depth = 130; // 裂け目の闇の中を、画面の下寄りまで（寄ったままでも見えている）
+    await count(1700, (k) => {
+      orb.y = above + (depth + 40) * k * k;
+      orb.x = cx + Math.sin(k * 5) * 2;
+      orb.setScale(1 - 0.8 * k).setAlpha(1 - 0.75 * k);
+      orb.angle = wind * (900 + 300 * k);
+      this.drawHalo(orb, 1.5 * (1 - k));
+      const ck = Math.min(1, k * 2);
+      centerAt(camFrom2.x + (camStop.x - camFrom2.x) * ck, camFrom2.y + (camStop.y - camFrom2.y) * ck);
     });
+    orb.setAlpha(0);
     this.haloG.clear();
+    const glint = s.add.graphics().setDepth(10.85);
+    const gy = above + depth + 50;
+    await count(500, (k) => {
+      const a = Math.sin(k * Math.PI);
+      glint.clear();
+      glint.fillStyle(0xfff8e8, 0.12 * a).fillRect(cx - 3, gy - 3, 6, 6);
+      glint.fillStyle(0xffffff, 0.35 * a).fillRect(cx - 1, gy - 1, 2, 2);
+    });
+    glint.destroy();
+
+    // 7. 戻る：ゆっくり元の大きさに戻り、プレイヤーへ。まわりの音も戻す
+    const camFrom3 = { ...look };
+    await count(1000, (k) => {
+      cam.setZoom(zoom1 + (zoom0 - zoom1) * k);
+      centerAt(camFrom3.x + (p.x - camFrom3.x) * k, camFrom3.y + (p.y - 14 - offset0.y - camFrom3.y) * k);
+      if (room) room.hush = 0.35 + 0.65 * k;
+    }, 'Sine.easeInOut');
+    if (room) room.hush = 1;
+    cam.setZoom(zoom0);
+    cam.startFollow(p, true, 0.15, 0.15);
+    cam.setFollowOffset(offset0.x, offset0.y);
+
+    skipWatch?.remove();
+    if (canSkip) {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+    }
     arm.destroy();
     for (const f of flakes) f.active && f.destroy();
-    orb.setAngle(0);
+    orb.setAngle(0).setAlpha(1).setScale(1);
     p.x = px0;
+    p.y = py0;
 
+    this.abyss = false;
+    GameState.set({ uranusOrbSeen: true });
     this.setState('fell');
     this.orbPlaced = false;
     this.placeOrb();
@@ -390,10 +537,17 @@ export class DeepIce {
     const g = this.g;
     g.clear();
     const cam = this.scene.cameras.main;
-    // 裂け目の口：玉が落ちたあとは、深い暗がりに見える（下から雪が舞い上がる）
-    if (st === 'fell' || st === 'down') {
+    // 裂け目の口：玉が落ちていくとき（abyss）と落ちたあとは、深い暗がりに見える（下から雪が舞い上がる）。
+    // 口から下へ細い闇が続き、底のほうは段々に岩へ溶ける（玉が闇の底へ落ちていくのを見届けられるように。uranus-orb3.md）
+    if (this.abyss) {
       const { x0, x1, y } = this.crevasse;
       for (let k = 0; k < 4; k++) g.fillStyle(0x020814, 0.35 + k * 0.15).fillRect(x0 + k, y + k * 8, x1 - x0 - k * 2, 40 - k * 8);
+    }
+    if (st === 'fell' || st === 'down' || this.abyss) {
+      const { x0, x1, y } = this.crevasse;
+      if (!this.abyss) for (let k = 0; k < 4; k++) g.fillStyle(0x020814, 0.35 + k * 0.15).fillRect(x0 + k, y + k * 8, x1 - x0 - k * 2, 40 - k * 8);
+      g.fillStyle(0x020814, 0.92).fillRect(x0 + 4, y + 32, x1 - x0 - 8, 120);
+      [0.65, 0.4, 0.18].forEach((a, i) => g.fillStyle(0x020814, a).fillRect(x0 + 6 + i * 2, y + 152 + i * 16, x1 - x0 - 12 - i * 4, 16));
       for (let i = 0; i < 10; i++) {
         const u = ((time / 1400 + i * 0.137) % 1 + 1) % 1;
         const sx = x0 + 4 + ((i * 37) % Math.max(1, x1 - x0 - 8)) + Math.sin(time / 300 + i) * 6;

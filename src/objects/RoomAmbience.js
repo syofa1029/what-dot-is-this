@@ -823,7 +823,7 @@ const URANUS = {
     const inDeep = deep ? deep.inDeep(p) : false;
     const w = a.features.snow?.weatherAt(time) ?? { phase: 'calm' };
     const calm = w.phase === 'calm';
-    a.calmLoop.setLevel(calm && !inDeep ? 1 : 0);
+    a.calmLoop.setLevel(calm && !inDeep ? a.scene.room?.hush ?? 1 : 0);
     const gg = a.glintG;
     gg.clear();
     const fx = a.fxG;

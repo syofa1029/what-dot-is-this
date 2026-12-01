@@ -938,6 +938,9 @@ export class RoomFeatures {
         Math.abs(player.y - 14 - n.y) < (n.rangeY ?? 34),
     );
     if (note) return () => this.readNote(note);
+    // 天王星：崖の上の玉（真下で↑。uranus-orb3.md）
+    const orbAct = this.deep?.orbAction(player);
+    if (orbAct) return orbAct;
     // 天王星のロープ・雪庇のサングラス
     const snowAct = this.snow?.actionNear(player);
     if (snowAct) return snowAct;

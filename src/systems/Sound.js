@@ -232,7 +232,7 @@ const SFX = {
   drip: () => tone({ type: 'triangle', f0: 950, f1: 600, dur: 0.07, vol: 0.1 }),
 
   // ボス戦前のムービー
-  wind: (o = {}) => noise({ dur: o.dur ?? 2.5, vol: 0.2, filter: 'bandpass', f0: 250, f1: 1300, q: 1.2, swell: true }),
+  wind: (o = {}) => noise({ dur: o.dur ?? 2.5, vol: 0.2 * (o.vol ?? 1), filter: 'bandpass', f0: 250, f1: 1300, q: 1.2, swell: true }),
   deepHum: (o = {}) => tone({ type: 'triangle', f0: 55, dur: o.dur ?? 3, vol: 0.09, attack: 0.8 }),
   compress: (o = {}) => {
     const d = o.dur ?? 2;

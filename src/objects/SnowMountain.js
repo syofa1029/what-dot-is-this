@@ -332,7 +332,7 @@ export class SnowMountain {
     }
     this.fog.setAlpha(fog * z);
     this.frost.setAlpha(frost * z);
-    this.wind?.setLevel(wind * z);
+    this.wind?.setLevel(wind * z * (this.scene.room?.hush ?? 1)); // hush：玉に手を伸ばす場面で、まわりの音を絞る（uranus-orb3.md）
   }
 
   // ---------- 吹雪の周期 ----------
