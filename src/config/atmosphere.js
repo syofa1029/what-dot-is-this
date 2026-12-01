@@ -83,6 +83,8 @@ export const AMBIENCE = {
   venus: { tintDepth: 9.5, particles: { heat: 8, wisps: 12, rain: 22 } }, // 熱のかげろう・霧の筋・届かない雨（温度の色は霧より下）
   saturn: { particles: { sparks: 30, ripples: 8, drops: 12 } }, // 輪のきらめき・波紋・しぶき
   jupiter: { particles: { gusts: 10, transit: 1 } }, // プレイヤーのまわりの風の筋・影の通過
+  // 天王星は上の雪山だけ（深い層は ATMOSPHERE.uranus）。breath は粒の数（息1つが4粒なので、息は3つまで）
+  uranus: { particles: { glints: 8, breath: 12, steps: 20, sift: 14 } }, // 雪のきらめき・吐く息・足あと・流れ落ちる雪
 };
 export function ambienceCount(cfg) {
   return Object.values(cfg.particles ?? {}).reduce((n, v) => n + v, 0);

@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { TILE } from '../config/planets.js';
 import { ROOM_TEMPERATURE, AMBIENCE } from '../config/atmosphere.js';
 import { Sound } from '../systems/Sound.js';
+import { T } from '../systems/CircleMap.js';
 
 // 深海の部屋以外の、玉集め（探索）の部屋の「部屋の空気」（quality3.md、DESIGN.md の各部屋の「部屋の空気」）。
 // 深海の部屋の Atmosphere は「画面を暗くして光で抜く」作りなので、明るい部屋には重すぎる。こちらは暗さを足さず、
@@ -787,4 +788,116 @@ const JUPITER = {
   },
 };
 
-const ROOMS = { earth: EARTH, mercury: MERCURY, mars: MARS, venus: VENUS, saturn: SATURN, jupiter: JUPITER };
+// ======================================================================
+// 1-7. 傾いた部屋（天王星）の雪山（上半分だけ。深い氷の底は Atmosphere と DeepIce のまま触らない）
+//   吹雪の周期・予兆・凍る・氷塊・薄氷は変えない。予兆（旗竿の旗・雪の流れ・画面のふちの霜）より目立たせない
+//   A：雪と氷の面に、ときどき小さなきらめき
+//   B：吐く息が白く見える（2〜3秒おき）。雪の床に足あとが残る
+//   C：静かなときに、岩棚のふちから雪がさらさらと流れ落ちる（小さな雪崩のかけら。当たり判定なし）
+//   D：静かなときの、かすかな風の音（吹雪の音は今のまま）
+// ======================================================================
+const URANUS = {
+  build(a) {
+    a.glintG = a.graphics(0.5);
+    a.stepG = a.graphics(0.3);
+    a.fxG = a.graphics(10.45);
+    a.breath = [];
+    a.steps = [];
+    a.lastStepX = null;
+    a.sift = [];
+    a.calmLoop = a.loop('roomAir', { f: 900, q: 1.4, max: 0.018, lfo: 0.11 });
+  },
+
+  update(a, time, dt, p, view) {
+    const deep = a.features.deep;
+    const below = deep ? view.y > deep.topY : false; // 画面ぜんぶが深い層
+    const inDeep = deep ? deep.inDeep(p) : false;
+    const w = a.features.snow?.weatherAt(time) ?? { phase: 'calm' };
+    const calm = w.phase === 'calm';
+    a.calmLoop.setLevel(calm && !inDeep ? 1 : 0);
+    const gg = a.glintG;
+    gg.clear();
+    const fx = a.fxG;
+    fx.clear();
+    if (below) return;
+    // A. 雪と氷の面のきらめき（同時に glints 個まで）
+    let n = 0;
+    for (const [x, y, t] of a.floorTops(view, 1, (t) => t.index === T.SNOW || t.index === T.ICE)) {
+      if (deep && y > deep.topY) continue;
+      const h = Math.sin(x * 0.173 + y * 0.311) * 43758.5453;
+      const tw = Math.sin(time / 650 + (h - Math.floor(h)) * 60);
+      if (tw < 0.93 || n >= a.cfg.particles.glints) continue;
+      n++;
+      const gx = x + 3 + Math.floor((h - Math.floor(h)) * 10);
+      const k = (tw - 0.93) / 0.07;
+      gg.fillStyle(0xffffff, 0.9 * k).fillRect(gx, y - 3, 1, 5).fillRect(gx - 2, y - 1, 5, 1);
+    }
+    // B. 吐く息（2〜3秒おき。凍っているあいだは出ない）
+    if (!p.frozen && !inDeep && !a.paused()) {
+      a.every('breath', time, [2000, 3000], () => {
+        if (a.breath.length >= a.cfg.particles.breath / 4) a.breath.shift(); // 息1つは4粒
+        const f = p.flipX ? -1 : 1;
+        a.breath.push({ x: p.x + f * 6, y: p.y - 22, f, t: 0 });
+      });
+    }
+    a.breath = a.breath.filter((b) => {
+      b.t += dt;
+      if (b.t > 1.3) return false;
+      const k = b.t / 1.3;
+      for (let i = 0; i < 4; i++) {
+        const x = b.x + b.f * (k * 14 + i * 2) + Math.sin(i * 2 + b.t * 3) * 2;
+        const y = b.y - k * 8 + (i - 1.5) * (1 + k * 3);
+        fx.fillStyle(0xf4fbff, 0.55 * (1 - k)).fillRect(snap(x), snap(y), 2, 2);
+      }
+      return true;
+    });
+    // B. 雪の床の足あと（8秒でゆっくり消える）
+    const under = a.layer.getTileAtWorldXY(p.x, p.body.bottom + 4);
+    if (p.body.blocked.down && under?.index === T.SNOW && Math.abs(p.body.velocity.x) > 20) {
+      if (a.lastStepX === null || Math.abs(p.x - a.lastStepX) >= 12) {
+        a.lastStepX = p.x;
+        if (a.steps.length >= a.cfg.particles.steps) a.steps.shift();
+        a.steps.push({ x: snap(p.x + (a.steps.length % 2 ? 2 : -2)), y: Math.round(p.body.bottom), t: time });
+      }
+    } else if (!p.body.blocked.down) a.lastStepX = null;
+    const sg = a.stepG;
+    sg.clear();
+    a.steps = a.steps.filter((st) => {
+      const k = 1 - (time - st.t) / 8000 - (w.phase === 'storm' ? 0.4 : 0); // 吹雪のあいだは早く埋まる
+      if (k <= 0) return false;
+      sg.fillStyle(0x9ab8cc, 0.7 * k).fillRect(st.x - 2, st.y, 4, 2);
+      return true;
+    });
+    // C. 静かなときに、岩棚のふちから雪がさらさら流れ落ちる（9〜16秒おき。画面の中の、ふちが空いている所）
+    if (calm && !inDeep) {
+      a.every('sift', time, [9000, 16000], () => {
+        const tops = a.floorTops(view, 1).filter(([x, y]) => {
+          if (deep && y > deep.topY) return false;
+          for (const side of [-1, 1]) if (!a.solidAt(x + TILE / 2 + side * TILE, y + 2) && !a.solidAt(x + TILE / 2 + side * TILE, y + TILE + 2)) return true;
+          return false;
+        });
+        if (!tops.length) return;
+        const [x, y] = tops[Math.floor(Math.random() * tops.length)];
+        const side = !a.solidAt(x + TILE * 1.5, y + 2) ? 1 : -1;
+        const ex = side > 0 ? x + TILE : x;
+        for (let i = 0; i < a.cfg.particles.sift; i++) a.sift.push({ x: ex + side * Math.random() * 3, y: y + 1, vx: side * (6 + Math.random() * 10), vy: 10 + Math.random() * 20, delay: i * 0.09, life: 1.6 });
+        Sound.play('snowSift');
+      }, 6000);
+    }
+    a.sift = a.sift.filter((d) => {
+      if (d.delay > 0) {
+        d.delay -= dt;
+        return true;
+      }
+      d.life -= dt;
+      d.vy += 120 * dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      if (d.life <= 0 || a.solidAt(d.x, d.y)) return false;
+      fx.fillStyle(0xf4fbff, 0.8 * Math.min(1, d.life)).fillRect(snap(d.x), snap(d.y), 2, 2);
+      return true;
+    });
+  },
+};
+
+const ROOMS = { earth: EARTH, mercury: MERCURY, mars: MARS, venus: VENUS, saturn: SATURN, jupiter: JUPITER, uranus: URANUS };
