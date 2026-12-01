@@ -1,6 +1,7 @@
 import { buildCourse } from '../stages/escape.js';
 import { FONT } from '../config/planets.js';
 import { Sound } from '../systems/Sound.js';
+import { Tornado } from './Tornado.js';
 
 // 回し車（EscapeWheelScene）の星ごとの障害物と演出（DESIGN.md「逃走パート」の「星ごとの回し車」）。
 // 置き場所は src/stages/escape.js の buildCourse。座標はすべてコースの位置 s（前への距離 px）と、床からの高さ h（px、上が正）。
@@ -286,14 +287,13 @@ export class WheelFeatures {
       const q = scene.toScreen(b.s, pool.top - 8 + Math.sin(time / 600 + i * 1.7) * 1.5);
       this.ballImgs[i].setPosition(q.x, q.y).setRotation(q.rot).setVisible(true).setDisplaySize(26, 26);
     });
-    // 上昇気流（木星）：光る柱と、のぼっていく光の粒
+    // 上昇気流（木星）：探索の部屋と同じ竜巻の漏斗（Tornado.js。mars-tornado.md）。効く範囲（s〜s+w、床から top）は前の光る柱のまま。
+    // 竜巻は前への距離 s を横、−高さを縦にして描き、四角を輪の曲がった座標（quad）に置きかえる。映っていない竜巻は描かない
     for (const u of c.updrafts) {
-      scene.sector(g, u.s, u.s + u.w, 0, u.top, 0xfff0c0, 0.13);
-      for (let k = 0; k < 8; k++) {
-        const h = ((time / 3 + k * 47) % u.top);
-        const q = scene.toScreen(u.s + 8 + ((k * 37) % (u.w - 16)), h);
-        g.fillStyle(0xfff8e0, 0.7).fillRect(q.x - 1, q.y - 5, 2, 10);
-      }
+      if (!u.tornado) u.tornado = new Tornado(scene, { x0: u.s, x1: u.s + u.w, top: -u.top, ground: 0 }, { graphics: false, dir: scene.sign });
+      const q = scene.toScreen(u.s + u.w / 2, 0);
+      if (Math.abs(q.a) > scene.win + (u.w * 1.5) / scene.R) continue;
+      u.tornado.draw(time, null, (x, y, w, h, color, alpha) => scene.quad(g, x, x + w, -(y + h), -y, color, alpha));
     }
     // 扉（木星）：探索で閉ざされていた扉と同じ見た目。逃走中は開いていて、奥に嵐が見える
     if (c.door) {
