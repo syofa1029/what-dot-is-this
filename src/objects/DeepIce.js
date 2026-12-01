@@ -5,11 +5,14 @@ import { GameState } from '../systems/GameState.js';
 import { Sound } from '../systems/Sound.js';
 import { dust } from '../systems/Feel.js';
 import { uranusProgress } from './SnowMountain.js';
+import { drawSunHalo, drawAfterimage } from '../systems/SunGlow.js';
 
 // 傾いた部屋（天王星）の、下半分の「深い氷の底」（uranus2.md、DESIGN.md「天王星」の「深い氷の底」）。stage.deep を読む。
 //
 // 流れ（obs.uranus.deep：なし → 'fell' → 'down' → 'done'）
-//   崖の上   玉に手を伸ばした瞬間、崖のふちの雪が割れて、玉が転がって裂け目（クレバス）の底へ落ちていく（操作は止める。約2.5秒）→ 'fell'
+//   崖の上   玉は台座から伸びた細い氷の柱の先、頭より上（ジャンプでは届かない）に浮かぶ。真下に来ると、手を伸ばす →
+//            まぶしくなる → 裂け目から風が吹き上がって玉が飛ばされ、裂け目の底へ → 玉があった所に黒い跡が残って消える
+//            （操作は止める。約5秒。orbFalls。答えの場面の伏線：DESIGN.md「天王星」）→ 'fell'
 //            裂け目のふちには、下から冷たい風が吹き上がって雪が舞う。ふちに立つと、カメラが少し下へ寄る。自分で飛び込むまで、どこへでも戻れる
 //   飛び込む  クレバスに落ちると（'fell' のあいだは、岸へ戻されるかわりに）暗転して、深い層の区間5の上へ落ちる → 'down'
 //   区間5    降ってくる結晶と、吹き上げ（下へ）。区間6：いちばん底（静か。玉）。区間7：玉を取ると、底から白い凍りの前線がせり上がる（上へ逃げる）
@@ -30,9 +33,14 @@ const CRYSTAL_WARN = 600; // 天井がきらっと光る（予告）
 const CRYSTAL_FALL = 560; // 落ちる速さ（px/秒）
 const CRYSTAL_LIFE = 5000; // 刺さってから砕けるまで
 const ZOOM = { s5: 0.85, s6: 1, s7: 1.1 }; // 区間ごとのカメラの倍率（ゆっくり切り替える）
+// 玉の高さ：台座の上の面からこれだけ上。台座のすぐ上（頭の4px上）に棚の石があるので、玉と柱は棚の手前に描く（当たり判定はない）。
+// 棚が天井になるので、ジャンプでは届かない
+const ORB_RISE = 60;
+const HALO_S = 0.8; // 玉の光の輪の大きさ（闇の部屋の白く輝く玉の 0.8 倍）
+const REACH_X = 30; // 玉の真下（左右これ以内）に来たら、場面が始まる
 
 export class DeepIce {
-  constructor(scene, { cfg, toWorld, layer, player, snow, objects, colliders }) {
+  constructor(scene, { cfg, toWorld, layer, player, snow, objects, colliders, pedestal }) {
     this.scene = scene;
     this.cfg = cfg;
     this.toWorld = toWorld;
@@ -55,6 +63,12 @@ export class DeepIce {
     this.frontG = scene.add.graphics().setDepth(10.7); // 凍りの前線
     this.glowG = scene.add.graphics().setDepth(-1); // いちばん底の、ほのかに暖かい光
     objects.push(this.g, this.crystalG, this.iceG, this.frontG, this.glowG);
+    // 崖の上の玉：台座から伸びる細い氷の柱と、玉のまわりの光（まわりの雪がうっすら照らされる）
+    this.pedestal = pedestal;
+    this.pillarG = scene.add.graphics().setDepth(9.3); // プレイヤーより奥
+    this.haloG = scene.add.graphics().setDepth(10.9); // 玉（11）のすぐ下
+    objects.push(this.pillarG, this.haloG);
+    this.drawPillar();
 
     // 結晶（決まった場所・決まった周期）。刺さったら、薄い当たり判定の足場になる（上に乗れる）
     this.crystals = cfg.crystals.map((c, i) => {
@@ -144,6 +158,8 @@ export class DeepIce {
     const st = this.state;
     const deep = this.inDeep(p);
     this.placeOrb();
+    if (!st && !this.busy) this.drawHalo(this.scene.room?.orb, 0.55);
+    else if (!this.busy) this.haloG.clear();
     // 崖の上：玉に手を伸ばすと、玉が裂け目へ落ちる
     if (!st && !paused && !this.busy) this.checkOrbReach(p);
     // 裂け目のふち：下の暗がり・吹き上がる雪・カメラが少し下へ
@@ -175,6 +191,15 @@ export class DeepIce {
     const orb = this.scene.room?.orb;
     if (!orb || this.orbPlaced) return;
     const st = this.state;
+    // まだ落ちていない：台座の上の、氷の柱の先（頭より上）
+    if (!st && this.pedestal && !this.orbRaised) {
+      this.scene.tweens.killTweensOf(orb);
+      const y = this.pedestal.y - ORB_RISE;
+      orb.setPosition(this.pedestal.x, y);
+      this.scene.tweens.add({ targets: orb, y: y - 3, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      this.orbRaised = true;
+      return;
+    }
     if (st === 'fell' || st === 'down') {
       this.scene.tweens.killTweensOf(orb);
       const [x, y] = this.W(this.cfg.orbRest[0], this.cfg.orbRest[1]);
@@ -184,34 +209,170 @@ export class DeepIce {
     }
   }
 
+  // 玉の真下（左右 REACH_X 以内、台座の高さ）に来たら始まる。跳んで近づいても、玉に触れる前に始まる
   checkOrbReach(p) {
     const orb = this.scene.room?.orb;
     if (!orb || GameState.data.orbs.uranus) return;
-    if (Math.hypot(p.x - orb.x, p.y - 14 - orb.y) < 40) this.orbFalls(orb);
+    const ped = this.pedestal;
+    const under = ped ? Math.abs(p.x - ped.x) < REACH_X && p.body.bottom > ped.y - ORB_RISE - 60 && p.body.bottom < ped.y + 24 : Math.hypot(p.x - orb.x, p.y - 14 - orb.y) < 40;
+    if (under) this.orbFalls(orb);
   }
 
-  // 玉に手を伸ばした瞬間：崖のふちの雪が割れて、玉が転がり、裂け目の底へ光りながら小さくなっていく（約2.5秒。操作は止める）
+  // 台座から上へ伸びる細い氷の柱（先に玉が浮かぶ。玉が飛ばされたあとも柱は残る）。当たり判定はない（台座は動かさない）
+  drawPillar() {
+    const g = this.pillarG;
+    const ped = this.pedestal;
+    g.clear();
+    if (!ped) return;
+    const x = Math.round(ped.x);
+    const top = Math.round(ped.y - ORB_RISE + 12);
+    const h = Math.round(ped.y) - top;
+    g.fillStyle(0x7fc8dc, 0.9).fillRect(x - 3, top + 10, 6, h - 10);
+    g.fillStyle(0x9ae0ee, 0.95).fillRect(x - 2, top, 4, h);
+    g.fillStyle(0xe8fcff, 0.9).fillRect(x - 2, top + 2, 1, h - 4);
+    g.fillStyle(0x7fc8dc, 0.9).fillRect(x - 5, Math.round(ped.y) - 6, 10, 6); // 根もと
+    g.fillStyle(0xc8f4fa, 1).fillRect(x - 3, top - 2, 6, 3); // 先の小さな受け皿
+  }
+
+  // 玉のまわりの光（場面の前は、いつもうっすら）
+  drawHalo(orb, k) {
+    const g = this.haloG;
+    g.clear();
+    if (!orb || k <= 0) return;
+    g.setAlpha(Math.min(1, k));
+    drawSunHalo(g, orb.x, orb.y, HALO_S * (k > 1 ? 1 + (k - 1) * 0.5 : 1));
+  }
+
+  // 玉に手を伸ばす場面（約5秒。操作は止める）。答えの場面（闇の部屋で、頭の上の光る玉の真ん中が黒くなる）と同じ構図・同じ絵にする伏線。
+  // 文字は出さない（最後の知らせは前のまま）。DESIGN.md「天王星」
+  //   1. 手を伸ばす（1秒）：カメラが、玉が上のまん中・プレイヤーがその下に来るように動いて、少し寄る（1.1倍）
+  //   2. まぶしくなる（1秒）：まわりが少し暗くなり、玉の光が強くなる（闇の部屋の玉と同じ光の輪。SunGlow.drawSunHalo）
+  //   3. 風が吹く（0.5秒）：まぶしさがいちばん強くなり（画面が白っぽく光る）、裂け目のほうから冷たい風が吹き上がる。
+  //      雪が下から上へ舞う。腕で顔をかばう
+  //   4. 玉が飛ばされる（1秒）：浮き上がって弧をえがき、裂け目へ落ちていく（光りながら小さくなる）
+  //   5. 黒い跡（1.5秒）：白さが引いていくなか、玉があった所に黒い円と薄い輪が残る（答えの場面の、白く光ったあとに残るものと同じ。
+  //      SunGlow.drawAfterimage）。ゆらいで消える。玉のうしろは暗い空なので、白さの上でないと黒い跡が見えない
   async orbFalls(orb) {
     const s = this.scene;
     const p = this.player;
+    const cam = s.cameras.main;
     this.busy = true;
     s.busy = true;
     p.lock();
     p.setVelocity(0, 0);
     s.tweens.killTweensOf(orb);
-    Sound.play('crack');
-    Sound.play('rumble', { dur: 2.4 });
-    s.cameras.main.shake(700, 0.006);
-    for (let i = 0; i < 6; i++) dust(s, orb.x + (Math.random() - 0.5) * 30, orb.y + 16, { count: 3, color: 0xf4feff, depth: 9 });
+    const tween = (cfg) => new Promise((r) => s.tweens.add({ ...cfg, onComplete: r }));
+    const count = (duration, onUpdate, ease = 'Linear') => tween({ targets: { k: 0 }, k: 1, duration, ease, onUpdate: (tw, o) => onUpdate(o.k) });
+    const home = { x: orb.x, y: orb.y };
+    const facing = orb.x < p.x ? -1 : 1;
+    p.setFlipX?.(facing < 0);
+
+    // 腕（プレイヤーの絵に重ねる）。pose：'reach' 上へ伸ばす / 'shield' 顔の前で横にかばう
+    const arm = s.add.graphics().setDepth(10.5);
+    const drawArm = (pose, k = 1) => {
+      arm.clear();
+      const x = Math.round(p.x);
+      const y = Math.round(p.y);
+      if (pose === 'reach') {
+        const len = Math.round(6 + 12 * k); // 肩（頭の横）から上へ
+        arm.fillStyle(0x8fb4e8).fillRect(x + facing * 4 - 1, y - 18 - len, 3, len);
+        arm.fillStyle(0xf1c9a5).fillRect(x + facing * 4 - 1, y - 21 - len, 3, 3); // 手
+      } else if (pose === 'shield') {
+        arm.fillStyle(0x8fb4e8).fillRect(x - 7, y - 23, 14, 3); // 顔の前に横に
+        arm.fillStyle(0xf1c9a5).fillRect(x - facing * 7 - 1, y - 24, 3, 4);
+      }
+    };
+
+    // 1. 手を伸ばす。カメラは、玉が上のまん中・プレイヤーがその下に来るように
+    Sound.play('glint');
+    cam.stopFollow();
+    cam.setFollowOffset(0, 0);
+    cam.pan(home.x, home.y + 70, 1000, 'Sine.easeInOut');
+    cam.zoomTo(1.1, 1000, 'Sine.easeInOut');
+    await count(1000, (k) => drawArm('reach', k), 'Sine.easeOut');
+
+    // 2. まぶしくなる：まわりが少し暗くなり、玉の光の輪が広がる
+    const shade = s.add.rectangle(0, 0, 960, 540, 0x000814, 0).setOrigin(0).setScrollFactor(0).setDepth(10.8);
+    Sound.play('heartbeat', { vol: 0.35 }); // 答えの場面で真ん中が黒くなるときの音（心臓）を、小さく
+    await count(1000, (k) => {
+      shade.setFillStyle(0x000814, 0.38 * k);
+      this.drawHalo(orb, 0.55 + k * 0.95);
+      orb.setScale(1 + 0.15 * k);
+    }, 'Sine.easeIn');
+
+    // 3. 風が吹く：裂け目のほうから、冷たい風が吹き上がる。雪の粒が下から上へ。腕で顔をかばう
     const cx = (this.crevasse.x0 + this.crevasse.x1) / 2;
-    await new Promise((r) => s.tweens.add({ targets: orb, x: cx, angle: 540, duration: 1000, ease: 'Quad.easeIn', onComplete: r }));
+    Sound.play('wind', { dur: 1.4 });
+    Sound.play('updraftWarn');
+    cam.shake(500, 0.003);
+    drawArm('shield');
+    // まぶしさがいちばん強い：画面が白っぽく光る（このあと、黒い跡を残してゆっくり引いていく）
+    const glare = s.add.rectangle(0, 0, 960, 540, 0xffffff, 0).setOrigin(0).setScrollFactor(0).setDepth(10.82);
+    s.tweens.add({ targets: glare, fillAlpha: 0.88, duration: 260, ease: 'Sine.easeIn' });
+    const flakes = [];
+    for (let i = 0; i < 46; i++) {
+      const fx = home.x - 180 + Math.random() * (cx - home.x + 260);
+      const fy = this.pedestal.y + 30 + Math.random() * 80;
+      const f = s.add.rectangle(fx, fy, 2, 2, 0xb8d8e8, 0.95).setDepth(10.95);
+      flakes.push(f);
+      s.tweens.add({ targets: f, y: fy - 220 - Math.random() * 160, x: fx - 40 - Math.random() * 60, alpha: 0, duration: 800 + Math.random() * 700, delay: Math.random() * 400, ease: 'Sine.easeOut', onComplete: () => f.destroy() });
+    }
+    await count(500, (k) => {
+      // まぶしさは、ここでいちばん強い。玉は風にあおられて小さく震える
+      this.drawHalo(orb, 1.5 + 0.1 * Math.sin(k * 30));
+      orb.x = home.x + Math.sin(k * 40) * 2 * k;
+    });
+
+    // 4. 玉が飛ばされる：浮き上がって弧をえがき、裂け目へ（光りながら小さくなる）。黒い跡は、玉が離れたらすぐ現れる
+    const after = s.add.graphics().setDepth(10.85);
+    const fade = { a: 0 };
+    const drawAfter = (time) => {
+      after.clear();
+      after.setAlpha(fade.a);
+      // 少しゆらぐ（答えの場面の黒い点と同じ、にじんで揺れる感じ）
+      drawAfterimage(after, home.x + Math.sin(time / 90) * 1.2, home.y + Math.cos(time / 130) * 0.8, 26, 0.75);
+    };
+    const flight = count(1000, (k) => {
+      const e = Phaser.Math.Easing.Sine.InOut(k);
+      orb.x = home.x + (cx - home.x) * e;
+      orb.y = home.y - Math.sin(k * Math.PI) * 60 + (this.crevasse.y - 8 - home.y) * k * k; // 浮き上がって、裂け目の口へ落ちる弧
+      orb.setScale(1.15 - 0.45 * k);
+      orb.angle = 360 * k;
+      this.drawHalo(orb, 1.5 * (1 - k) + 0.3);
+      shade.setFillStyle(0x000814, 0.38 * (1 - k));
+      glare.setFillStyle(0xffffff, 0.88 - 0.18 * k);
+      fade.a = Phaser.Math.Clamp(k * 3, 0, 1);
+      drawAfter(s.time.now);
+    });
+    s.time.delayedCall(250, () => drawArm(null)); // 腕を下ろす
+    await flight;
     Sound.play('fall');
-    await new Promise((r) => s.tweens.add({ targets: orb, y: orb.y + 360, scale: 0.25, alpha: 0.35, duration: 1500, ease: 'Quad.easeIn', onComplete: r }));
+    // 裂け目の底へ（前と同じ見せ方）。そのあいだ、黒い跡がゆらいで、ゆっくり消える
+    this.haloG.clear();
+    s.tweens.add({ targets: orb, y: orb.y + 360, scale: 0.2, alpha: 0.35, duration: 1300, ease: 'Quad.easeIn' });
+
+    // 5. 黒い跡が残って、ゆっくり消える
+    await count(1500, (k) => {
+      glare.setFillStyle(0xffffff, 0.7 * (1 - Phaser.Math.Easing.Sine.Out(k)));
+      fade.a = 1 - Phaser.Math.Easing.Sine.In(k);
+      drawAfter(s.time.now);
+    });
+    after.destroy();
+    arm.destroy();
+    shade.destroy();
+    glare.destroy();
+    for (const f of flakes) f.active && f.destroy();
     orb.setAngle(0);
+
     this.setState('fell');
     this.orbPlaced = false;
     this.placeOrb();
     this.snow?.toast('玉が、裂け目の底へ落ちていった');
+    // カメラを戻す（倍率は updateCamera がゆっくり 1 へ戻す）
+    cam.pan(p.x, p.y, 500, 'Sine.easeInOut');
+    await new Promise((r) => s.time.delayedCall(520, r));
+    cam.startFollow(p, true, 0.15, 0.15);
+    this.zoomK = 1;
     this.busy = false;
     s.busy = false;
     p.unlock();

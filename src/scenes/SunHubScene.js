@@ -15,6 +15,7 @@ import { WHISPERS, unrestLevel } from '../config/story.js';
 import { openJournal } from './JournalScene.js';
 import { rememberClue } from '../objects/Observer.js';
 import { autoSocket, riddleReady } from '../systems/Progress.js';
+import { drawSunHalo, SUN_CORE } from '../systems/SunGlow.js';
 
 // 闇の部屋の明かり：中心が透明で、ふちへ向かって黒が残る（RenderTexture の erase に使う）
 function ensureLightTextures(scene) {
@@ -602,8 +603,8 @@ export class SunHubScene extends Phaser.Scene {
     const oy = this.riddle.stele.top - 64;
     const orb = this.add.container(ox, oy).setDepth(30);
     const glow = this.add.graphics();
-    for (let k = 5; k >= 1; k--) glow.fillStyle(0xfff8e8, 0.05 * (6 - k)).fillCircle(0, 0, 14 + k * 9);
-    const core = this.add.circle(0, 0, 14, 0xfffdf4);
+    drawSunHalo(glow, 0, 0); // 天王星の玉の場面と同じ光の輪（SunGlow.js）
+    const core = this.add.circle(0, 0, 14, SUN_CORE);
     const eye = this.add.graphics(); // 表面の小さな黒い点（目が開くとここが目になる）
     const lines = this.add.graphics();
     lines.lineStyle(1, 0x8a8478, 0.6);

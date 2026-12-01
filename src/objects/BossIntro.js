@@ -4,6 +4,7 @@ import { PLANET_ORDER } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 import { drawOrb } from '../systems/Orbs.js';
 import { Music } from '../systems/Music.js';
+import { drawAfterimage } from '../systems/SunGlow.js';
 
 // ボス戦の前のムービー（DESIGN.md「ボス戦」の「登場」）。文字は出さない（名前はまだ明かさない）。
 //
@@ -319,9 +320,7 @@ export class BossMovie {
     const dotG = this.keep(scene.add.graphics().setScrollFactor(0).setDepth(D + 3));
     const drawDot = (glow = 0) => {
       dotG.clear();
-      if (dot.r <= 0) return;
-      if (glow > 0) dotG.fillStyle(0x3a0a10, 0.35 * glow).fillCircle(dot.x, dot.y, dot.r * 1.8);
-      dotG.fillStyle(0x000000, 1).fillCircle(dot.x, dot.y, dot.r);
+      drawAfterimage(dotG, dot.x, dot.y, dot.r, glow); // 天王星の玉の場面と同じ絵（SunGlow.js）
     };
     const shape = this.keep(scene.add.graphics().setScrollFactor(0).setDepth(D + 4));
 

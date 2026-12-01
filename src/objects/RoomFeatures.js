@@ -141,7 +141,9 @@ export class RoomFeatures {
       this.snow = new SnowMountain(scene, { cfg: stage.snow, cm, toWorld: this.toWorld, layer, player, objects: this.objects, colliders: this.colliders, mode });
       // 下半分の深い氷の底（uranus2.md。逃走パートでは通らない）
       if (stage.deep && mode !== 'escape') {
-        this.deep = new DeepIce(scene, { cfg: stage.deep, toWorld: this.toWorld, layer, player, snow: this.snow, objects: this.objects, colliders: this.colliders });
+        // pedestal：台座の上の面のまん中（玉はこの上の、氷の柱の先に浮かぶ）
+        const pedestal = { x: mapX + (cm.pedestal.col + 1) * TILE, y: mapY + cm.pedestal.row * TILE };
+        this.deep = new DeepIce(scene, { cfg: stage.deep, toWorld: this.toWorld, layer, player, snow: this.snow, objects: this.objects, colliders: this.colliders, pedestal });
         this.snow.onCrevasse = () => this.deep.onCrevasse();
       }
     }
