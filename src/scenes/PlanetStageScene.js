@@ -1288,7 +1288,7 @@ export class PlanetStageScene extends Phaser.Scene {
           room.membraneWarned = true;
           this.say(OBSERVER_TEXT.membrane);
         } else if (d > 70) room.membraneWarned = false;
-      } else if (d < 20) this.pickUpOrb(room);
+      } else if (d < 20 && !room.features.deep?.orbLocked) this.pickUpOrb(room); // 天王星：崖の上の玉は、手を伸ばす場面のあとまで取れない
     }
 
     // 縦の部屋（天王星）：扉をくぐったら画面が傾いて部屋へ。部屋のてっぺんの穴まで登ったらエレベーターへ

@@ -34,9 +34,9 @@ const CRYSTAL_WARN = 600; // 天井がきらっと光る（予告）
 const CRYSTAL_FALL = 560; // 落ちる速さ（px/秒）
 const CRYSTAL_LIFE = 5000; // 刺さってから砕けるまで
 const ZOOM = { s5: 0.85, s6: 1, s7: 1 }; // 区間ごとのカメラの倍率（ゆっくり切り替える）
-// 玉の高さ：台座の上の面からこれだけ上。台座のすぐ上（頭の4px上）に棚の石があるので、玉と柱は棚の手前に描く（当たり判定はない）。
-// 棚が天井になるので、ジャンプでは届かない
-const ORB_RISE = 60;
+// 玉の高さ：台座の上の面からこれだけ上（uranus3.md：崖の上の右寄り、頭の上が広くあいた所に移して、少し下げた）。
+// 跳べば届く高さだが、手を伸ばす場面のあとまでは取れない（room.orbLocked）
+const ORB_RISE = 44;
 const REACH_X = 30; // 玉の真下（左右これ以内）で↑を押すと、選ぶメッセージが出る
 const SKIP_HOLD_MS = 700; // 2回目以降、Enter をこれだけ押し続けると場面を飛ばす
 
@@ -108,6 +108,11 @@ export class DeepIce {
 
   setState(v) {
     GameState.set({ obs: { ...(GameState.data.obs ?? {}), uranus: { ...uranusProgress(), deep: v } } });
+  }
+
+  // 崖の上の玉は、まだ裂け目へ落ちていないあいだは取れない（跳べば届く高さなので。uranus3.md）
+  get orbLocked() {
+    return !this.state;
   }
 
   inDeep(p) {
