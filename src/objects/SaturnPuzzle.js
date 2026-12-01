@@ -613,6 +613,7 @@ export class SaturnPuzzle {
     }
     this.stopWheel();
     scene.tweens.add({ targets: [this.vortex, ...this.drainBubbles.map((o) => o.g)], alpha: 1, duration: 900 });
+    this.drainSound?.stop(0.3); // 鳴っていたら止めてから（2つ重ならないように）
     this.drainSound = Sound.start('drainLoop');
     return ['レバーを引いた。\n……ごとん、と水の底で音がして、栓にしていた鉄球が浮き上がってきた。', '水が、また穴へ吸い込まれていく。'];
   }

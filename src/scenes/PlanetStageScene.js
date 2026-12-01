@@ -78,6 +78,14 @@ export class PlanetStageScene extends Phaser.Scene {
       this.sys.events.on('render', () => this.unzoomUi(false));
     }
 
+    // 場面が閉じるとき（部屋のやり直し・フィナーレで死んだあとの作り直し・ほかの場面へ移るとき）は destroyRoom が呼ばれないので、
+    // 部屋で鳴らし続けていた音（深海の環境音・渦・玉座のうなり・吹雪・深い層の吹き上げと前線・水門・部屋の空気など）を、ここで必ず止める
+    this.events.once('shutdown', () => {
+      this.roomSounds?.stop(0.3);
+      this.roomSounds = null;
+      Sound.setMuffle(null); // 深海の部屋のこもり
+    });
+
     this.elevator = new Elevator(this);
     this.elevator.setCount(GameState.data.revolutions);
 
@@ -167,6 +175,9 @@ export class PlanetStageScene extends Phaser.Scene {
       o.destroy();
     });
     this.player.stepProbe = null;
+    // 部屋の物の destroy で止めそこねた音も、ここで止める
+    this.roomSounds?.stop(0.3);
+    this.roomSounds = null;
     this.room = null;
     this.inVertical = false;
   }
@@ -174,6 +185,8 @@ export class PlanetStageScene extends Phaser.Scene {
   // opts.done：逃走パートで、もう星珠を取った後（岩は崩れていて、溶岩はいっぱい）
   buildRoom(planetId, opts = {}) {
     this.destroyRoom();
+    // この部屋で鳴らす音のまとまり（destroyRoom と、場面が閉じるときに止める）
+    this.roomSounds = Sound.beginScope();
     const planet = PLANETS[planetId];
     const cm = buildCircleMap(planet, STAGES[planetId] ?? null);
     const ph = GameState.data.phase;

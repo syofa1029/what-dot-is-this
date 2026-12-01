@@ -4,6 +4,8 @@
 //   Sound.play(name, o)   効果音を1回鳴らす（名前は下の SFX の表）
 //   Sound.start(name, o)  鳴り続ける音（溶岩のうなり など）。戻り値の stop(秒) でフェードして止める
 //   Sound.stopAll(秒)     鳴り続けている音をすべて止める
+//   Sound.beginScope()    まとまりを開く。このあと Sound.start で鳴らした音はまとまりに入り、まとまりの stop(秒) で全部止まる
+//                         （玉集めの部屋：PlanetStageScene が部屋ごとに開き、部屋を壊すときと場面が閉じるときに閉じる）
 //   Sound.toggle()        M キー：音のオン／オフ（セーブに保存。BGM も一緒に消える）
 //   Sound.musicBus        BGM（Music.js）の出力先。効果音より小さい
 //   Sound.setMuffle(hz)   効果音をこもらせる（高い音を削る。hz より上を削る。null で元に戻す）。深海の部屋（Atmosphere）が使う
@@ -21,6 +23,9 @@ let noiseBuf = null;
 let muffle = null; // 効果音のこもり（lowpass）。sfxBus → muffle → master
 let muffleHz = null;
 const loops = new Set();
+// 今の「まとまり」（beginScope）。Sound.start で鳴らした音は、そのとき開いているまとまりにも入る。
+// まとまりを閉じる（scope.stop）と、その中でまだ鳴っている音をすべて止める（部屋を作り直すとき・場面が閉じるときの止め忘れを防ぐ）
+let scope = null;
 
 function now() {
   return ctx.currentTime;
@@ -966,6 +971,7 @@ export const Sound = {
         },
       };
       loops.add(handle);
+      scope?.add(handle);
       return handle;
     } catch {
       return dummy;
@@ -981,6 +987,29 @@ export const Sound = {
   // 効果音の名前の一覧（確かめる用）
   names() {
     return Object.keys(SFX);
+  },
+
+  // まとまりを開く（前のまとまりは閉じない。閉じるのは、開いた側の責任）
+  beginScope() {
+    const set = new Set();
+    const sc = {
+      add: (h) => set.add(h),
+      stop(fade = 0.3) {
+        for (const h of set) h.stop(fade); // もう止まっている音は、何もしない
+        set.clear();
+        if (scope === sc) scope = null;
+      },
+      get size() {
+        return [...set].filter((h) => loops.has(h)).length;
+      },
+    };
+    scope = sc;
+    return sc;
+  },
+
+  // 鳴り続けている音の数（確かめる用）
+  get loopCount() {
+    return loops.size;
   },
 
   stopAll(fade = 0.3) {

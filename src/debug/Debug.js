@@ -20,11 +20,13 @@
 import { PLANET_ORDER, RING, offsetOf, displayRoomName } from '../config/planets.js';
 import { ESCAPE_ORDER } from '../stages/escape.js';
 import { GameState } from '../systems/GameState.js';
+import { Sound } from '../systems/Sound.js';
 
 const ALL_ITEMS = ['tape', 'rustyKey', 'solarFilter'];
 
 export function installDebug(game) {
   window.GameState = GameState; // 画面の確認用（コンソールから状態を見る・変える）
+  window.Sound = Sound; // 画面の確認用（鳴り続けている音の数：Sound.loopCount）
   window.__game = game; // 画面の確認用（コンソールから場面を触る）
   const hud = document.createElement('div');
   Object.assign(hud.style, {
