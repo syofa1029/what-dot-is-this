@@ -13,7 +13,7 @@ import { STAGES } from '../src/stages/index.js';
 import { OBSERVERS } from '../src/config/story.js';
 import { CLUES, CLUE_KIND } from '../src/config/clues.js';
 import { autoSocket, riddleReady } from '../src/systems/Progress.js';
-import { ATMOSPHERE, AMBIENCE, PARTICLE_CAP, particleCount, ambienceCount } from '../src/config/atmosphere.js';
+import { ATMOSPHERE, AMBIENCE, PARTICLE_CAP, particleCount, ambienceCount, tornadoCount } from '../src/config/atmosphere.js';
 
 const BODY_W = 12;
 const BODY_H = 26;
@@ -786,7 +786,8 @@ for (const [id, cfg] of Object.entries(ATMOSPHERE)) {
 }
 // quality3.md：深海の部屋以外の部屋の空気（RoomAmbience）。天王星は深い層（ATMOSPHERE）と合わせて数える
 for (const [id, cfg] of Object.entries(AMBIENCE)) {
-  const n = ambienceCount(cfg) + (ATMOSPHERE[id] ? particleCount(ATMOSPHERE[id]) : 0);
+  // 上昇気流の竜巻（mars-tornado.md）の砂と風の線も、同じ部屋の粒として数える
+  const n = ambienceCount(cfg) + (ATMOSPHERE[id] ? particleCount(ATMOSPHERE[id]) : 0) + tornadoCount(STAGES[id]?.updrafts?.length ?? 0);
   if (n > PARTICLE_CAP) {
     failed = true;
     console.log(`NG  ${id} の部屋の空気（quality3）：粒・生き物が ${n}（${PARTICLE_CAP} まで）`);

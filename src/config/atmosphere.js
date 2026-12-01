@@ -87,6 +87,13 @@ export const AMBIENCE = {
   // 天王星は上の雪山だけ（深い層は ATMOSPHERE.uranus）。breath は粒の数（息1つが4粒なので、息は3つまで）
   uranus: { particles: { glints: 8, breath: 12, steps: 20, sift: 14 } }, // 雪のきらめき・吐く息・足あと・流れ落ちる雪
 };
+// 上昇気流の竜巻の絵（mars-tornado.md。嵐の部屋）：1本ぶんの しま・足もとの砂と小石・まわりの風の線。
+// 粒（砂と小石・風の線）は、上昇気流の本数ぶんを部屋の空気と合わせて PARTICLE_CAP まで（npm run check）
+export const TORNADO = { stripes: 9, grains: 18, lines: 6 };
+export function tornadoCount(n) {
+  return n * (TORNADO.grains + TORNADO.lines);
+}
+
 export function ambienceCount(cfg) {
   return Object.values(cfg.particles ?? {}).reduce((n, v) => n + v, 0);
 }

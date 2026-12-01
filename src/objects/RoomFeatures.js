@@ -9,6 +9,7 @@ import { DeepIce } from './DeepIce.js';
 import { SaturnPuzzle } from './SaturnPuzzle.js';
 import { CrackedWalls } from './CrackedWalls.js';
 import { ThroneHall } from './ThroneHall.js';
+import { Tornado } from './Tornado.js';
 import { Sound } from '../systems/Sound.js';
 import { isRequestDone, markRequestDone } from './Observer.js';
 import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
@@ -265,20 +266,20 @@ export class RoomFeatures {
     );
     this.objects.push(...this.tailStreaks);
 
-    // 上昇気流：地面から top の高さまでの光る柱。中に入ると持ち上げられる
+    // 上昇気流：地面から top の高さまで。中に入ると持ち上げられる。
+    // 見た目は竜巻の漏斗（mars-tornado.md。Tornado.js）。効く範囲（x0〜x1・top）は前の光る柱と同じ
     this.updrafts = (stage.updrafts ?? []).map((u) => {
       const [x0, top] = this.toWorld(u.from, u.top);
       const [x1] = this.toWorld(u.to + 1, 0);
       const ground = this.mapY + Math.min(...Array.from({ length: u.to - u.from + 1 }, (_, i) => this.cm.terrainSurface[PAD + u.from + i])) * TILE;
-      const col = scene.add.rectangle(x0, top, x1 - x0, ground - top, 0xfff0c0, 0.12).setOrigin(0).setDepth(-0.5);
-      const parts = Array.from({ length: 10 }, (_, i) => {
-        const r = scene.add.rectangle(x0 + 4 + Math.random() * (x1 - x0 - 8), ground - Math.random() * (ground - top), 2, 10, 0xfff8e0, 0.7).setDepth(-0.4);
-        scene.tweens.add({ targets: r, y: top, duration: 700 + Math.random() * 500, repeat: -1, onRepeat: () => (r.y = ground), delay: i * 70 });
-        return r;
-      });
-      this.objects.push(col, ...parts);
-      return { x0, x1, top, ground };
+      const foot = this.mapY + Math.max(...Array.from({ length: u.to - u.from + 1 }, (_, i) => this.cm.terrainSurface[PAD + u.from + i])) * TILE;
+      const d = { x0, x1, top, ground, foot };
+      d.tornado = new Tornado(scene, d);
+      this.objects.push(d.tornado.g);
+      return d;
     });
+    // そばに近いほど大きくなる、低い「ごおお」（深海の渦と同じ音を小さく）
+    this.tornadoRoar = this.updrafts.length ? Sound.start('vortexRoar') : null;
 
     // 落雷：設定と、いま落ちている（予告中・落ちた直後の）雷
     this.lightning = stage.lightning ?? null;
@@ -316,6 +317,16 @@ export class RoomFeatures {
       player.body.setVelocityY(Math.max(player.body.velocity.y - 4200 * dt, -560));
       player.canGlide = true;
     }
+    // 竜巻の絵と、いちばん近い竜巻の音（漏斗の中心から 360px で消える。中にいると いちばん大きい）
+    const view = scene.cameras.main.worldView;
+    let near = Infinity;
+    for (const u of this.updrafts) {
+      u.tornado.update(time, dt, view, true);
+      const dx = Math.max(0, Math.abs(cx - (u.x0 + u.x1) / 2) - (u.x1 - u.x0) / 2);
+      const dy = Math.max(0, u.top - player.body.bottom, player.body.bottom - u.ground - 40);
+      near = Math.min(near, Math.hypot(dx, dy));
+    }
+    this.tornadoRoar?.setLevel(inRoom && !paused ? Math.max(0, 1 - near / 360) * 0.55 : 0);
 
     if (this.lightning) this.updateLightning(time, player, inRoom, paused);
   }
@@ -1004,6 +1015,8 @@ export class RoomFeatures {
       player.canGlide = false;
       player.body.setAllowGravity(true);
     }
+    this.tornadoRoar?.stop(0.3);
+    this.tornadoRoar = null;
     if (this.breathVignette) {
       this.scene.cameras.main.postFX?.remove(this.breathVignette);
       this.breathVignette = null;
