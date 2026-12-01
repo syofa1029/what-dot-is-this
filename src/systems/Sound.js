@@ -359,6 +359,27 @@ const SFX = {
   },
   // 目覚め：時計の秒針「チッ」
   tick: () => tone({ type: 'square', f0: 2400, dur: 0.012, vol: 0.018 }),
+  // ---- 部屋の空気（quality3.md。RoomAmbience）：どれも小さく ----
+  // 水星：熱くなる・冷えるで、床や岩が「ぱきっ」と小さくきしむ
+  ping: () => {
+    noise({ dur: 0.04, vol: 0.05, filter: 'highpass', f0: 3200 });
+    tone({ type: 'triangle', f0: 1700 + Math.random() * 500, f1: 1200, dur: 0.05, vol: 0.025 });
+  },
+  // 水星：明るさが切り替わるときの低いうなり
+  lowHum: () => tone({ type: 'sine', f0: 58, f1: 52, dur: 1.4, vol: 0.05, attack: 0.3 }),
+  // 遠い雷（ごく小さく。金星・木星）
+  farThunder: () => {
+    noise({ dur: 1.6, vol: 0.035, filter: 'lowpass', f0: 260, f1: 90, attack: 0.15 });
+    tone({ type: 'triangle', f0: 48, f1: 36, dur: 1.2, vol: 0.04, attack: 0.2 });
+  },
+  // 火星：砂がさらさら鳴る（砂嵐の前）
+  sandHiss: () => noise({ dur: 1.1, vol: 0.035, filter: 'highpass', f0: 3800, f1: 2600, swell: true }),
+  // 土星：水の小さなしぶき・波紋
+  ripple: () => tone({ type: 'sine', f0: 620 + Math.random() * 200, f1: 380, dur: 0.09, vol: 0.03 }),
+  // 土星：回し車（水車）のきしみ
+  wheelCreak: () => tone({ type: 'triangle', f0: 180, f1: 150, dur: 0.35, vol: 0.025, vib: { rate: 20, depth: 10 } }),
+  // 天王星：雪がさらさら流れ落ちる
+  snowSift: () => noise({ dur: 1.4, vol: 0.025, filter: 'highpass', f0: 4200, f1: 3000, swell: true }),
   // 目覚め：寝息（すう……）
   breath: () => noise({ dur: 1.3, vol: 0.035, filter: 'lowpass', f0: 500, f1: 900, swell: true }),
   // ボスの目のまばたき（攻撃のあと。第1〜3段階で同じ音）：小さく、はっきりした「ぱち」
@@ -540,6 +561,42 @@ const SFX = {
 
 // ---------- 鳴り続ける音 ----------
 const LOOPS = {
+  // 部屋の空気（quality3.md。RoomAmbience）：部屋ごとの小さな環境音。o.f：ノイズの帯の高さ（Hz）、o.q：帯の狭さ、
+  // o.hum：低い音の高さ（Hz。なければ鳴らさない）、o.max：いちばん大きいときの音量（小さく）、o.lfo：ゆっくりふくらむ速さ（Hz）
+  roomAir: (o = {}) => {
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    const sw = ctx.createGain();
+    sw.gain.value = 0.8;
+    const nodes = [];
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = o.f ?? 400;
+    f.Q.value = o.q ?? 0.8;
+    src.connect(f).connect(sw);
+    nodes.push(src);
+    if (o.hum) {
+      const h = ctx.createOscillator();
+      h.type = 'sine';
+      h.frequency.value = o.hum;
+      const hg = ctx.createGain();
+      hg.gain.value = o.humVol ?? 0.6;
+      h.connect(hg).connect(sw);
+      nodes.push(h);
+    }
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = o.lfo ?? 0.09;
+    const lg = ctx.createGain();
+    lg.gain.value = 0.3;
+    lfo.connect(lg).connect(sw.gain);
+    nodes.push(lfo);
+    sw.connect(g).connect(sfxBus);
+    for (const n of nodes) n.start();
+    return { gain: g, nodes, max: o.max ?? 0.05 };
+  },
   // ボスが現れるムービーの円環：玉が1つ現れるたびに1つ重ねる低い音（o.f：高さ）。少しずらした2つの音でうなる
   orbTone: (o = {}) => {
     const f = o.f ?? 55;

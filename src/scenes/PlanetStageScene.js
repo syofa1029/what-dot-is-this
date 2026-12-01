@@ -23,6 +23,7 @@ import { openJournal } from './JournalScene.js';
 import { drawOrbitDiagram } from '../objects/OrbitDiagram.js';
 import { NOTE_TEXT_COLOR } from '../config/clues.js';
 import { Atmosphere } from '../objects/Atmosphere.js';
+import { RoomAmbience } from '../objects/RoomAmbience.js';
 import { FINALE_ZOOM } from '../config/atmosphere.js';
 
 const BANNER_Y = 60; // 部屋の名前の表示の高さ（画面に固定）
@@ -158,6 +159,7 @@ export class PlanetStageScene extends Phaser.Scene {
       this.room.membrane.destroy();
     }
     this.room.atmo?.destroy();
+    this.room.ambience?.destroy();
     this.room.features.destroy(this.player);
     this.room.stub?.forEach((o) => o.destroy());
     this.room.escapeObjs?.forEach((o) => {
@@ -258,6 +260,8 @@ export class PlanetStageScene extends Phaser.Scene {
       const ent = STAGES[planetId]?.throneHall?.entrance;
       this.room.atmo = new Atmosphere(this, { planet, cm, mapX, mapY, features, orbAt: () => this.room?.orb ?? null, throneEntranceCol: ent ? ent.col + 2 : null });
     }
+    // ほかの部屋の空気（quality3.md。暗さを足さない軽い作り。玉集めの部屋だけ）
+    if (mode === 'explore' && RoomAmbience.enabledFor(planetId)) this.room.ambience = new RoomAmbience(this, { planet, cm, mapX, mapY, features, player: this.player });
     if (mode === 'escape') this.setupEscapeRoom(opts.done);
     if (mode === 'finale') this.setupFinaleRoom();
     // 観測者（探索と、逃走パートの部屋。海王星のフィナーレにはいない。天王星の逃走パートにもいない）。頼みを聞くまでは、玉の台座を薄い膜が覆う
@@ -1179,6 +1183,7 @@ export class PlanetStageScene extends Phaser.Scene {
     const room = this.room;
     room?.features.update(time, delta, p);
     room?.atmo?.update(time, delta, p);
+    room?.ambience?.update(time, delta, p);
     // BGM：エレベーターの中で扉が閉まっているときは機械の音、それ以外はその部屋の曲
     this.registry.set('hudBig', this.elevator.isInside(p)); // エレベーターの中では、被弾数（タイムとハート）を大きく出す
     // 深い氷の底（天王星の下の層）では音楽を消して、環境音だけ

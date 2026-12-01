@@ -74,6 +74,15 @@ ATMOSPHERE.uranus = {
   silhouettes: false,
 };
 
+// 深海の部屋以外の、玉集めの部屋の「部屋の空気」（quality3.md。src/objects/RoomAmbience.js）。
+// 暗さを足さない軽い作り。particles：部屋ごとの粒・生き物の数（合わせて PARTICLE_CAP まで。npm run check で確かめる）
+export const AMBIENCE = {
+  earth: { particles: { dust: 26 } }, // 窓の光の中のほこり
+};
+export function ambienceCount(cfg) {
+  return Object.values(cfg.particles ?? {}).reduce((n, v) => n + v, 0);
+}
+
 // 粒・魚・泡の数の上限（合わせて。quality2.md「120まで」）。npm run check で確かめる
 export const PARTICLE_CAP = 120;
 export function particleCount(cfg) {
