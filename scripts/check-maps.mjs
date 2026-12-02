@@ -391,6 +391,40 @@ function checkStates(id, planet, cm, states) {
       if (got.length) out.push(`${st.label}：「${ur.label}」に行けてしまう（${got.length} か所。例 col ${(got[0][0] / TILE - PAD).toFixed(1)}, row ${(got[0][1] / TILE - PAD).toFixed(2)}）`);
     }
     if (!st.goal && !r.startCanReturn) out.push(`${st.label}：扉へ戻れない`);
+    // enclosedScan（uranus-clip.md）：範囲の中の「立てる所」を全部出発点にして、ふつうに行ける所（この状態の扉・出発点から行ける所）へ
+    // 戻れない所（閉じこめられる所。すり抜けて落ちたら出られない所）を探す
+    if (st.enclosedScan) {
+      const E = st.enclosedScan;
+      const { data } = cm;
+      const extra = (st.solids ?? []).map((b) => ({ c0: PAD + b.col0, c1: PAD + b.col1, r0: PAD + b.row0, r1: PAD + b.row1 }));
+      const cleared = new Set((st.clears ?? []).map(([c, rr]) => `${PAD + c},${PAD + rr}`));
+      const solid = (c, rr) => rr < 0 || rr >= data.length || c < 0 || c >= data[0].length || (data[rr][c] >= 0 && !cleared.has(`${c},${rr}`)) || extra.some((b) => c >= b.c0 && c <= b.c1 && rr >= b.r0 && rr <= b.r1);
+      const R = data.length / 2;
+      const seeds = [];
+      for (let rr = E.row0; rr <= E.row1; rr++) {
+        for (let c = E.col0; c <= E.col1; c++) {
+          const gc = PAD + c;
+          const gr = PAD + rr;
+          if (Math.hypot(gc + 0.5 - R, gr - R) > R - 4) continue;
+          // 落ちたら戻される所（voids：水・穴・クレバスの中）と、わざと閉じている所（E.ignore：逃走パートの棚の上など）は数えない
+          const inRect = (v, a, b) => c >= v.col0 && c <= v.col1 && rr >= a && rr <= b;
+          if ((st.voids ?? []).some((v) => inRect(v, v.row, v.rowEnd + 1)) || (E.ignore ?? []).some((v) => inRect(v, v.row0, v.row1))) continue;
+          if (solid(gc, gr) && !solid(gc, gr - 1) && !solid(gc, gr - 2)) seeds.push([(gc + 0.5) * TILE, gr * TILE]);
+        }
+      }
+      const normal = new Set(r.nodeMap.keys());
+      const r3 = run(st, {}, seeds);
+      const ok = r3.reach((k) => normal.has(k));
+      const stuck = seeds.filter(([x, y]) => {
+        const k = r3.keyOf(x, y);
+        return r3.nodeMap.has(k) && !ok.has(k);
+      });
+      st.enclosedCount = seeds.length;
+      if (stuck.length) {
+        const cells = [...new Set(stuck.map(([x, y]) => `(${Math.floor(x / TILE) - PAD}, ${y / TILE - PAD})`))];
+        out.push(`${st.label}：閉じこめられる所 ${cells.length} か所（立てる所 ${seeds.length} のうち）：${cells.join(' ')}`);
+      }
+    }
     // needs：これを1つ外すと、玉に届かなくなる（expect: 'door' なら戻れない場所ができる、'goal' なら次へ進めなくなる）こと。
     // 外しても成り立つなら、飾りになっている
     for (const nd of st.needs ?? []) {
@@ -404,6 +438,7 @@ function checkStates(id, planet, cm, states) {
   const urText = states.flatMap((st) => (st.unreachable ?? []).map((ur) => `${st.label}に${ur.label}`));
   const noGoalText = states.filter((st) => st.expectNoGoal).map((st) => st.label);
   const timedText = states.flatMap((st) => (st.timed ?? []).map((tc) => tc.label));
+  const scanText = states.filter((st) => st.enclosedScan).map((st) => `${st.label}（立てる所 ${st.enclosedCount} か所を調べた）`);
   return {
     id,
     nodes: results.reduce((a, r) => a + r.nodes, 0),
@@ -420,7 +455,8 @@ function checkStates(id, planet, cm, states) {
       (needText.length ? `  1つ外すと行けなくなる（確かめた）：${needText.join('・')}` : '') +
       (urText.length ? `  入れない（確かめた）：${urText.join('・')}` : '') +
       (noGoalText.length ? `  先へ進めない（確かめた）：${noGoalText.join('・')}` : '') +
-      (timedText.length ? `  時間つき（確かめた）：${timedText.join('・')}` : ''),
+      (timedText.length ? `  時間つき（確かめた）：${timedText.join('・')}` : '') +
+      (scanText.length ? `  閉じこめられる所はない（確かめた）：${scanText.join('・')}` : ''),
   };
 }
 

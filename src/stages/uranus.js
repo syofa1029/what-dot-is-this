@@ -92,7 +92,7 @@ rect(56, 68, S4_FLOOR, S4_FLOOR, 'thinice'); // 薄氷の原（歩けば割れ�
 rect(56, 68, 39, 39, 'stone'); // 薄氷の下の冷たい水の底（row 37〜38 が水）
 rect(69, 125, S4_FLOOR, S4_FLOOR, 'snow'); // 区間4の床（雪）。列126〜131 は、下の区間Cから雪玉に乗って上がってくるすき間
 rect(132, 148, S4_FLOOR, S4_FLOOR, 'snow');
-rect(40, 51, 29, 39, 'stone'); // 左のすみ（円のふちとのあいだ）
+rect(40, 51, S4_L, 39, 'stone'); // 左のすみ（円のふちとのあいだ。L_D の左に、出られないすき間が残らないように）
 
 // ---------- 区間C：転がすと大きくなる雪玉（左から右へ）----------
 //   雪の棚（row 40）の雪玉（1マス）を右へ転がす（雪の上を5マス転がるたびに1段大きくなる）。棚の穴（3マス）から下の氷の床へ落とし、
@@ -493,6 +493,9 @@ const checkStates = [
     goal: { col0: 78, col1: CLIFF_EDGE, row: CLIFF }, // 崖の上（玉の側）
     orb: true,
     unreachable: [DEEP_AREA], // 裂け目に飛び込む前は、深い層には入れない
+    // uranus-clip.md：雪山の立てる所を全部調べて、すり抜けて落ちても、ふつうに行ける所へ戻れること（閉じこめられる所がないこと）
+    //   ignore：崖の上の、ひびの岩でふさがれた棚の上（逃走パートの通り道。探索ではわざと入れないようにしている）
+    enclosedScan: { col0: 8, col1: 160, row0: PLATEAU - 14, row1: S1_FLOOR, ignore: [{ col0: 79, col1: 90, row0: 0, row1: LEDGE }] },
   },
   {
     // 玉が裂け目へ落ちたあと：崖のふちから自分で飛び込むと、区間5の上（L0）へ落ちる
@@ -682,6 +685,17 @@ export default {
       { col: 37, row: B_FLOOR, blocks: ['bb'] },
       { col: 89, row: C_SHELF, blocks: ['ball'] },
       { col: 82, row: S4_FLOOR, blocks: ['s4b'] },
+    ],
+    // 区間（uranus-clip.md）：体が床や氷塊をすり抜けたら、いた区間の入口（entry）へ戻し、その区間の氷塊・雪玉（blocks）も元に戻す。
+    // 範囲は足の位置（列・行）。先に書いた物が勝つ
+    sections: [
+      { id: 's1', col0: 92, col1: 155, row0: S2_FLOOR + 2, row1: S1_FLOOR, entry: [150.5, S1_FLOOR], blocks: [] },
+      { id: 's2', col0: 92, col1: 148, row0: S2_EXIT + 2, row1: S2_FLOOR + 1, entry: [106.5, S2_FLOOR], blocks: ['s2'] },
+      { id: 'a', col0: 91, col1: 148, row0: C_FLOOR + 1, row1: S2_EXIT, entry: [144.5, S2_EXIT], blocks: [] },
+      { id: 's3', col0: 10, col1: 93, row0: B_FLOOR + 1, row1: S3_FLOOR + 1, entry: [91.5, S3_FLOOR], blocks: ['b1', 'b2', 'b3'] },
+      { id: 'b', col0: 28, col1: 85, row0: C_FLOOR + 1, row1: B_FLOOR + 2, entry: [31.5, B_FLOOR], blocks: ['bb'] },
+      { id: 'c', col0: 75, col1: 131, row0: S4_FLOOR + 1, row1: C_FLOOR, entry: [82.5, C_FLOOR], blocks: ['ball'] },
+      { id: 's4', col0: 40, col1: 148, row0: S4_NOTCH - 2, row1: S4_FLOOR + 2, entry: [140.5, S4_FLOOR], blocks: ['s4b'] },
     ],
     // 霜の床（uranus3.md B）：氷塊がゆっくり滑る（人には氷と同じ）
     frost: [{ col0: 46, col1: 63, row: B_FLOOR }],

@@ -417,6 +417,7 @@ export class SnowMountain {
     // 足元が氷・薄氷なら滑る（Player.js の onIce）
     p.onIce = this.slipUnder(p);
     if (!paused) {
+      this.unstick(p);
       this.updateFreeze(delta, p, inZone);
       this.updateBlocks(time, delta, p);
       this.updateThinIce(time, delta, p);
@@ -675,6 +676,13 @@ export class SnowMountain {
         continue;
       }
       if (bl.state === 'move') {
+        // 進む先の列に人が入ってきたら、その手前（いた所）で止まる。人を壁に押しつけて重ならないように（uranus-clip.md）
+        const lead = bl.dir > 0 ? bl.c + bl.n : bl.c - 1;
+        if (this.playerIn(lead, lead, bl.r, bl.r + bl.n - 1, 1)) {
+          bl.s.body.reset(this.gx(bl.c), this.gy(bl.r));
+          this.stopBlock(bl);
+          continue;
+        }
         const tx = this.gx(bl.tc);
         if ((bl.dir > 0 && bl.s.x >= tx) || (bl.dir < 0 && bl.s.x <= tx)) {
           bl.c = bl.tc;
@@ -682,6 +690,12 @@ export class SnowMountain {
           this.afterStep(bl, p);
         }
       } else if (bl.state === 'fall') {
+        // 落ちる先に人がいたら、その上で止まる（人の上に落ちて重ならないように）
+        if (this.playerIn(bl.c, bl.c + bl.n - 1, bl.tr + bl.n - 1, bl.tr + bl.n - 1, 1)) {
+          bl.s.body.reset(this.gx(bl.c), this.gy(bl.r));
+          this.stopBlock(bl);
+          continue;
+        }
         const ty = this.gy(bl.tr);
         if (bl.s.y >= ty) {
           bl.r = bl.tr;
@@ -876,7 +890,10 @@ export class SnowMountain {
     g.clear();
     for (const br of this.branches) {
       if (w.phase === 'storm') br.grow = Math.min(1, br.grow + this.dtMs / this.cfg.cycle.storm);
-      const solid = time < br.solidUntil;
+      // 体と重なっている所には現れない（体が離れるまで待つ。上に立っているのはよい。uranus-clip.md）
+      const pb = p.body;
+      const inside = pb.right > br.x0 && pb.left < br.x1 && pb.bottom > br.y + 2 && pb.top < br.y + 6;
+      const solid = time < br.solidUntil && !(inside && !br.z.body.enable);
       if (br.z.body.enable !== solid) br.z.body.enable = solid;
       if (!solid && br.solidUntil && time >= br.solidUntil) {
         // 崩れ落ちる
@@ -949,7 +966,7 @@ export class SnowMountain {
     const cells = new Set();
     const tryAt = (c, r) => {
       for (const cc of [c, c + 1]) {
-        if (!this.inDriftArea(cc, r) || solid(cc, r) || !snowFloor(cc, r + 1) || this.playerIn(cc, cc, r, r)) return;
+        if (!this.inDriftArea(cc, r) || solid(cc, r) || !snowFloor(cc, r + 1)) return;
       }
       cells.add(`${c},${r}`).add(`${c + 1},${r}`);
     };
@@ -963,21 +980,32 @@ export class SnowMountain {
     }
     // 氷塊・雪玉（2マス以上）
     for (const bl of this.blocks) if (bl.state === 'rest' && bl.n >= 2) tryAt(bl.c + bl.n, bl.r + bl.n - 1);
-    if (!cells.size) return;
-    for (const k of cells) {
-      const [c, r] = k.split(',').map(Number);
+    // 体と重なる所には、すぐには積もらない（体が離れたら積もる。次の予兆まで待つ。uranus-clip.md）
+    this.pendingDrifts = [...cells].map((k) => k.split(',').map(Number));
+    this.placeDrifts();
+  }
+
+  placeDrifts() {
+    if (!this.pendingDrifts?.length) return;
+    const L = this.layer;
+    this.pendingDrifts = this.pendingDrifts.filter(([c, r]) => {
+      if (L.getTileAt(c, r)?.collides || this.blockAt(c, r)) return false;
+      if (this.playerIn(c, c, r, r)) return true;
       L.putTileAt(T.SNOW, c, r).setCollision(true, true, true, true);
       this.drifts.push({ c, r, gone: 0 });
       dust(this.scene, this.gx(c) + 8, this.gy(r) + 12, { count: 3, color: 0xf4feff, depth: 9 });
-    }
+      return false;
+    });
   }
 
   // 予兆が始まった：吹きだまりが、ゆっくり崩れて消える（1.2秒。点滅してから）
   crumbleDrifts(time) {
+    this.pendingDrifts = [];
     for (const d of this.drifts) if (!d.gone) d.gone = time + 1200;
   }
 
   updateDrifts(time) {
+    this.placeDrifts();
     const g = this.driftG;
     g.clear();
     this.drifts = this.drifts.filter((d) => {
@@ -1005,6 +1033,91 @@ export class SnowMountain {
       for (let i = 0; i < 4; i++) g.fillStyle(0xffffff, 0.9).fillRect(x + ((c * 7 + i * 5) % 14), y + 2 + ((i * 3 + c) % 3) * 2, 2, 2);
     }
     this.objects.push(g);
+  }
+
+  // ---------- めり込み・すり抜け（uranus-clip.md） ----------
+  // 1. 体が岩・氷塊・雪玉のマスに重なっていたら、いちばん近い空いている所へ押し出す（まず上へ、次に左右へ。下へは押し出さない）。
+  //    押し出せなければ、いた区間の入口へ戻す
+  // 2. 1フレームで床（岩の上の面・止まっている氷塊の上）を通りぬけて下へ落ちたら、その区間の入口へ戻す（区間の氷塊・雪玉も元に戻す）。
+  //    ふつうに穴から落ちる・飛び降りるのは今のまま。場面の切り替えなどで一気に動いたとき（20px より大きい）は数えない
+  solidIn(x, y, w, h, m = 2) {
+    const x0 = x + m;
+    const x1 = x + w - m;
+    const y0 = y + m;
+    const y1 = y + h - m;
+    if (this.layer.getTilesWithinWorldXY(x0, y0, x1 - x0, y1 - y0, { isColliding: true }).length) return true;
+    return this.blocks.some((bl) => x0 < bl.s.x + bl.n * TILE && x1 > bl.s.x && y0 < bl.s.y + bl.n * TILE && y1 > bl.s.y);
+  }
+
+  // 前のフレームの足（yPrev）から今の足（yNow）までのあいだに、上の面がある床を横切ったか
+  crossedFloor(x0, x1, yPrev, yNow) {
+    const tiles = this.layer.getTilesWithinWorldXY(x0, yPrev, x1 - x0, yNow - yPrev, { isColliding: true });
+    if (tiles.some((t) => {
+      const top = t.pixelY + this.layer.y;
+      return top >= yPrev - 1 && top < yNow - 3 && !this.layer.getTileAt(t.x, t.y - 1)?.collides;
+    })) return true;
+    return this.blocks.some((bl) => bl.state === 'rest' && bl.s.y >= yPrev - 1 && bl.s.y < yNow - 3 && x0 < bl.s.x + bl.n * TILE && x1 > bl.s.x);
+  }
+
+  unstick(p) {
+    const b = p.body;
+    const prev = this.prevBottom;
+    this.prevBottom = b.bottom;
+    if (p.locked) return;
+    const dy = prev == null ? 0 : b.bottom - prev;
+    if (dy > 3 && dy <= 20 && this.crossedFloor(b.left + 2, b.right - 2, prev, b.bottom)) {
+      this.backToSection(p);
+      return;
+    }
+    if (!this.solidIn(b.x, b.y, b.width, b.height)) {
+      if (p.onGround) this.lastSection = this.sectionAt(p); // 区間の外（平地・深い層）に立ったら、戻す先はない
+      return;
+    }
+    for (let k = 1; k <= 48; k++) {
+      if (!this.solidIn(b.x, b.y - k, b.width, b.height)) {
+        p.body.reset(p.x, p.y - k);
+        this.prevBottom = null;
+        return;
+      }
+    }
+    for (const dx of [2, -2, 4, -4, 6, -6, 8, -8, 10, -10, 12, -12]) {
+      if (!this.solidIn(b.x + dx, b.y, b.width, b.height)) {
+        p.body.reset(p.x + dx, p.y);
+        this.prevBottom = null;
+        return;
+      }
+    }
+    this.backToSection(p);
+  }
+
+  // 区間（cfg.sections）：足の位置で探す
+  sectionAt(p) {
+    const c = (p.x - this.gx(PAD)) / TILE;
+    const r = (p.body.bottom - this.gy(PAD)) / TILE;
+    return (this.cfg.sections ?? []).find((sc) => c >= sc.col0 && c < sc.col1 + 1 && r >= sc.row0 && r <= sc.row1 + 1) ?? null;
+  }
+
+  // いた区間の入口へ戻す。その区間の氷塊・雪玉も元に戻す（戻ったときに解けなくならないように）
+  backToSection(p) {
+    const sc = this.lastSection ?? this.sectionAt(p);
+    if (!sc) return;
+    if (this.frozen) this.thaw(p, true);
+    Sound.play('fall');
+    this.scene.cameras.main.flash(260, 20, 20, 40);
+    const [x, y] = this.toWorld(sc.entry[0], sc.entry[1]);
+    p.body.reset(x, y);
+    p.setVelocity(0, 0);
+    this.lastGroundX = x;
+    this.prevBottom = null;
+    for (const id of sc.blocks ?? []) {
+      const bl = this.blocks.find((o) => o.id === id);
+      if (!bl) continue;
+      if (bl.state !== 'rest') {
+        bl.s.body.setVelocity(0, 0);
+        bl.state = 'rest';
+      }
+      if (!this.resetBlock(bl)) bl.pendingReset = true;
+    }
   }
 
   // ---------- ロープ ----------
@@ -1189,6 +1302,7 @@ export class SnowMountain {
     p.setVelocity(0, 0);
     this.lastGroundX = x;
     this.crackMs = 0;
+    this.prevBottom = null;
   }
 
   // 割れた薄氷・崩れた雪庇を張り直す／積もり直す。区間の外へ落ちた氷塊を元の場所へ（プレイヤーがその場所にいなければ）
