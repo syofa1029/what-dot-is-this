@@ -1,2 +1,12 @@
 node_modules
 dist
+
+# 作業用のメモ・設計書・確かめの画像（手元だけに置く。謎の答えが書いてあるので公開しない）
+screenshots/
+report.md
+todo.md
+DESIGN.md
+CLAUDE.md
+done/
+*.md
+!README.md
