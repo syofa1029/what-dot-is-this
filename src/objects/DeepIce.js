@@ -163,6 +163,13 @@ export class DeepIce {
     const dt = Math.min(delta, 50) / 1000;
     const st = this.state;
     const deep = this.inDeep(p);
+    // 深い層にいてよいのは、裂け目に飛び込んだあと（'down'）だけ。玉が裂け目へ飛ばされる前（区間7の出口が開かない）や、
+    // 出口を抜けたあと（裂け目の口が凍っている）に、すり抜けなどで深い層へ入ってしまったら、すぐ雪山のいちばん近い区間の入口へ戻す
+    // （その区間の仕掛けも戻す。深い層に閉じこめられないように）
+    if (deep && st !== 'down' && !this.busy && !paused) {
+      this.snow?.rescueToMountain(p);
+      return;
+    }
     this.placeOrb();
     if (!st && !this.busy) this.drawHalo(this.scene.room?.orb, 1);
     else if (!this.busy) this.haloG.clear();

@@ -552,6 +552,19 @@ const checkStates = [
     needs: [{ label: '区間7の出口（氷の壁）', link: 'exit7', expect: 'goal' }],
   },
   {
+    // 裂け目に飛び込んだあと：深い層のどこにいても、いちばん底の玉へも、区間7の出口から崖の上へも、たどり着けること
+    // （深い層の立てる所を全部出発点にして調べる。閉じこめられる所がないこと）
+    label: '深い層：どこからでも玉と出口（崖の上）へ',
+    noDoor: true,
+    start: { col: 180.5, row: DEEP.L0 },
+    clears: [...DEEP_THIN],
+    solids: [CRYSTAL_P1, CRYSTAL_P2, CRYSTAL_Q],
+    links: [UP53, UP7, EXIT],
+    voids: [PIT, MOUNTAIN_CUT],
+    goal: { col0: 78, col1: CLIFF_EDGE, row: CLIFF },
+    enclosedScan: { col0: 0, col1: 255, row0: DEEP.top, row1: DEEP.FLOOR, toGoal: true, alsoTo: [{ col0: 60, col1: 70, row: DEEP.FLOOR }] },
+  },
+  {
     // 玉を取ったら、崖から飛び降りて横たわる者の所へ戻る（goal がないので、出発点から扉へ戻れること）。
     // 崖の左へ落ちても、区間4（吹きだまりの階段と霧氷の枝は、吹雪のたびにまたできる）から登り直せる
     label: '玉を取ったあと（裂け目の口は凍ってふさがっている）',

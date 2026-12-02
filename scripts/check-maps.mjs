@@ -414,7 +414,13 @@ function checkStates(id, planet, cm, states) {
       }
       const normal = new Set(r.nodeMap.keys());
       const r3 = run(st, {}, seeds);
-      const ok = r3.reach((k) => normal.has(k));
+      // toGoal：ふつうに行ける所ではなく、goal（と alsoTo のどれも）へたどり着けること（深い層：どこからでも玉と出口へ）
+      const at = (g) => (k, [x, y]) => y === (PAD + g.row) * TILE && x >= (PAD + g.col0) * TILE && x < (PAD + g.col1 + 1) * TILE;
+      let ok;
+      if (E.toGoal) {
+        const sets = [st.goal, ...(E.alsoTo ?? [])].map((g) => r3.reach(at(g)));
+        ok = new Set([...sets[0]].filter((k) => sets.every((S) => S.has(k))));
+      } else ok = r3.reach((k) => normal.has(k));
       const stuck = seeds.filter(([x, y]) => {
         const k = r3.keyOf(x, y);
         return r3.nodeMap.has(k) && !ok.has(k);

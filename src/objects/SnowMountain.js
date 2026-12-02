@@ -1127,9 +1127,20 @@ export class SnowMountain {
     return (this.cfg.sections ?? []).find((sc) => c >= sc.col0 && c < sc.col1 + 1 && r >= sc.row0 && r <= sc.row1 + 1) ?? null;
   }
 
-  // いた区間の入口へ戻す。その区間の氷塊・雪玉も元に戻す（戻ったときに解けなくならないように）
-  backToSection(p) {
-    const sc = this.lastSection ?? this.sectionAt(p);
+  // 深い層に入ってはいけないときに入っていた（DeepIce から）：雪山の、いちばん近い区間の入口へ戻す
+  rescueToMountain(p) {
+    let best = null;
+    for (const sc of this.cfg.sections ?? []) {
+      const [x, y] = this.toWorld(sc.entry[0], sc.entry[1]);
+      const d = Math.hypot(x - p.x, y - p.body.bottom);
+      if (!best || d < best.d) best = { sc, d };
+    }
+    if (best) this.backToSection(p, best.sc);
+  }
+
+  // いた区間（sc を渡せばその区間）の入口へ戻す。その区間の氷塊・雪玉も元に戻す（戻ったときに解けなくならないように）
+  backToSection(p, given = null) {
+    const sc = given ?? this.lastSection ?? this.sectionAt(p);
     if (!sc) return;
     if (this.frozen) this.thaw(p, true);
     Sound.play('fall');
