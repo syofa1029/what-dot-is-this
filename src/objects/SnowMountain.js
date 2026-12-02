@@ -610,9 +610,11 @@ export class SnowMountain {
     return vert && (dir > 0 ? Math.abs(b.right - x0) < 3 : Math.abs(b.left - (x0 + h)) < 3);
   }
 
+  // 進めないとき false。滑っていて、前にいるのが人だけなら 'player'（afterStep で、人がどくまで待つ）
   tryMove(bl, dir, slide) {
     const nc = dir > 0 ? bl.c + bl.n : bl.c - 1;
-    if (!this.cellsFree(nc, nc, bl.r, bl.r + bl.n - 1, bl) || this.playerIn(nc, nc, bl.r, bl.r + bl.n - 1)) return false;
+    if (!this.cellsFree(nc, nc, bl.r, bl.r + bl.n - 1, bl)) return false;
+    if (this.playerIn(nc, nc, bl.r, bl.r + bl.n - 1)) return slide ? 'player' : false;
     // くぼみに（凍っていない）人がいたら、その手前で止まる（上を通ると、人がはさまってしまう）
     if (!this.frozen && this.playerIn(nc, nc, bl.r + bl.n, bl.r + bl.n + 1)) return false;
     if (slide && !bl.slide) Sound.play('blockSlide');
@@ -636,7 +638,17 @@ export class SnowMountain {
     return this.tryMove(o, dir, true);
   }
 
+  // 滑っている氷塊・雪玉が、前にいる人がどくまで、いたマスで待つ（勢いは残す）
+  waitFor(bl) {
+    bl.waiting = 1;
+    bl.state = 'move';
+    bl.tc = bl.c;
+    bl.tr = bl.r;
+    bl.s.body.reset(this.gx(bl.c), this.gy(bl.r));
+  }
+
   stopBlock(bl) {
+    bl.waiting = 0;
     const wasSliding = bl.state !== 'rest' && (bl.slide || bl.state === 'fall');
     bl.state = 'rest';
     bl.s.body.setVelocity(0, 0);
@@ -667,7 +679,7 @@ export class SnowMountain {
           if (bl.hold >= PUSH_HOLD) {
             const slip = this.support(bl).slip;
             // 氷の上で、すぐ先にほかの氷塊がくっついていたら、押した勢いはその氷塊へ（押した方は動かない）
-            if (!this.tryMove(bl, dir, slip) && slip && this.kickNext(bl, dir)) {
+            if (this.tryMove(bl, dir, slip) !== true && slip && this.kickNext(bl, dir)) {
               Sound.play('blockStop');
               bl.hold = 0;
             }
@@ -676,11 +688,16 @@ export class SnowMountain {
         continue;
       }
       if (bl.state === 'move') {
-        // 進む先の列に人が入ってきたら、その手前（いた所）で止まる。人を壁に押しつけて重ならないように（uranus-clip.md）
+        // 進む先の列に人が入ってきたら、いたマスまで下がって待つ（勢いは残す。人がどいたら、また進む）。
+        // 人を壁に押しつけて重ならないように。区間B の先回りで、前に降りた人に当たっても止まってしまわないように（uranus-clip.md）
         const lead = bl.dir > 0 ? bl.c + bl.n : bl.c - 1;
         if (this.playerIn(lead, lead, bl.r, bl.r + bl.n - 1, 1)) {
-          bl.s.body.reset(this.gx(bl.c), this.gy(bl.r));
-          this.stopBlock(bl);
+          if (!bl.waiting) this.waitFor(bl);
+          continue;
+        }
+        if (bl.waiting) {
+          bl.waiting = 0;
+          if (this.tryMove(bl, bl.dir, true) !== true) this.stopBlock(bl);
           continue;
         }
         const tx = this.gx(bl.tc);
@@ -711,7 +728,12 @@ export class SnowMountain {
     if (!sup.any) return this.startFall(bl);
     // 氷の上：何かに当たるまで滑る（雪の上から押し出されて氷に乗っても、そこから滑る）。霜の床の上では、ゆっくり
     if (sup.slip) {
-      if (!this.tryMove(bl, bl.dir, true)) {
+      const res = this.tryMove(bl, bl.dir, true);
+      if (res === 'player') {
+        this.waitFor(bl);
+        return null;
+      }
+      if (!res) {
         this.stopBlock(bl);
         this.kickNext(bl, bl.dir); // ほかの氷塊にぶつかったら、そっちが滑りだす
       }
@@ -742,7 +764,14 @@ export class SnowMountain {
     bl.s.body.setVelocity(0, 0);
     Sound.play('blockStop');
     dust(this.scene, bl.s.x + bl.n * 8, bl.s.y + bl.n * TILE, { count: 6, color: 0xeaf8ff, depth: 9.5 });
-    if (wasSlide && sup.slip && this.tryMove(bl, bl.dir, true)) return null;
+    if (wasSlide && sup.slip) {
+      const res = this.tryMove(bl, bl.dir, true);
+      if (res === 'player') {
+        this.waitFor(bl);
+        return null;
+      }
+      if (res) return null;
+    }
     bl.slide = false;
     this.markLost(bl);
     if (wasSlide && sup.slip) this.kickNext(bl, bl.dir);
@@ -790,6 +819,7 @@ export class SnowMountain {
     bl.lost = false;
     bl.pendingReset = false;
     bl.rolled = 0;
+    bl.waiting = 0;
     if (bl.kind === 'ball') this.setBallSize(bl, n, c, r);
     else {
       bl.c = c;
