@@ -287,6 +287,11 @@ const SFX = {
     tone({ type: 'sine', f0: 900, f1: 300, dur: 0.12, vol: 0.14 });
     noise({ dur: 0.35, vol: 0.12, filter: 'highpass', f0: 2500, at: 0.04 });
   },
+  // 深海のクラゲ：ぽよん
+  boing: () => {
+    tone({ type: 'sine', f0: 210, f1: 480, dur: 0.13, vol: 0.13 });
+    tone({ type: 'sine', f0: 420, f1: 300, dur: 0.2, vol: 0.08, at: 0.12, vib: { rate: 14, depth: 30 } });
+  },
   pop: () => {
     tone({ type: 'triangle', f0: 260, f1: 520, dur: 0.3, vol: 0.12 });
     noise({ dur: 0.2, vol: 0.3, f0: 2200, f1: 300, at: 0.3 });

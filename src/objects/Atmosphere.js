@@ -131,6 +131,8 @@ function mix(a, b, k) {
   return Phaser.Display.Color.GetColor(c.r, c.g, c.b);
 }
 
+const JELLY_BOUNCE = -245; // クラゲではねる速さ（ひとかきは -180。約6行上がる）
+
 export class Atmosphere {
   // 有効な部屋か（温度の色が enabled で、ATMOSPHERE に設定がある）
   static enabledFor(planetId) {
@@ -401,7 +403,22 @@ export class Atmosphere {
     pick(floorSpots, this.cfg.glowers.weed, 'weed', out);
     // 光らない海藻（quality2 2-3。光る物の置き場所を変えないよう、あとから足す）
     pick(floorSpots, this.cfg.weeds ?? 0, 'plain', out, 5);
-    return out;
+    // クラゲは乗るとはねるので、フィナーレ（追われる場面）には出さない（海藻の置き場所を変えないよう、あとから外す）
+    return this.features.finale ? out.filter((o) => o.kind !== 'jelly') : out;
+  }
+
+  // クラゲの上に乗ると、ぽよんとはねる（feedback1.md 3-1）。沈みながら傘の上に足が触れたときだけ。横や下からは通りぬける
+  bounceOnJelly(o, dt, player) {
+    o.squash = Math.max(0, (o.squash ?? 0) - dt * 2.5);
+    const top = (o.drawY ?? o.y) - 6;
+    const feet = player.body.bottom;
+    const was = o.lastFeet ?? 99; // 前のフレームの、傘から見た足の高さ（下がプラス）
+    o.lastFeet = feet - top;
+    if (player.locked || player.water?.mode !== 'swim' || player.body.velocity.y <= 0) return;
+    if (Math.abs(player.x - o.x) > 15 || was > 3 || feet - top < -1 || feet - top > 10) return;
+    player.setVelocityY(JELLY_BOUNCE);
+    o.squash = 1;
+    Sound.play('boing');
   }
 
   drawGlowers(time) {
@@ -423,9 +440,18 @@ export class Atmosphere {
         const x = Math.round(o.x / DOT) * DOT;
         o.drawY = y;
         pulse = Math.min(1.25, pulse * (1 + 0.5 * o.near));
-        g.fillStyle(0x8af0ff, 0.25 * pulse).fillRect(x - 10, y - 8, 20, 12);
-        g.fillStyle(0xb8f8ff, 0.85 * pulse).fillRect(x - 6, y - 6, 12, 2).fillRect(x - 8, y - 4, 16, 4).fillRect(x - 8, y, 16, 2);
-        g.fillStyle(0xe8ffff, 0.9).fillRect(x - 2, y - 4, 4, 2);
+        const sq = o.squash ?? 0; // はねた瞬間 1 → 0：傘がぎゅっと平たく縮んで、ぱっと光る
+        if (sq > 0.02) {
+          g.fillStyle(0xd8ffff, 0.22 * sq).fillCircle(x, y, 34).fillStyle(0xffffff, 0.3 * sq).fillCircle(x, y, 20);
+          pulse = Math.min(1.25, pulse + sq * 0.5);
+        }
+        if (sq > 0.35) {
+          g.fillStyle(0xe8ffff, 0.95).fillRect(x - 10, y - 2, 20, 2).fillRect(x - 12, y, 24, 2);
+        } else {
+          g.fillStyle(0x8af0ff, 0.25 * pulse).fillRect(x - 10, y - 8, 20, 12);
+          g.fillStyle(0xb8f8ff, Math.min(1, 0.85 * pulse)).fillRect(x - 6, y - 6, 12, 2).fillRect(x - 8, y - 4, 16, 4).fillRect(x - 8, y, 16, 2);
+          g.fillStyle(0xe8ffff, 0.9).fillRect(x - 2, y - 4, 4, 2);
+        }
         for (let i = -1; i <= 1; i++) {
           for (let k = 0; k < o.len; k++) {
             const sway = Math.round(Math.sin(time / 500 + o.ph + k * 0.8) * (k * 0.6));
@@ -461,8 +487,9 @@ export class Atmosphere {
     for (const o of this.glowers) {
       if (o.kind === 'plain' || !on(o.x, o.y, 80)) continue;
       const jelly = o.kind === 'jelly';
-      list.push({ x: o.x, y: jelly ? (o.drawY ?? o.y) : o.y - 22, r: jelly ? 72 + 24 * o.near : 60, s: (0.7 + (jelly ? 0.25 * o.near : 0)) * (0.85 + 0.15 * Math.sin(time / 700 + o.ph)) });
+      list.push({ x: o.x, y: jelly ? (o.drawY ?? o.y) : o.y - 22, r: jelly ? 72 + 24 * o.near + 50 * (o.squash ?? 0) : 60, s: (0.7 + (jelly ? 0.25 * o.near : 0)) * (0.85 + 0.15 * Math.sin(time / 700 + o.ph)) });
     }
+    for (const b of this.features.airBubbles ?? []) if (on(b.x, b.y, 40)) list.push({ x: b.x, y: b.y, r: 40, s: 0.7 });
     const orb = this.orbAt();
     if (orb && on(orb.x, orb.y, 100)) list.push({ x: orb.x, y: orb.y, r: 96, s: 0.95 });
     for (const l of this.features.walls?.levers ?? []) {
@@ -720,6 +747,7 @@ export class Atmosphere {
       if (o.kind === 'jelly') {
         const near = Math.hypot(player.x - o.x, player.y - 14 - o.y) < 110 ? 1 : 0;
         o.near += (near - o.near) * Math.min(1, dt * 3);
+        this.bounceOnJelly(o, dt, player);
         continue;
       }
       const h = (o.len + 4) * 6;

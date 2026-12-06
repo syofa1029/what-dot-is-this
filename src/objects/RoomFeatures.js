@@ -14,6 +14,7 @@ import { Tornado } from './Tornado.js';
 import { CurrentBands } from './CurrentBands.js';
 import { ATMOSPHERE } from '../config/atmosphere.js';
 import { Sound } from '../systems/Sound.js';
+import { sparkle } from '../systems/Feel.js';
 import { isRequestDone, markRequestDone } from './Observer.js';
 import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
 
@@ -25,6 +26,9 @@ import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
 //   darkCycle 明と暗の切り替え（水星）
 //   sandstorm 砂嵐と横風（火星）
 // 座標は「円の左上 = (0,0)」のタイル座標。
+// 割れ目の空気の泡：every 秒おき、息が breath 秒ぶん戻る、rise px/秒で上がり、life 秒で消える、半径 r
+const VENT = { every: 6, breath: 8, rise: 42, life: 5.5, r: 9 };
+
 export class RoomFeatures {
   /**
    * @param opts.onMiss    ミス（息切れ・黒い渦）のときに呼ぶ
@@ -444,6 +448,18 @@ export class RoomFeatures {
     this.objects.push(this.waterOverlay);
 
     // 空気だまり（泡のドーム）
+    // 空気の泡が出る床の割れ目（feedback1.md 3-2）
+    this.airBubbles = [];
+    this.vents = (stage.airVents ?? []).map((v, i) => {
+      const [x, y] = this.toWorld(v.col, v.row);
+      const g = scene.add.graphics({ x, y }).setDepth(1.2);
+      g.fillStyle(0x081420, 1).fillRect(-11, 0, 7, 2).fillRect(-5, 1, 9, 3).fillRect(3, 0, 8, 2).fillRect(-2, 4, 3, 4);
+      g.fillStyle(0xa8e8ff, 0.7).fillRect(-3, 1, 5, 1);
+      this.objects.push(g);
+      return { x, y, wait: VENT.every * (0.2 + 0.17 * i) };
+    });
+    this.bubbleG = scene.add.graphics().setDepth(10.6);
+    this.objects.push(this.bubbleG);
     this.airPockets = stage.airPockets.map((a) => {
       const [x, y] = this.toWorld(a.col, a.row);
       const r = a.r * TILE;
@@ -515,6 +531,37 @@ export class RoomFeatures {
     this.objects.push(this.breathHud);
   }
 
+  // 割れ目の空気の泡：約6秒おきに1つ、ゆれながら上がる。触れると息が少し戻って、ぱちんと割れる
+  updateVents(time, dt, pcx, pcy) {
+    for (const v of this.vents) {
+      v.wait -= dt;
+      if (v.wait > 0) continue;
+      v.wait = VENT.every;
+      this.airBubbles.push({ x: v.x, y: v.y - 6, x0: v.x, age: 0 });
+    }
+    const g = this.bubbleG.clear();
+    this.airBubbles = this.airBubbles.filter((b) => {
+      b.age += dt;
+      b.y -= VENT.rise * dt;
+      b.x = b.x0 + Math.sin(b.age * 2.2) * 5;
+      if (b.age > VENT.life) return false;
+      const r = VENT.r * Math.min(1, 0.4 + b.age * 1.5);
+      if (Math.abs(pcx - b.x) < r + 8 && Math.abs(pcy - b.y) < r + 14) {
+        this.breath = Math.min(this.breathMax, this.breath + VENT.breath);
+        Sound.play('pop');
+        sparkle(this.scene, b.x, b.y);
+        return false;
+      }
+      const a = Math.min(1, (VENT.life - b.age) / 0.6);
+      g.fillStyle(0xc8ecff, 0.35 * a).fillCircle(b.x, b.y, r);
+      g.lineStyle(2, 0xf0fcff, 0.9 * a).strokeCircle(b.x, b.y, r);
+      g.fillStyle(0xffffff, 0.95 * a).fillRect(Math.round(b.x - r * 0.5), Math.round(b.y - r * 0.5), 3, 3);
+      // ときどき、きらっと十字に光る
+      if (Math.sin(b.age * 5) > 0.8) g.fillRect(Math.round(b.x + r * 0.4) - 4, Math.round(b.y - r * 0.6), 9, 1).fillRect(Math.round(b.x + r * 0.4), Math.round(b.y - r * 0.6) - 4, 1, 9);
+      return true;
+    });
+  }
+
   updateSwim(time, delta, player, paused) {
     const s = this.swim;
     const dt = delta / 1000;
@@ -535,6 +582,7 @@ export class RoomFeatures {
         this.onMiss?.();
       }
     }
+    if (!paused) this.updateVents(time, dt, pcx, pcy);
     const ratio = this.breath / this.breathMax;
     this.breathHud.setVisible(inWater || ratio < 1);
     this.breathBar.width = 200 * ratio;
