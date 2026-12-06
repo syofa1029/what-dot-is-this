@@ -20,6 +20,7 @@ import { dust, hitStop, sparkle } from '../systems/Feel.js';
 import { Observer, isRequestDone } from '../objects/Observer.js';
 import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
 import { openJournal } from './JournalScene.js';
+import { drawPortraitCloseUp } from '../objects/AuthorRoom.js';
 import { drawOrbitDiagram } from '../objects/OrbitDiagram.js';
 import { NOTE_TEXT_COLOR } from '../config/clues.js';
 import { Atmosphere } from '../objects/Atmosphere.js';
@@ -1067,6 +1068,7 @@ export class PlanetStageScene extends Phaser.Scene {
   showDiagram(kind) {
     const c = this.add.container(480, 260).setScrollFactor(0).setDepth(1001);
     if (kind === 'orbit') drawOrbitDiagram(this, c); // objects/OrbitDiagram.js（記録帳でも小さく出す）
+    if (kind === 'portrait') drawPortraitCloseUp(this, c.setPosition(480, 270)); // objects/AuthorRoom.js
     c.add(this.add.text(0, 182, '▼', { fontFamily: FONT, fontSize: '14px', color: '#c8b574' }).setOrigin(0.5));
     return new Promise((resolve) => {
       const kb = this.input.keyboard;

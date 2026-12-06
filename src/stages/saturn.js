@@ -101,7 +101,20 @@ export default {
     // 上ルートの伏線：扉の上の、ひびの入った岩でふさがれた棚（逃走パートで崩す）
     { col: 2, row: 286, w: 3, h: 1, tile: 'stone' },
     { col: 5, row: 286, w: 1, toCeiling: true, tile: 'cracked' },
+
+    // 作者の隠し部屋（台地の右の奥。玉や謎には関係ない）：足場を3つ跳んで、石の箱の左の口から入る。
+    // 箱は台地の上に12行の高さで立っているので、右の奥の行き止まりになる
+    { col: 326, row: 286, w: 3, h: 1, tile: 'stone' },
+    { col: 331, row: 282, w: 3, h: 1, tile: 'stone' },
+    { col: 336, row: 279, w: 2, h: 1, tile: 'stone' },
+    { col: 340, row: 278, w: 25, h: 12, tile: 'stone' }, // 床と土台
+    { col: 340, row: 266, w: 25, h: 2, tile: 'stone' }, // 天井
+    { col: 340, row: 268, w: 1, h: 5, tile: 'stone' }, // 左の壁（下の5行が口）
+    { col: 364, row: 268, w: 1, h: 10, tile: 'stone' }, // 右の壁
   ],
+
+  // 作者の隠し部屋の内側（objects/AuthorRoom.js が中を描く。上の platforms と合わせる）
+  authorRoom: { from: 340, to: 363, top: 268, floor: 278 },
 
   checkpoint: { col: 222.5, row: 290 },
 
@@ -124,6 +137,8 @@ export default {
     { kind: 'memo', clue: 'saturnPlateMemo', col: 134, row: 328.6, rangeX: 20, rangeY: 40 },
     // 玉の台座の後ろの壁に貼られた古い紙（謎のヒント）。台座の上に立っても、横に立っても読める
     { kind: 'memo', clue: 'saturnWheelTop', col: 281, row: 287, onWall: true, rangeX: 30, rangeY: 48 },
+    // 作者の自画像（隠し部屋の壁）
+    { kind: 'portrait', col: 349, row: 274, rangeX: 30, rangeY: 72 },
   ],
 
   // npm run check：水に浮くことはシミュレーションする（水面に浮いて立てる・水からのジャンプは弱い）。

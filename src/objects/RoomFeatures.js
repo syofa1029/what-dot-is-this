@@ -7,6 +7,7 @@ import { Shadow } from './Shadow.js';
 import { SnowMountain, drawLyingTelescope } from './SnowMountain.js';
 import { DeepIce } from './DeepIce.js';
 import { SaturnPuzzle } from './SaturnPuzzle.js';
+import { drawAuthorRoom } from './AuthorRoom.js';
 import { CrackedWalls } from './CrackedWalls.js';
 import { ThroneHall } from './ThroneHall.js';
 import { Tornado } from './Tornado.js';
@@ -183,7 +184,7 @@ export class RoomFeatures {
     this.notes = (stage?.notes ?? []).map((n) => {
       const [x, y] = this.toWorld(n.col, n.row);
       const kind = noteKind(n);
-      if (n.kind !== 'memo' && n.kind !== 'crack') this.objects.push(drawKindGlow(scene, x, y, kind));
+      if (n.kind !== 'memo' && n.kind !== 'crack' && n.kind !== 'portrait') this.objects.push(drawKindGlow(scene, x, y, kind));
       if (n.kind === 'calendar') this.objects.push(drawCalendar(scene, x, y));
       if (n.kind === 'envelope') this.objects.push(drawEnvelope(scene, x, y));
       if (n.kind === 'memo') this.objects.push(kind === 'mechanism' ? drawPlaque(scene, x, y) : drawParchment(scene, x, y, n.onWall));
@@ -193,6 +194,12 @@ export class RoomFeatures {
       if (n.kind === 'telescope') this.objects.push(n.lying ? drawLyingTelescope(scene, x, y) : drawTelescope(scene, x, y));
       if (n.kind === 'emblem') this.objects.push(drawEmblem(scene, x, y));
       if (n.kind === 'lever') this.objects.push(drawLever(scene, x, y));
+      if (n.kind === 'portrait') {
+        const A = stage.authorRoom;
+        const [x0, top] = this.toWorld(A.from, A.top);
+        const [x1, floor] = this.toWorld(A.to + 1, A.floor);
+        this.objects.push(...drawAuthorRoom(scene, { x0, x1, top, floor, px: x, py: y }));
+      }
       return { ...n, x, y };
     });
 
@@ -927,6 +934,7 @@ export class RoomFeatures {
       const orbs = Object.keys(GameState.data.orbs).filter((k) => PLANET_ORDER.includes(k)).length;
       id = orbs >= 5 ? 'tvNews' : 'tvStatic'; // 玉を5個集めた後だけ、砂嵐の向こうから声がする
     }
+    if (note.kind === 'portrait') return { pages: [{ diagram: 'portrait' }] }; // 作者の自画像（記録帳には残らない）
     if (note.kind === 'hourglass') return { kind: 'riddle', pages: this.readHourglass() };
     // 土星の浜のレバー：札を読んで、レバーを引く（栓を外す）
     if (note.kind === 'lever') {
