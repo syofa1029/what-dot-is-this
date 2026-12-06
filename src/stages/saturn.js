@@ -83,6 +83,15 @@ export default {
     //   いちばん下の板の上面は row 321.25（高い水面の約139px上：浮いた鉄球の上からは届かない。打ち上げなら届く）。
     //   いちばん上の板の上面は壁の上（row 314）の約76px上。羽根の先のいちばん下は row 330.5（高い水面に浸かる／低い水面の56px上）
     wheel: { col: 88, row: 315.5, radius: 6, rim: 15, pads: 4, period: 12 },
+    // 壁の絵（文字のない3コマ。objects/SaturnCarvings.js）。col：板の真ん中、row：板の上、postRow：背景の石の柱をその行まで伸ばす。
+    //   谷の2つは水位が高くても沈まない高さ。留め金の絵は高い壁の面、格子の絵は管の断面のすぐ下の岩に彫る
+    carvings: [
+      { kind: 'drain', col: 106.5, row: 320.5, postRow: 339 },
+      { kind: 'ride', col: 116.8, row: 320.5, postRow: 339 },
+      { kind: 'plate', col: 134, row: 321.5, postRow: 330 },
+      { kind: 'grate', col: 132.5, row: 335.5, depth: 0.5 },
+      { kind: 'latch', col: 74.6, row: 325.5, depth: 0.5 },
+    ],
   },
 
   platforms: [

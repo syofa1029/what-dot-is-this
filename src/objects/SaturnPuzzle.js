@@ -33,6 +33,8 @@ import Phaser from 'phaser';
 import { Sound } from '../systems/Sound.js';
 import { Moon } from './Moon.js';
 import { sparkle } from '../systems/Feel.js';
+import { subtitle } from '../systems/Cutscene.js';
+import { drawCarving } from './SaturnCarvings.js';
 
 const FLOAT_DY = 2; // 鉄球の中心は水面の何px下か
 const R = 14; // 鉄球の半径
@@ -41,6 +43,7 @@ const BALL_GAP = 28; // 鉄球どうしの間（中心から中心）
 const DRIFT_V = 30; // 水位が高いとき、梁の下から棚のほうへ運ぶ流れの速さ（px/秒）
 const GRAVITY = 963; // 土星の重力（落ちる鉄球）
 const STEP_FLOAT = 18; // 浮いている鉄球が乗り上げられる段（px）
+const PEEK = { in: 350, hold: 800, out: 350, maxX: 260, maxY: 130 }; // 結果を見せるカメラ（合わせて1.5秒。操作は止めない）
 const STEP_LAND = 4; // 地面の上の鉄球が越えられる段（px）
 
 export class SaturnPuzzle {
@@ -54,6 +57,7 @@ export class SaturnPuzzle {
     this.colliders = colliders;
     const P = this.cfg;
     this.water = waters[P.water ?? 0];
+    this.lowTop = this.water.top; // 低い水面（縄ばしごの長さにも使うので、はじめに決める）
     const xAt = (col) => toWorld(col, 0)[0];
     const yAt = (row) => toWorld(0, row)[1];
     if (P.lintel) this.lintel = { x0: xAt(P.lintel.from), x1: xAt(P.lintel.to + 1), top: yAt(P.lintel.topRow), bottom: yAt(P.lintel.bottomRow) };
@@ -71,13 +75,79 @@ export class SaturnPuzzle {
       this.drainSound = Sound.start('drainLoop');
     }
     this.plugged = false;
-    this.lowTop = this.water.top;
     this.riseTo = P.rise ? this.water.top - P.rise.rows * 16 : null;
     if (P.latch) {
       this.latch = { x0: xAt(P.latch.from), x1: xAt(P.latch.to + 1), floor: yAt(P.latch.floorRow), ...P.latch };
       this.drawLatch();
     }
     if (P.wheel) this.makeWheel(P.wheel);
+    // 壁の絵（文字のない3コマ。SaturnCarvings.js）
+    for (const c of P.carvings ?? []) this.objects.push(...drawCarving(scene, c.kind, xAt(c.col), yAt(c.row), { post: c.postRow ? yAt(c.postRow) : null, depth: c.depth }));
+    this.makeGlows();
+  }
+
+  // ---------- 仕掛けの物の印（近づくと小さく光る。調べられる物のうしろの光と同じ青緑色） ----------
+  makeGlows() {
+    const mid = (o) => (o.x0 + o.x1) / 2;
+    const spots = this.balls.map((b) => ({ at: () => (b.mode === 'free' ? [b.sprite.x, b.sprite.y] : null), depth: 10.15, r: 22 }));
+    if (this.drain) spots.push({ at: () => (this.plugged ? null : [mid(this.drain), this.drain.floor - 2]), depth: 10.62, r: 26 });
+    if (this.plate) spots.push({ at: () => [mid(this.plate), this.plate.y - 2], depth: 1.12, r: 20 });
+    if (this.grate) spots.push({ at: () => [mid(this.grate), this.grate.y - 2], depth: 1.12, r: 20 });
+    if (this.latch) spots.push({ at: () => [mid(this.latch), this.latch.floor - 26], depth: 10.62, r: 26 });
+    this.glows = spots.map((s) => {
+      const g = this.scene.add.circle(0, 0, s.r, 0x4ad8c8, 1).setDepth(s.depth).setAlpha(0);
+      const core = this.scene.add.circle(0, 0, s.r * 0.6, 0x9af4e8, 1).setDepth(s.depth).setAlpha(0);
+      this.objects.push(g, core);
+      return { ...s, g, core, k: 0 };
+    });
+  }
+
+  updateGlows(time, delta, player) {
+    for (const s of this.glows) {
+      const at = s.at();
+      // 谷底の物は、水面に浮いていても分かるように、縦は広めに見る
+      const near = !!at && Math.abs(player.x - at[0]) < 76 && Math.abs(player.y - 14 - at[1]) < 190;
+      s.k += ((near ? 1 : 0) - s.k) * Math.min(1, delta / 180);
+      if (at) {
+        s.g.setPosition(...at);
+        s.core.setPosition(...at);
+      }
+      const a = s.k * (0.75 + 0.25 * Math.sin(time / 260));
+      s.g.setAlpha(a * 0.22);
+      s.core.setAlpha(a * 0.22);
+    }
+  }
+
+  // ---------- 結果を見せる：カメラが (x, y) のほうへ少しだけ動いて、戻る ----------
+  // カメラの追いかける位置をずらすだけなので、プレイヤーはいつも画面の中にいて、そのまま動ける
+  peek(x, y) {
+    const cam = this.scene.cameras.main;
+    const p = this.player;
+    const clamp = Phaser.Math.Clamp;
+    const to = { x: clamp(p.x - x, -PEEK.maxX, PEEK.maxX), y: clamp(p.y - y, -PEEK.maxY, PEEK.maxY) };
+    const off = cam.followOffset;
+    this.peekTween?.stop();
+    this.peekTween = this.scene.tweens.chain({
+      targets: off,
+      tweens: [
+        { x: to.x, y: to.y, duration: PEEK.in, ease: 'Sine.easeInOut' },
+        { x: 0, y: 0, delay: PEEK.hold, duration: PEEK.out, ease: 'Sine.easeInOut' },
+      ],
+    });
+  }
+
+  // ---------- 時の番人のヒント：今どこまで進んでいるか（config/story.js の OBSERVERS.saturn.steps の名前） ----------
+  // back：玉を取ったあと（帰り）
+  hintStep(back) {
+    const L = this.lintel;
+    const onShelf = this.balls.filter((b) => b.mode === 'free' && b.water === this.water && b.sprite.x > L.x1 - R).length;
+    if (back) {
+      if (onShelf) return this.highWater() ? 'lever' : 'grate';
+      return this.plugged ? 'latch' : 'replug';
+    }
+    if (onShelf) return 'go';
+    if (!this.plugged) return 'plug';
+    return this.ladderDown ? 'weight' : 'ride';
   }
 
   // ---------- 地面の形（タイル） ----------
@@ -144,6 +214,9 @@ export class SaturnPuzzle {
     const floating = floatY <= restY;
     const bob = floating ? Math.sin(time / 600 + b.phase) * 3 : 0;
     const targetY = (floating ? floatY : restY) + bob;
+    // 乗り上げている途中：浮いていた鉄球の中心が棚のふちを越えて、まだふちの高さまで上がりきっていない。
+    // このあいだも浮いているときと同じ段の高さで見る（そうしないと、乗り上げるはずの棚が壁になって、梁の下へ押し戻される）
+    b.climb = !floating && (b.floating || !!b.climb) && s.y > restY + 2;
     b.floating = floating;
     b.groundTop = gTop;
 
@@ -188,7 +261,7 @@ export class SaturnPuzzle {
     if (b.vx !== 0) {
       const sign = Math.sign(b.vx);
       const top = s.y - R + 2;
-      const bottom = s.y + R - (floating ? STEP_FLOAT : STEP_LAND);
+      const bottom = s.y + R - (floating || b.climb ? STEP_FLOAT : STEP_LAND);
       const t = this.wallAt(nx + sign * R, top, bottom);
       if (t) {
         nx = sign > 0 ? t.getLeft() - R : t.getRight() + R;
@@ -372,6 +445,11 @@ export class SaturnPuzzle {
     scene.tweens.add({ targets: G.g, y: want ? G.y0 - (G.y1 - G.y0) + 8 : G.y0, duration: want ? 900 : 400, ease: want ? 'Sine.easeOut' : 'Quad.easeIn' });
     G.zone.body.enable = !want;
     Sound.play(want ? 'doorOpen' : 'slam');
+    // 門が開くところを見せる（板に乗ったり降りたりしても、続けては動かさない）
+    if (want && scene.time.now > (this.nextGatePeek ?? 0)) {
+      this.nextGatePeek = scene.time.now + 8000;
+      this.peek(G.x0 + 8, (G.y0 + G.y1) / 2);
+    }
     if (!want) scene.cameras.main.shake(160, 0.003);
   }
 
@@ -380,12 +458,34 @@ export class SaturnPuzzle {
     const scene = this.scene;
     const lx = xAt(Ld.col);
     const L = this.lintel;
-    this.ladderG = scene.add.graphics().setDepth(1.4).setAlpha(0);
-    const yTop = L.top;
-    const yBot = this.lowTop + 6;
-    this.ladderG.lineStyle(2, 0xa89068, 1).lineBetween(lx - 6, yTop, lx - 6, yBot).lineBetween(lx + 6, yTop, lx + 6, yBot);
-    for (let y = yTop + 8; y < yBot - 2; y += 8) this.ladderG.lineStyle(2, 0xc8b080, 1).lineBetween(lx - 6, y, lx + 6, y);
-    this.objects.push(this.ladderG);
+    const ROPE = 0x7a4a22;
+    const ROPE_D = 0x4a2a10;
+    const WOOD = 0xd89a54;
+    const len = this.lowTop + 6 - L.top;
+    // 茶色の縄と、明るい茶色の木の段。梁の上のはしを軸に、ばさっと下りて揺れる
+    const g = scene.add.graphics({ x: lx, y: L.top }).setDepth(1.4).setVisible(false);
+    for (const x of [-8, 6]) g.fillStyle(ROPE_D, 1).fillRect(x - 1, 0, 4, len).fillStyle(ROPE, 1).fillRect(x, 0, 2, len);
+    for (let y = 3; y < len; y += 6) g.fillStyle(0xa06a38, 1).fillRect(-8, y, 2, 2).fillRect(6, y, 2, 2); // 縄のより目
+    for (let y = 10; y < len - 2; y += 12) {
+      g.fillStyle(ROPE_D, 1).fillRect(-11, y - 1, 22, 6);
+      g.fillStyle(WOOD, 1).fillRect(-10, y, 20, 4);
+      g.fillStyle(0xf4c888, 1).fillRect(-10, y, 20, 1);
+    }
+    this.ladderG = g;
+    // 下ろす前：梁のはしに巻いてある縄ばしご（木の段のはしが、巻いた縄からのぞく）。梁のふちから縄の端が少し垂れる
+    const c = scene.add.graphics({ x: L.x0 + 9, y: L.top - 9 }).setDepth(1.4);
+    c.fillStyle(ROPE_D, 1).fillCircle(0, 0, 10);
+    c.fillStyle(ROPE, 1).fillCircle(0, 0, 8.5);
+    c.lineStyle(1.5, ROPE_D, 1).strokeCircle(0, 0, 5.5);
+    c.fillStyle(ROPE_D, 1).fillCircle(0, 0, 2);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.3;
+      c.fillStyle(WOOD, 1).fillRect(Math.round(Math.cos(a) * 7) - 2, Math.round(Math.sin(a) * 7) - 2, 4, 4);
+    }
+    c.fillStyle(ROPE_D, 1).fillRect(-14, 4, 8, 3).fillRect(-14, 4, 3, 18);
+    c.fillStyle(WOOD, 1).fillRect(-18, 20, 11, 3);
+    this.ladderRoll = c;
+    this.objects.push(g, c);
     // 段（上からだけ乗れる）
     const p = this.player;
     this.rungs = Ld.rungs.map((row) => {
@@ -412,15 +512,19 @@ export class SaturnPuzzle {
     const ballUp = this.balls.some((b) => b.mode === 'free' && !b.floating && b.sprite.x > L.x1 && b.sprite.x < right && b.sprite.y < L.bottom + 48);
     if (!onTop && !ballUp) return;
     this.ladderDown = true;
-    this.scene.tweens.add({ targets: this.ladderG, alpha: 1, duration: 600 });
+    // ばさっと下りて、揺れて止まる
+    const scene = this.scene;
+    const g = this.ladderG;
+    this.ladderRoll.setVisible(false);
+    g.setVisible(true).setScale(1, 0.08);
+    scene.tweens.add({ targets: g, scaleY: 1, duration: 520, ease: 'Bounce.easeOut' });
+    scene.tweens.chain({ targets: g, tweens: [9, -7, 5, -3, 1.5, 0].map((angle, i) => ({ angle, duration: i ? 260 : 320, ease: 'Sine.easeInOut' })) });
     for (const z of this.rungs) z.body.enable = true;
     Sound.play('rustle');
-    this.scene.say?.({
-      kind: 'mechanism',
-      pages: onTop
-        ? '梁のはしに巻いてあった縄ばしごを、下の水へ下ろした。\n……これで、水からも梁の上へ登れる。'
-        : '棚のほうで、ごとりと音がした。\n梁のはしに巻いてあった縄ばしごがほどけて、下の水へ垂れ下がった。',
-    });
+    scene.time.delayedCall(330, () => Sound.play('softThud'));
+    this.peek(g.x, (L.top + this.lowTop) / 2);
+    // 操作を止めない字幕で知らせる
+    subtitle(scene, onTop ? '縄ばしごを下ろした。水からも、登れる。' : '梁のはしの縄ばしごが、ほどけて落ちた。', { voice: 'plain', hold: 1800 });
   }
 
   // ---------- 棚のくぼみの板・格子、管の口 ----------
@@ -551,6 +655,8 @@ export class SaturnPuzzle {
       this.riseFrom = this.water.top;
       this.riseAt = scene.time.now;
       this.riseDone = false;
+      // 水位が上がるところ（梁のほうの水ぎわ）を見せる
+      if (this.lintel) this.peek(this.lintel.x0, this.lintel.bottom);
     });
   }
 
@@ -815,6 +921,7 @@ export class SaturnPuzzle {
     this.updateMouthBubbles(time);
     if (this.wheel) this.updateWheel(time, delta, player);
     if (this.latch) this.updateLatch(time, delta);
+    this.updateGlows(time, delta, player);
   }
 
   splash(x, y) {
@@ -825,6 +932,10 @@ export class SaturnPuzzle {
   reset() {}
 
   destroy() {
+    if (this.peekTween) {
+      this.peekTween.stop();
+      this.scene.cameras.main.setFollowOffset(0, 0);
+    }
     this.drainSound?.stop(0.3);
     this.drainSound = null;
     for (const m of this.wheel?.pads ?? []) m.destroy();

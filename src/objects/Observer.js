@@ -234,9 +234,41 @@ export class Observer {
     if (this.id === 'earth') this.g.setAngle(Math.sin(t / 650) * 5); // 揺り椅子
     else if (this.id === 'neptune') this.g.y = this.baseY + Math.sin(t / 900) * 3; // 水の中で浮かぶ
     else if (this.id !== 'mercury') this.g.y = this.baseY + Math.sin(t / 1100) * 0.8;
+    if (this.id === 'saturn') this.updateKeeper(player);
     if (this.id === 'mercury') this.updateMessenger(player);
     if (this.id === 'venus') this.updateSinger(time, delta, player, paused);
     if (this.id === 'jupiter') this.updatePages(time, player, paused);
+  }
+
+  // 時の番人：プレイヤーのいる所（左の腕・谷・台地）に合わせて、池のほとり・谷の水の上・砂時計のそばに現れる（消えてから移る）
+  updateKeeper(player) {
+    const P = this.features.puzzle;
+    if (!P) return;
+    const [pondEnd] = this.toWorld(62, 0);
+    const want = player.x < pondEnd ? 'pond' : player.x < P.gate.x1 ? 'valley' : 'home';
+    this.haunt ??= 'home';
+    const moving = want !== this.haunt;
+    this.g.setAlpha(this.g.alpha + ((moving ? 0 : 0.62) - this.g.alpha) * 0.12);
+    if (moving && this.g.alpha < 0.03) {
+      this.haunt = want;
+      const at = want === 'home' ? this.data.at : this.data.haunts[want];
+      [this.x, this.baseY] = this.toWorld(at.col, at.row ?? 0);
+      this.g.x = this.x;
+    }
+    if (this.haunt === 'valley') this.baseY = P.water.top; // 水の上に立つ（水位と一緒に上下する）
+    this.y = this.baseY;
+    this.g.y = this.baseY + Math.sin(this.scene.time.now / 1100) * 0.8;
+  }
+
+  // 仕掛けのヒント：今の進み具合の言葉。同じ所で話すたびに、1つずつはっきりする
+  async stepHint() {
+    const back = !!GameState.data.orbs.saturn;
+    const step = this.haunt === 'pond' ? (back ? 'home' : 'pond') : this.features.puzzle.hintStep(back);
+    const list = this.data.steps[step];
+    const told = progress('saturn').told ?? {};
+    const n = Math.min(told[step] ?? 0, list.length - 1);
+    setProgress('saturn', { told: { ...told, [step]: n + 1 } });
+    await this.say(list[n]);
   }
 
   // 伝令：明るいときにだけ見える。暗くなるたびに、次の場所へ移る（つかまえた直後は、次に移るまで姿を消す）
@@ -408,6 +440,7 @@ export class Observer {
   nearby(player) {
     if (this.mode !== 'explore') return false;
     if ((this.id === 'mercury' || this.id === 'venus') && !this.visible) return false;
+    if (this.id === 'saturn' && this.g.alpha < 0.3) return false;
     const rx = this.id === 'neptune' ? 40 : this.id === 'uranus' ? 34 : 26;
     const ry = this.id === 'neptune' ? 48 : 34;
     return Math.abs(player.x - this.x) < rx && Math.abs(player.y - this.y) < ry;
@@ -429,6 +462,11 @@ export class Observer {
       if (isRequestDone('venus')) await this.after();
       if (!this.song) this.startSong();
       return null;
+    }
+    // 時の番人：池と谷では仕掛けのヒントだけ。台地では頼みごとの話。玉を取ったあとは、帰り方のヒント
+    if (id === 'saturn') {
+      if (this.haunt !== 'home') return this.stepHint();
+      if (GameState.data.orbs.saturn && GameState.data.clues.includes('obs-saturn-b')) return this.stepHint();
     }
     if (isRequestDone(id)) {
       if (id === 'saturn') await this.sayHint(); // 頼みが済んだあとに初めて話しても、ヒントは言う
