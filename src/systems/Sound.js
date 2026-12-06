@@ -350,6 +350,8 @@ const SFX = {
     tone({ type: 'sawtooth', f0: 110, f1: 70, dur: 1.4, vol: 0.12, vib: { rate: 8, depth: 10 } });
     noise({ dur: 1.4, vol: 0.18, filter: 'bandpass', f0: 500, f1: 260, q: 1.2 });
   },
+  // 海竜の咆哮（録音 dragon-roar があれば、それ。ボスの咆哮は roar のまま）
+  dragonRoar: () => dragonVoice(VOICE_VOL.roar) || SFX.roar(),
   // スマホのアラームの振動「ブーッ」
   buzz: (o = {}) => {
     const v = o.vol ?? 1; // 大きさの倍率（目覚めで、振動が遠くなる）
@@ -463,7 +465,7 @@ const SFX = {
   // 目覚め：遠くの車（ほぼ無音の部屋の、かすかな外の音）
   distantCar: () => noise({ dur: 2.6, vol: 0.025, filter: 'lowpass', f0: 260, f1: 520, q: 0.7, swell: true }),
   // 目覚め：染みが映った瞬間の、海竜の低い声（ほんの一瞬、かすかに。1回だけ）
-  dragonWhisper: () => tone({ type: 'triangle', f0: 54, f1: 46, dur: 0.9, vol: 0.035, attack: 0.3, vib: { rate: 5, depth: 3 } }),
+  dragonWhisper: () => dragonVoice(VOICE_VOL.whisper, 0.8) || tone({ type: 'triangle', f0: 54, f1: 46, dur: 0.9, vol: 0.035, attack: 0.3, vib: { rate: 5, depth: 3 } }),
   // 目覚め：黒い点のところの、ボス戦の高い耳鳴り（ごく小さく）
   kiinSoft: () => tone({ type: 'sine', f0: 2900, dur: 1.8, vol: 0.018, attack: 0.5 }),
   // 目覚め：スマホの着信音（短い2音のくり返し）
@@ -518,6 +520,7 @@ const SFX = {
   // ---- 深海の部屋（Atmosphere。quality2.md） ----
   // 大きな影が横切るときの、遠くの低いうなり声（1回。何の声かは分からないまま）
   leviathan: () => {
+    if (dragonVoice(VOICE_VOL.shadow, 0.6)) return; // 録音を低くゆっくり
     tone({ type: 'triangle', f0: 44, f1: 31, dur: 3.2, vol: 0.13, attack: 0.9, vib: { rate: 3.5, depth: 3 } });
     tone({ type: 'sine', f0: 88, f1: 64, dur: 2.6, vol: 0.04, attack: 1.0, at: 0.3, vib: { rate: 4.5, depth: 5 } });
     noise({ dur: 3.0, vol: 0.06, filter: 'lowpass', f0: 180, f1: 90, swell: true });
@@ -579,12 +582,60 @@ const SONG = [
 export const SONG_PHRASES = SONG.map((p) => p.at * 1000); // ふしのはじまり（ミリ秒）
 const SONG_MS = 19000;
 
+// ---------- 録音した声（feedback1.md 4-3） ----------
+// public/audio/ に置くと、作った音のかわりに鳴る（mp3 か ogg。なければ作った音のまま）。
+//   venus-song：霧の部屋の歌　dragon-roar：海竜の鳴き声（登場の咆哮・深海の大きな影のうなり・目覚めのかすかな声）
+// 録音の大きさはまちまちなので、いちばん大きい所（peak）をそろえてから、下の VOICE_VOL を掛ける
+const VOICE_VOL = { song: 0.5, roar: 0.9, shadow: 0.35, whisper: 0.1 };
+const voices = {};
+async function loadVoice(name) {
+  for (const ext of ['mp3', 'ogg']) {
+    try {
+      const res = await fetch(`${import.meta.env.BASE_URL}audio/${name}.${ext}`);
+      // 開発用のサーバーは、ないファイルにも index.html を返す
+      if (!res.ok || (res.headers.get('content-type') ?? '').includes('text/html')) continue;
+      const buf = await ctx.decodeAudioData(await res.arrayBuffer());
+      let peak = 0.01;
+      for (let c = 0; c < buf.numberOfChannels; c++) for (const v of buf.getChannelData(c)) if (Math.abs(v) > peak) peak = Math.abs(v);
+      voices[name] = { buf, norm: 1 / peak };
+      return;
+    } catch {
+      // 読めないファイルは、ないのと同じ
+    }
+  }
+}
+// 録音を1回鳴らす（gain につなぐ。rate：速さと高さ）
+function voiceNode(name, gain, rate = 1) {
+  const src = ctx.createBufferSource();
+  src.buffer = voices[name].buf;
+  src.playbackRate.value = rate;
+  src.connect(gain);
+  src.start();
+  return src;
+}
+// 海竜の声：録音があれば鳴らして true
+function dragonVoice(vol, rate = 1) {
+  const v = voices['dragon-roar'];
+  if (!v) return false;
+  const g = ctx.createGain();
+  g.gain.value = vol * v.norm;
+  g.connect(sfxBus);
+  voiceNode('dragon-roar', g, rate);
+  return true;
+}
+
 // ---------- 鳴り続ける音 ----------
 const LOOPS = {
   // 霧の部屋の歌：はじめから終わりまで1回。大きさは setLevel(0〜1)（離れるほど小さく）。長さは handle.ms
   venusSong: () => {
     const g = ctx.createGain();
     g.connect(sfxBus);
+    const v = voices['venus-song'];
+    if (v) {
+      const max = VOICE_VOL.song * v.norm;
+      g.gain.value = max;
+      return { gain: g, nodes: [voiceNode('venus-song', g)], max, ms: v.buf.duration * 1000 };
+    }
     for (const p of SONG) {
       const k = p.slow ?? 1;
       p.notes.forEach((f, i) => tone({ type: 'sine', f0: f, dur: 0.6 * k, vol: 0.05, at: p.at + i * 0.46 * k, attack: 0.12 * k, vib: { rate: 5, depth: 4 }, bus: g }));
@@ -959,6 +1010,8 @@ export const Sound = {
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
       const d = noiseBuf.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      loadVoice('venus-song');
+      loadVoice('dragon-roar');
       this.onUnlock?.();
     } catch {
       ctx = null;

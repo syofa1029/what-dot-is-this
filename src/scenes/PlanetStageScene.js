@@ -555,7 +555,7 @@ export class PlanetStageScene extends Phaser.Scene {
     await this.wait(2200);
     this.tweens.addCounter({ from: 0, to: 1, duration: 600, onUpdate: (tw) => (dragon.glow = tw.getValue()) });
     dragon.mouth = 1;
-    Sound.play('roar');
+    Sound.play('dragonRoar');
     this.cameras.main.shake(700, 0.01);
     await this.wait(700);
     dragon.mouth = 0.3;

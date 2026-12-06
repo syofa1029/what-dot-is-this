@@ -26,6 +26,13 @@ const CREDITS = [
   ['head', '音楽・効果音'],
   ['name', 'syofa'],
   ['gap'],
+  // 全部 syofa、という並びそのものが小ネタ（feedback1.md 4-2）
+  ['head', '歌'],
+  ['name', 'syofa'],
+  ['gap'],
+  ['head', '海竜の鳴き声'],
+  ['name', 'syofa'],
+  ['gap'],
   ['head', 'テストプレイ'],
   ['name', 'キムチ'],
   ['gap'],
@@ -33,13 +40,11 @@ const CREDITS = [
   ['name', 'ここまで遊んでくれた、あなた'],
   ['gap'],
   ['gap'],
-  ['end', 'Thank you for playing'],
   ['gap'],
   ['gap'],
   ['gap'],
-  // いちばん最後のカード：製作者の名前。画面の真ん中で止めて、ほかより長く（1.5倍）見せる（ending3.md）
-  ['head', '製作', 'last'],
-  ['name', 'syofa', 'last'],
+  // いちばん最後のカード：画面の真ん中で止めて、ほかより長く（1.5倍）見せる（feedback1.md 4-1）
+  ['end', 'Thank you for playing', 'last'],
 ];
 // 文字は流れ続けるので、ひとつの行が画面の真ん中あたり（上下 1/3 の帯、180px）を通る時間を「1枚のカードの長さ」とみなし、
 // 最後のカードはその1.5倍、真ん中で止める
@@ -128,7 +133,7 @@ export class EndingScene extends Phaser.Scene {
     this.updateObservers(time, delta);
     if (this.stopped) return;
     this.credits.y -= SCROLL * (delta / 1000);
-    // 最後のカード（製作）が画面の真ん中に来たら止める。1.5倍の長さ見せてから、文字が消えて、太陽が白く輝く
+    // 最後のカード（Thank you for playing）が画面の真ん中に来たら止める。1.5倍の長さ見せてから、文字が消えて、太陽が白く輝く
     if (this.credits.y + this.lastMid <= 270) {
       this.credits.y = 270 - this.lastMid;
       this.stopped = true;

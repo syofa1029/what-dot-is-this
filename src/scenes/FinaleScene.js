@@ -62,7 +62,7 @@ export class FinaleScene extends Phaser.Scene {
     await this.wait(900);
     this.dragon.mouth = 1;
     this.dragon.glow = 1;
-    Sound.play('roar');
+    Sound.play('dragonRoar');
     this.cameras.main.shake(600, 0.008);
     await this.wait(900);
     if (this.done) return;
