@@ -31,7 +31,7 @@ const SHEET = 0xe8e4dc;
 const PAJAMA = 0xc8d4e4;
 const PAJAMA_D = 0xa8b4c8;
 const PANTS = 0x9ab0c8;
-const PANTS_WET = 0x667e9a;
+const STAIN = 0xc8a850; // 濡れたしみ（半透明で重ねる。シーツのしみとズボンで同じ色）
 const FUTON = 0x3a5aa8;
 const FUTON_D = 0x2a4688;
 const FUTON_L = 0x5a7ac0;
@@ -301,12 +301,12 @@ export class WakeUpScene extends Phaser.Scene {
         const f = k.flap;
         g.fillStyle(FUTON_L).fillPoints([{ x: -s * 18, y: -30 }, { x: -s * 70, y: -30 }, { x: -s * 70 + s * 18 * f, y: -30 - 34 * f }, { x: -s * 24, y: -30 - 30 * f }], true);
         g.fillStyle(SHEET).fillRect(Math.min(-s * 22, -s * 66), -6, 44, 6);
-        g.fillStyle(0xbdb6a8).fillEllipse(-s * 44, -3, 40 * f, 5 * f); // めくった奥に、うっすら染み
+        g.fillStyle(STAIN, 0.5).fillEllipse(-s * 44, -3, 40 * f, 5 * f); // めくった奥に、うっすら染み
       }
     }
     // ひざの上のズボン（濡れている）
     rr(-s * 2, -s * 34, -18, 0, 6, PANTS);
-    g.fillStyle(PANTS_WET).fillEllipse(-s * 14, -8, 26, 14);
+    g.fillStyle(STAIN, 0.55).fillEllipse(-s * 14, -6, 26, 11); // しみと同じ高さに、同じ色
     // 胴（パジャマ）
     const tx = s * 2 + lean * -s * 6;
     g.fillStyle(PAJAMA).fillRoundedRect(tx - 17, -66, 34, 54, 10);
@@ -483,7 +483,7 @@ export class WakeUpScene extends Phaser.Scene {
   }
 
   // ---------- 染みの寄り（第4部） ----------
-  // ふちを濃く、内側を薄く。輪郭は不規則なぎざぎざ。シーツの布目は、染みの上で沈んで見える。
+  // 濡れたしみ：黄色みがかった半透明（下の布目が透ける）。ふちは少し濃い輪じみ、真ん中は薄め。輪郭はゆるくにじんだ段々（ドット）。
   // 冠の形は、ふちの凸凹のひとつがたまたま三叉に見えるくらい（ほかにも同じくらいの凸凹がある）
   drawStainCloseUp() {
     const Y = STAIN_Y;
@@ -500,27 +500,21 @@ export class WakeUpScene extends Phaser.Scene {
     g.beginPath().moveTo(0, Y + 120).lineTo(300, Y + 150).lineTo(960, Y + 100).strokePath();
     g.beginPath().moveTo(80, Y + 540).lineTo(260, Y + 380).lineTo(380, Y + 300).strokePath();
 
-    // 染みの輪郭（極座標で、なめらかな揺れ＋細かいぎざぎざ＋冠になる凸凹）
-    let seed = 11;
-    const rand = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
-    const N = 220;
-    const jag = Array.from({ length: N }, () => rand());
+    // 染みの輪郭（極座標で、なめらかな揺れ＋冠になる凸凹）
     const bumps = [
       // [角度, 高さ, 幅]。いくつか同じくらいの凸凹を散らし、そのひとつ（左上）が3つ並んで三叉に見える
-      [-2.36 - 0.13, 0.1, 0.045],
-      [-2.36, 0.15, 0.05],
-      [-2.36 + 0.13, 0.095, 0.045],
-      [-0.9, 0.1, 0.09],
-      [0.45, 0.08, 0.06],
-      [1.3, 0.11, 0.1],
-      [2.4, 0.07, 0.05],
-      [2.62, 0.09, 0.07],
-      [-1.55, 0.06, 0.05],
+      [-2.36 - 0.18, 0.11, 0.06],
+      [-2.36, 0.17, 0.06],
+      [-2.36 + 0.18, 0.11, 0.06],
+      [-0.9, 0.1, 0.16],
+      [0.45, 0.08, 0.14],
+      [1.3, 0.11, 0.18],
+      [2.5, 0.09, 0.14],
     ];
     const cx = 500;
     const cy = Y + 290;
-    const radius = (a, i) => {
-      let r = 1 + 0.09 * Math.sin(a * 2 + 0.7) + 0.06 * Math.sin(a * 3 - 1.1) + 0.04 * Math.sin(a * 7 + 2) + (jag[i] - 0.5) * 0.035;
+    const radius = (a) => {
+      let r = 1 + 0.09 * Math.sin(a * 2 + 0.7) + 0.06 * Math.sin(a * 3 - 1.1);
       for (const [b, h, w] of bumps) {
         let d = a - b;
         d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -528,30 +522,50 @@ export class WakeUpScene extends Phaser.Scene {
       }
       return r;
     };
-    const outline = (scale, wob = 0) =>
-      Array.from({ length: N }, (_, i) => {
-        const a = (i / N) * Math.PI * 2 - Math.PI;
-        const r = radius(a, i) * scale * (1 + wob * Math.sin(a * 5 + scale * 9));
-        return { x: cx + Math.cos(a) * 190 * r, y: cy + Math.sin(a) * 130 * r };
-      });
-    // ふち（いちばん濃い）→ 内側へ薄く
+    // DOT の升ごとに、中心からの割合（ふちが 1）で濃さの段を選ぶ。同じ段の升は横につなげて描く
+    const DOT = 4;
+    const STEPS = [
+      // [ここまで, 濃さ]
+      [0.5, 0.2],
+      [0.72, 0.25],
+      [0.87, 0.31],
+      [0.94, 0.42],
+      [1.0, 0.54], // 輪じみ（いちばん濃い）
+      [1.03, 0.28], // 外へにじむ
+      [1.06, 0.12],
+    ];
     const st = this.add.graphics().setDepth(1);
-    const EDGE = [0xa9a294, 0xb7b0a2];
-    st.fillStyle(EDGE[0]).fillPoints(outline(1), true);
-    st.fillStyle(EDGE[1]).fillPoints(outline(0.975, 0.008), true);
-    const layers = 6;
-    for (let k = 0; k < layers; k++) {
-      const t = (k + 1) / layers;
-      const c = Phaser.Display.Color.Interpolate.ColorWithColor(Phaser.Display.Color.ValueToColor(0xc4bdb0), Phaser.Display.Color.ValueToColor(0xd2ccc0), layers, k);
-      st.fillStyle(Phaser.Display.Color.GetColor(c.r, c.g, c.b)).fillPoints(outline(0.95 - t * 0.42, 0.015), true);
+    const alphaAt = (x, y) => {
+      const dx = (x - cx) / 190;
+      const dy = (y - cy) / 130;
+      const k = Math.hypot(dx, dy) / radius(Math.atan2(dy, dx));
+      return STEPS.find(([to]) => k <= to)?.[1] ?? 0;
+    };
+    for (let y = cy - 200; y < cy + 200; y += DOT) {
+      let from = cx - 300;
+      let cur = 0;
+      for (let x = from; x <= cx + 300; x += DOT) {
+        const a = x === cx + 300 ? 0 : alphaAt(x + DOT / 2, y + DOT / 2);
+        if (a === cur) continue;
+        if (cur) st.fillStyle(STAIN, cur).fillRect(from, y, x - from, DOT);
+        from = x;
+        cur = a;
+      }
     }
-    // 染みの上では布目が沈んで見える（布目の暗い線を、染みの形で切り抜いて重ねる）
-    const sunk = this.add.graphics().setDepth(2);
-    for (let x = 0; x < 960; x += 4) sunk.fillStyle(0x6a6458, x % 8 ? 0.05 : 0.16).fillRect(x, Y, 1, 540);
-    for (let y = 0; y < 540; y += 4) sunk.fillStyle(0x6a6458, y % 8 ? 0.05 : 0.16).fillRect(0, Y + y, 960, 1);
-    const maskG = this.make.graphics({}, false);
-    maskG.fillStyle(0xffffff).fillPoints(outline(1), true);
-    sunk.setMask(maskG.createGeometryMask());
+    // 濡れた所の小さな照り返し（2か所）
+    st.fillStyle(0xffffff, 0.9).fillRect(cx - 92, cy - 52, 16, 4).fillRect(cx - 96, cy - 48, 8, 4).fillRect(cx + 84, cy + 36, 8, 4);
+    st.fillStyle(0xffffff, 0.4).fillRect(cx - 76, cy - 52, 8, 4).fillRect(cx - 96, cy - 44, 4, 4).fillRect(cx + 92, cy + 36, 4, 4);
+    // 濡れて寄った、短いしわ（しみのまわりから外へ。暗い線の横に明るい線）
+    for (const [a, len] of [[-2.95, 44], [-1.85, 34], [-1.2, 46], [-0.45, 36], [0.1, 50], [0.8, 38], [1.75, 42], [2.2, 34], [2.85, 48]]) {
+      for (let d = 0; d < len; d += DOT) {
+        const r = radius(a) * 1.04;
+        const x = Math.round((cx + Math.cos(a) * (190 * r + d)) / DOT) * DOT;
+        const y = Math.round((cy + Math.sin(a) * (130 * r + d) + Math.sin(d / 14) * 3) / DOT) * DOT;
+        const fade = 1 - d / len;
+        st.fillStyle(0xb4aa96, 0.6 * fade).fillRect(x, y, DOT, DOT);
+        st.fillStyle(0xffffff, 0.35 * fade).fillRect(x, y + DOT, DOT, DOT);
+      }
+    }
     // カーテンの揺れで、光が一度だけ染みの上を横切る帯
     this.stainLight = this.add.graphics().setDepth(3).setAlpha(0).setBlendMode(Phaser.BlendModes.ADD);
     this.stainLight.fillStyle(0xfff4d0, 0.14).fillPoints([{ x: -60, y: Y }, { x: 60, y: Y }, { x: 140, y: Y + 540 }, { x: 20, y: Y + 540 }], true);
