@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { FONT } from '../config/planets.js';
-import { Run, HEARTS } from '../systems/Run.js';
+import { HEARTS, HEARTS_PER_ROW } from '../config/rules.js';
+import { Run } from '../systems/Run.js';
 import { Sound } from '../systems/Sound.js';
 
 // 今の数字（ストーリー：被弾数、チャレンジ：タイムとハート）を、ほかのすべての場面の上に重ねて出す。
@@ -103,18 +104,24 @@ export class HudScene extends Phaser.Scene {
     const g = this.hearts;
     g.clear();
     let w = this.text.width;
-    const h = this.text.height;
+    let h = this.text.height;
+    this.text.setY(0);
     if (challenge) {
       const r = big ? 9 : 5;
       const gap = r * 2.6;
       const x0 = this.text.width + r * 2;
       const left = Run.hearts();
+      // 5個ずつの段（左上から並び、右下から暗くなる）。タイムは段の真ん中の高さ
+      const rows = Math.ceil(HEARTS / HEARTS_PER_ROW);
+      const rowH = r * 2.6;
+      h = Math.max(h, rows * rowH);
+      this.text.setY((h - this.text.height) / 2);
       for (let i = 0; i < HEARTS; i++) {
-        const x = x0 + i * gap;
-        const y = h / 2;
+        const x = x0 + (i % HEARTS_PER_ROW) * gap;
+        const y = h / 2 + (Math.floor(i / HEARTS_PER_ROW) - (rows - 1) / 2) * rowH;
         drawHeart(g, x, y, r, i < left ? 0xff4a3a : 0x3a2020, i < left ? 1 : 0.9);
       }
-      w = x0 + (HEARTS - 1) * gap + r * 1.2;
+      w = x0 + (Math.min(HEARTS, HEARTS_PER_ROW) - 1) * gap + r * 1.2;
     }
     const pad = big ? 10 : 5;
     this.bg.setPosition(-pad, -pad).setSize(w + pad * 2, h + pad * 2);

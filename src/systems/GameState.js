@@ -16,7 +16,7 @@ function syncDocumentTitle(phase) {
 
 const defaults = () => ({
   mode: 'story', // 'story' | 'challenge'
-  hits: 0, // 受けた攻撃の回数（ストーリーは数えるだけ。チャレンジは5回で死亡）
+  hits: 0, // 受けた攻撃の回数（ストーリーは数えるだけ。チャレンジはライフの数で死亡）
   phase: 'explore', // 'explore' | 'boss' | 'escape' | 'finale' | 'end'
   ringOffset: 0, // 外周リングの回転数（0〜7）
   lastRoom: null, // 最後にいた惑星（「途中の部屋に戻る」用）

@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { HEARTS } from '../config/rules.js';
 import { FONT, displayGameTitle } from '../config/planets.js';
 import { GameState } from '../systems/GameState.js';
 import { Sound } from '../systems/Sound.js';
@@ -94,7 +95,7 @@ export class TitleScene extends Phaser.Scene {
       },
       {
         label: cleared ? 'チャレンジモード' : '🔒 チャレンジモード',
-        desc: cleared ? `ボス戦と逃走の戦いを楽しむ。5回受けたら最初から${best}` : 'ストーリーモードをクリアすると選べる',
+        desc: cleared ? `ボス戦と逃走の戦いを楽しむ。${HEARTS}回受けたら最初から${best}` : 'ストーリーモードをクリアすると選べる',
         action: () => this.go(null, true),
         disabled: !cleared,
       },

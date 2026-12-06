@@ -1,7 +1,7 @@
 // ストーリーモードとチャレンジモード（DESIGN.md「モード」）。
 //
 //   ストーリー：攻撃を受けても死なない。少し弾かれ、1秒ほど点滅して無敵。受けた回数（被弾）を数える
-//   チャレンジ：同じく弾かれて点滅するが、5回受けたら死亡 →「これ何点？」からやり直し。タイムを計る
+//   チャレンジ：同じく弾かれて点滅するが、HEARTS 回（config/rules.js）受けたら死亡 →「これ何点？」からやり直し。タイムを計る
 //
 //   Run.isChallenge()          今がチャレンジモードか
 //   Run.hit(scene, player, o)  攻撃を受けた。無敵のあいだは何もしない（'ignored'）。死亡したら 'dead'、それ以外は 'hit'
@@ -13,11 +13,11 @@
 //
 // 「攻撃」は、ボス戦・逃走パート・フィナーレの攻撃、敵、マグマ、溶岩、雷。探索の落下・息切れなどは、今までどおりのミス。
 import { PLANET_ORDER } from '../config/planets.js';
+import { HEARTS } from '../config/rules.js';
 import { GameState } from './GameState.js';
 import { Sound } from './Sound.js';
 import { hitStop } from './Feel.js';
 
-export const HEARTS = 5;
 export const INVULN_MS = 1000;
 // チャレンジでは、正解のあとのムービーや会話を最初から飛ばせる（見たことにしておく）
 const TALK_KEYS = ['t12', 't23', 'ultimate'];
