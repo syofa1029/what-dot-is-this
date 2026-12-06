@@ -145,11 +145,6 @@ const SFX = {
     noise({ dur: 0.16, vol: 0.1, filter: 'highpass', f0: 2600 });
     tone({ type: 'triangle', f0: 990, f1: 1320, dur: 0.1, vol: 0.06, at: 0.05 });
   },
-  // 霧の部屋：鏡の向こうの歌声（短いひとふし）。o.step で音を変える
-  sing: (o = {}) => {
-    const phrases = [[523, 587, 659], [659, 587, 494], [440, 494, 523], [587, 523, 440]];
-    phrases[(o.step ?? 0) % phrases.length].forEach((f, i) => tone({ type: 'sine', f0: f, dur: 0.5, vol: 0.035, at: i * 0.42, attack: 0.12, vib: { rate: 5, depth: 4 } }));
-  },
   hurt: () => {
     tone({ f0: 320, f1: 110, dur: 0.16, vol: 0.13 });
     noise({ dur: 0.1, vol: 0.12, f0: 900, f1: 300 });
@@ -564,8 +559,34 @@ const SFX = {
   },
 };
 
+// 霧の部屋の歌（feedback1.md 1-1）：ふしごとの [高さ, はじまる秒, 長さ]。8ふし、約19秒。
+// 前半の4ふしは前からある短いふし、後半はそれが高くなり、うしろに低い声が重なって、最後はゆっくり下りて終わる
+const SONG = [
+  { at: 0, notes: [523, 587, 659] },
+  { at: 2.1, notes: [659, 587, 494] },
+  { at: 4.2, notes: [440, 494, 523] },
+  { at: 6.3, notes: [587, 523, 440] },
+  { at: 8.4, notes: [523, 659, 784], low: 262 },
+  { at: 10.5, notes: [880, 784, 659], low: 220 },
+  { at: 12.6, notes: [698, 659, 587, 494], low: 196 },
+  { at: 14.9, notes: [523, 494, 440], slow: 1.9, low: 110 },
+];
+export const SONG_PHRASES = SONG.map((p) => p.at * 1000); // ふしのはじまり（ミリ秒）
+const SONG_MS = 19000;
+
 // ---------- 鳴り続ける音 ----------
 const LOOPS = {
+  // 霧の部屋の歌：はじめから終わりまで1回。大きさは setLevel(0〜1)（離れるほど小さく）。長さは handle.ms
+  venusSong: () => {
+    const g = ctx.createGain();
+    g.connect(sfxBus);
+    for (const p of SONG) {
+      const k = p.slow ?? 1;
+      p.notes.forEach((f, i) => tone({ type: 'sine', f0: f, dur: 0.6 * k, vol: 0.05, at: p.at + i * 0.46 * k, attack: 0.12 * k, vib: { rate: 5, depth: 4 }, bus: g }));
+      if (p.low) tone({ type: 'sine', f0: p.low, dur: 2.2 * k, vol: 0.03, at: p.at, attack: 0.5, vib: { rate: 4, depth: 2 }, bus: g });
+    }
+    return { gain: g, nodes: [], max: 1, ms: SONG_MS };
+  },
   // 部屋の空気（quality3.md。RoomAmbience）：部屋ごとの小さな環境音。o.f：ノイズの帯の高さ（Hz）、o.q：帯の狭さ、
   // o.hum：低い音の高さ（Hz。なければ鳴らさない）、o.max：いちばん大きいときの音量（小さく）、o.lfo：ゆっくりふくらむ速さ（Hz）
   roomAir: (o = {}) => {
@@ -950,11 +971,12 @@ export const Sound = {
   },
 
   start(name, opts) {
-    const dummy = { stop() {}, setLevel() {} };
+    const dummy = { stop() {}, setLevel() {}, ms: name === 'venusSong' ? SONG_MS : undefined };
     if (!ctx || !LOOPS[name]) return dummy;
     try {
       const h = LOOPS[name](opts);
       const handle = {
+        ms: h.ms, // 終わりのある音（歌）の長さ（ミリ秒）
         // 音量を変える（0〜1。h.max が最大。max のない音では何もしない）
         setLevel(k) {
           if (!h.max || !loops.has(handle)) return;

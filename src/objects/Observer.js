@@ -13,7 +13,7 @@ import { FONT, TILE } from '../config/planets.js';
 import { CLUES, ITEMS, NOTE_TEXT_COLOR } from '../config/clues.js';
 import { OBSERVERS, OBSERVER_TEXT } from '../config/story.js';
 import { GameState } from '../systems/GameState.js';
-import { Sound } from '../systems/Sound.js';
+import { Sound, SONG_PHRASES } from '../systems/Sound.js';
 import { subtitle } from '../systems/Cutscene.js';
 import { sparkle } from '../systems/Feel.js';
 
@@ -212,11 +212,7 @@ export class Observer {
 
     if (escape) return;
     if (id === 'jupiter') this.setupPages();
-    if (id === 'venus') {
-      this.still = 0;
-      this.nextNote = 0;
-      this.step = 0;
-    }
+    if (id === 'venus') this.song = null;
     if (id === 'mercury') this.lastPhase = 'light';
   }
 
@@ -259,39 +255,74 @@ export class Observer {
     this.g.setAlpha(this.g.alpha + (target - this.g.alpha) * 0.25);
   }
 
-  // 歌い手：鏡ゾーンの中にいるときだけ、鏡の向こうに見える。中でしばらく動かずにいると、歌い終わる
+  // 歌い手：鏡ゾーンに入ると、鏡の向こうに見えて、歌いはじめる（約19秒）。歌は途中で切らない：歩き出しても離れても続き、離れるほど小さくなる。
+  // 歌い終わるまで、歌い手・♪・字幕は消えない。終わりまでそばにいると、鏡文字と同じ言葉を教えてくれる（立ち止まらなくてよい）。
+  // 途中で遠くへ行ってしまったら、ゾーンに入り直すと、またはじめから歌う
   updateSinger(time, delta, player, paused) {
     const inside = !!this.features.mz?.inside;
-    this.visible = inside;
-    const target = inside ? 0.55 : 0;
+    this.visible = inside || !!this.song;
+    const target = this.visible ? 0.55 : 0;
     this.g.setAlpha(this.g.alpha + (target - this.g.alpha) * 0.12);
     this.g.setScale(-1, 1); // 鏡の向こう（左右反転）
-    if (isRequestDone('venus') || !inside || paused) {
-      this.still = 0;
+    if (!this.song) {
+      if (inside && !paused && !isRequestDone('venus')) this.startSong();
       return;
     }
+    const s = this.song;
+    const d = Math.hypot(player.x - this.x, player.y - this.y);
+    s.handle.setLevel(Phaser.Math.Clamp(1 - (d - 160) / 560, 0.06, 1));
+    const t = performance.now() - s.start; // 音と同じ時計（記録帳を開いていても進む）
+    while (s.notes.length < SONG_PHRASES.length && t >= SONG_PHRASES[s.notes.length] * s.stretch) s.notes.push(this.floatNote(s.notes.length));
+    for (const n of s.notes) n.setY(n.baseY + Math.sin(time / 500 + n.ph) * 3);
+    // 終わっても、話せるとき（床に立っていて、ほかのメッセージが出ていない）まで待つ
+    if (t < s.ms) return;
+    const near = inside || d < 260;
+    const waiting = !isRequestDone('venus') && near;
+    if (waiting && (paused || this.scene.busy || player.locked || !player.body.blocked.down)) return;
+    this.endSong();
+    if (waiting) this.scene.talkObserver?.(() => this.songEnds());
+  }
+
+  startSong() {
     rememberClue('obs-venus-a'); // （鏡の向こうから、歌声だけ）
-    if (time > this.nextNote) {
-      this.nextNote = time + 1700;
-      Sound.play('sing', { step: this.step++ });
-      this.floatNote();
-    }
-    const b = player.body;
-    const quiet = Math.abs(b.velocity.x) < 4 && b.blocked.down && !player.locked;
-    this.still = quiet ? this.still + delta : 0;
-    if (this.still > 3600 && !this.scene.busy) {
-      this.still = 0;
-      this.scene.talkObserver?.(() => this.songEnds());
+    const handle = Sound.start('venusSong');
+    const caption = this.scene.add
+      .text(480, 486, this.data.lines.listen, { fontFamily: FONT, fontSize: '18px', color: '#f0e6ff', stroke: '#000000', strokeThickness: 4, align: 'center' })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(940)
+      .setAlpha(0);
+    this.scene.tweens.add({ targets: caption, alpha: 0.95, duration: 700 });
+    const last = SONG_PHRASES[SONG_PHRASES.length - 1];
+    this.objects.push(caption);
+    // stretch：♪ を出す間（録音した歌は長さが違うので、長さに合わせてのばす）
+    this.song = { handle, caption, start: performance.now(), ms: handle.ms, stretch: Math.max(0.1, (handle.ms * 0.8) / last), notes: [] };
+  }
+
+  endSong() {
+    const s = this.song;
+    this.song = null;
+    s.handle.stop(0.5);
+    for (const o of [s.caption, ...s.notes]) {
+      this.scene.tweens.killTweensOf(o);
+      this.scene.tweens.add({ targets: o, alpha: 0, duration: 900, onComplete: () => o.destroy() });
     }
   }
 
-  floatNote() {
+  // ふしごとに1つ、歌い手の頭の上に弧を描いて並ぶ ♪（歌い終わるまで残る）
+  floatNote(i) {
+    const a = Math.PI + ((i + 0.5) / SONG_PHRASES.length) * Math.PI;
+    const r = 34 + (i % 2) * 9;
     const n = this.scene.add
-      .text(this.x + (Math.random() - 0.5) * 10, this.y - 30, '♪', { fontFamily: FONT, fontSize: '13px', color: '#e8dcff' })
+      .text(this.x, this.y - 26, '♪', { fontFamily: FONT, fontSize: '14px', color: '#e8dcff', stroke: '#3a2a5a', strokeThickness: 2 })
       .setOrigin(0.5)
       .setDepth(9.95)
-      .setAlpha(0.9);
-    this.scene.tweens.add({ targets: n, y: n.y - 26, x: n.x + (Math.random() - 0.5) * 16, alpha: 0, duration: 1500, onComplete: () => n.destroy() });
+      .setAlpha(0);
+    n.ph = i * 1.3;
+    n.baseY = this.y - 26;
+    this.scene.tweens.add({ targets: n, x: this.x + Math.cos(a) * r, baseY: this.y - 30 + Math.sin(a) * r, alpha: 0.9, duration: 900, ease: 'Sine.easeOut' });
+    this.objects.push(n);
+    return n;
   }
 
   // 嵐の部屋：追い風の中を舞っている手記のページ（3枚）。触れると拾う
@@ -390,8 +421,14 @@ export class Observer {
     if (!met.includes(id)) GameState.set({ metOrder: [...met, id] });
     if (id === 'mercury') return this.talkMessenger();
     if (id === 'venus') {
-      if (isRequestDone('venus')) return this.after();
-      return this.narr(this.data.lines.listen);
+      // 歌っているあいだは、字幕をもう一度明るくするだけ（歌を止めない）。頼みのあとは、話すとまた歌ってくれる
+      if (this.song) {
+        this.scene.tweens.add({ targets: this.song.caption, scale: { from: 1.08, to: 1 }, duration: 350 });
+        return null;
+      }
+      if (isRequestDone('venus')) await this.after();
+      if (!this.song) this.startSong();
+      return null;
     }
     if (isRequestDone(id)) {
       if (id === 'saturn') await this.sayHint(); // 頼みが済んだあとに初めて話しても、ヒントは言う
@@ -542,6 +579,8 @@ export class Observer {
   }
 
   destroy() {
+    this.song?.handle.stop(0.3);
+    this.song = null;
     this.objects.forEach((o) => {
       this.scene.tweens.killTweensOf(o);
       o.destroy();

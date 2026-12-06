@@ -234,7 +234,7 @@ export class RoomFeatures {
     }
 
     // 鏡ゾーン（金星）
-    if (stage?.mirrorZone) this.setupMirrorZone(stage.mirrorZone, cm, rcx, rcy, player);
+    if (stage?.mirrorZone) this.setupMirrorZone(stage.mirrorZone, cm, rcx, rcy);
 
     // 背景の時計（金星：逆回り）
     if (stage?.clock) {
@@ -637,20 +637,20 @@ export class RoomFeatures {
     }
   }
 
-  // 鏡ゾーン：境目を入る前に見て分かるようにし（鏡の床・金色の縁・⇄の札・薄紫の色）、
-  // 入りきったら入ってきた側の鏡を閉じる（反対側からしか出られない）。中では左右の操作が反転する。
-  setupMirrorZone(mz, cm, rcx, rcy, player) {
+  // 鏡ゾーン：境目を入る前に見て分かるようにする（鏡の床・金色の縁・薄紫の色）。中では、鏡に映る自分が一拍遅れて動く。
+  // 操作はふつうのまま、出入りも自由（feedback1.md 1-2）
+  setupMirrorZone(mz, cm, rcx, rcy) {
     const scene = this.scene;
     const [L] = this.toWorld(mz.from, 0);
     const [R] = this.toWorld(mz.to + 1, 0);
     const roomR = cm.R * TILE;
     const innerR = (cm.R - 1.5) * TILE;
-    this.mz = { L, R, mid: (L + R) / 2, inside: null };
+    this.mz = { L, R, mid: (L + R) / 2, inside: false };
 
     // 中はうっすら薄紫
     this.objects.push(scene.add.rectangle(L, rcy - roomR, R - L, roomR * 2, 0xb8a8ff, 0.1).setOrigin(0).setDepth(-4));
 
-    // 両端の金色の鏡の縁と「⇄」の札。霧（9.6）より手前に描くので遠くからでも見える
+    // 両端の金色の鏡の縁。霧（9.6）より手前に描くので遠くからでも見える
     const frames = scene.add.graphics().setDepth(9.8);
     for (const x of [L, R]) {
       const dx = x - rcx;
@@ -661,27 +661,9 @@ export class RoomFeatures {
       frames.fillStyle(0xfff0b0, 0.9).fillRect(x - 1, top, 1, bottom - top);
       frames.fillStyle(0xc8ccff, 0.18).fillRect(x - 12, top, 24, bottom - top); // 鏡面のきらめき
       frames.fillStyle(0xe8c860).fillCircle(x, bottom - 52, 9);
-      const sign = scene.add
-        .text(x, bottom - 52, '⇄', { fontFamily: 'sans-serif', fontSize: '14px', color: '#5a3a8a' })
-        .setOrigin(0.5)
-        .setDepth(9.85);
-      this.objects.push(sign);
     }
     this.objects.push(frames);
     this.mzFrames = frames;
-
-    // 閉じる鏡（入りきった後、入ってきた側だけ有効にする見えない壁）
-    const h = roomR * 2;
-    this.mzWalls = {
-      left: scene.add.zone(L - 2, rcy, 4, h),
-      right: scene.add.zone(R + 2, rcy, 4, h),
-    };
-    for (const z of Object.values(this.mzWalls)) {
-      scene.physics.add.existing(z, true);
-      z.body.enable = false;
-      this.colliders.push(scene.physics.add.collider(player, z));
-      this.objects.push(z);
-    }
 
     // 鏡に映る自分（一拍遅れて動く）。霧より手前
     this.ghost = scene.add.sprite(0, 0, 'player').setOrigin(0.5, 1).setTint(0xc8b8ff).setAlpha(0).setDepth(9.9);
@@ -695,19 +677,12 @@ export class RoomFeatures {
 
   updateMirrorZone(time, player) {
     const m = this.mz;
-    const b = player.body;
-    if (!m.inside) {
-      // 入りきったら、入ってきた側の鏡を閉じる
-      if (b.left > m.L + 2 && b.right < m.R - 2) {
-        m.inside = player.x - m.L < m.R - player.x ? 'left' : 'right';
-        this.onEnterMirror();
-      }
-    } else if ((m.inside === 'left' && b.left > m.R) || (m.inside === 'right' && b.right < m.L)) {
-      m.inside = null; // 反対側から出た
+    const was = m.inside;
+    m.inside = player.x > m.L && player.x < m.R;
+    if (m.inside && !was && time > (m.nextFlash ?? 0)) {
+      m.nextFlash = time + 20000; // ふちを行ったり来たりしても、光とにじみは続けて出さない
+      this.onEnterMirror();
     }
-    this.mzWalls.left.body.enable = m.inside === 'left';
-    this.mzWalls.right.body.enable = m.inside === 'right';
-    player.mirrored = !!m.inside;
 
     // 鏡に映る自分：0.3秒前の自分を、ゾーンの真ん中で左右反転した位置に
     this.history.push({ t: time, x: player.x, y: player.y, flip: player.flipX });
@@ -720,8 +695,8 @@ export class RoomFeatures {
   onEnterMirror() {
     const scene = this.scene;
     const cam = scene.cameras.main;
-    cam.flash(180, 200, 190, 255);
-    // 画面がにじむ（WebGL のときだけ）。終わったらぼかしを外す
+    cam.flash(120, 200, 190, 255);
+    // 画面が一瞬だけにじむ（約0.2秒。WebGL のときだけ）。終わったらぼかしを外す
     if (this.blur || !cam.postFX) return;
     try {
       this.blur = cam.postFX.addBlur(1, 2, 2, 0);
@@ -731,10 +706,9 @@ export class RoomFeatures {
     }
     scene.tweens.add({
       targets: this.blur,
-      strength: { from: 0, to: 1.6 },
-      duration: 350,
+      strength: { from: 0, to: 1 },
+      duration: 90,
       yoyo: true,
-      hold: 250,
       onComplete: () => {
         cam.postFX.remove(this.blur);
         this.blur = null;
@@ -847,10 +821,9 @@ export class RoomFeatures {
     }
   }
 
-  // ミスした後：敵を最初の位置に戻す。鏡ゾーンの中からやり直すことはないので、鏡は開けておく
+  // ミスした後：敵を最初の位置に戻す
   reset() {
     this.enemies.forEach((e) => e.reset());
-    if (this.mz) this.mz.inside = null;
     if (this.swim) {
       this.breath = this.breathMax; // 海王星：息は満タンから
       this.trap = null;
@@ -1005,7 +978,6 @@ export class RoomFeatures {
   destroy(player) {
     if (player) {
       player.windX = 0;
-      player.mirrored = false;
       player.conveyX = 0;
       player.water = null;
       player.tailwind = null;
